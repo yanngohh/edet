@@ -1,5 +1,7 @@
 <script lang="ts">
     /** One wallet/dashboard metric with a plain-language help toggle. */
+    import SeeGlossary from './SeeGlossary.svelte';
+
     export let label: string;
     export let value: string;
     export let icon: string = '';
@@ -9,6 +11,9 @@
     export let detail: string = '';
     /** Visual accent: 'default' | 'good' | 'warn' | 'bad'. */
     export let tone: 'default' | 'good' | 'warn' | 'bad' = 'default';
+    /** The glossary word this figure is (`lib/glossary.ts`): a line under the
+     *  opened help leads to it; '' for none. */
+    export let term: string = '';
 
     let showHelp = false;
 </script>
@@ -35,7 +40,9 @@
     {#if detail}<div class="stat-detail">{detail}</div>{/if}
     {#if showHelp && help}
         <p class="stat-help">{help}</p>
+        {#if term}<SeeGlossary {term} />{/if}
     {/if}
+    <slot />
 </div>
 
 <style>

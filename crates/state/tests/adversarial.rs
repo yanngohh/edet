@@ -12,7 +12,7 @@
 
 mod common;
 
-use common::{bonded_dud, key, stranger_key, Chain, MATURITY, SUPPLY};
+use common::{bonded_dud, key, stranger_key, Chain, MATURITY, SEED};
 use edet_kernel::constants as k;
 use edet_state::errors::*;
 use edet_state::state::State;
@@ -33,12 +33,12 @@ fn an_unbounded_maturity_is_refused_rather_than_overflowing_the_epoch() {
     for horizon in [u64::MAX, u64::MAX / 2, k::MAX_HORIZON_EPOCHS + 1] {
         assert_eq!(
             c.apply(
-                Tx::Accept {
-                    debtor: Party::Member(1),
-                    creditor: Party::Member(0),
+                Tx::Sale {
+                    seller: Party::Member(0),
+                    buyer: Party::Member(1),
                     amount: 40.0,
                     maturity_epochs: horizon,
-                    arb: None
+                    arb: None,
                 },
                 &[key(0), key(1)],
             ),
@@ -52,17 +52,23 @@ fn an_unbounded_maturity_is_refused_rather_than_overflowing_the_epoch() {
     );
 }
 
-/// The `Sale` cascade opens obligations through the same addition and had the
-/// same hole.
+/// A `Sale` opens obligations through the same addition and had the same
+/// hole.
 #[test]
-fn the_sale_cascade_refuses_an_unbounded_maturity_too() {
+fn a_sale_refuses_an_unbounded_maturity_too() {
     let mut c = Chain::founded(1, 2);
-    c.back(0, 1, SUPPLY);
-    c.back(0, 2, SUPPLY);
+    c.back(0, 1, SEED);
+    c.back(0, 2, SEED);
     let before = c.st.contracts.len();
     assert_eq!(
         c.apply(
-            Tx::Sale { seller: Party::Member(1), buyer: Party::Member(2), amount: 10.0, maturity_epochs: u64::MAX },
+            Tx::Sale {
+                seller: Party::Member(1),
+                buyer: Party::Member(2),
+                amount: 10.0,
+                maturity_epochs: u64::MAX,
+                arb: None,
+            },
             &[key(1), key(2)]
         ),
         Err(Error(ET_CTR_MATURITY_TOO_LONG))
@@ -76,9 +82,9 @@ fn a_maturity_at_the_ceiling_is_still_accepted() {
     let mut c = Chain::founded(1, 1);
     c.back(0, 1, 400.0);
     c.ok(
-        Tx::Accept {
-            debtor: Party::Member(1),
-            creditor: Party::Member(0),
+        Tx::Sale {
+            seller: Party::Member(0),
+            buyer: Party::Member(1),
             amount: 40.0,
             maturity_epochs: k::MAX_HORIZON_EPOCHS,
             arb: None,
@@ -95,68 +101,10 @@ fn a_maturity_below_the_floor_is_refused() {
     let mut c = Chain::founded(1, 1);
     c.back(0, 1, 400.0);
     c.err(
-        Tx::Accept {
-            debtor: Party::Member(1),
-            creditor: Party::Member(0),
-            amount: 40.0,
-            maturity_epochs: 1,
-            arb: None,
-        },
+        Tx::Sale { seller: Party::Member(0), buyer: Party::Member(1), amount: 40.0, maturity_epochs: 1, arb: None },
         &[key(0), key(1)],
         ET_CTR_MATURITY_TOO_SHORT,
     );
-}
-
-// ------------------------------------------------------ H-2: the transfer --
-
-/// `Transfer` moves who owes, not when it is due. The creditor need not sign
-/// when the successor is insured, so re-dating the claim let two colluding
-/// members hand a debt back and forth and push its maturity out of reach
-/// forever — `MarkExpired` never fires, so no default is ever recorded and no
-/// remedy is ever reachable.
-#[test]
-fn a_transfer_carries_the_original_maturity_rather_than_minting_a_fresh_clock() {
-    let mut c = Chain::founded(1, 3);
-    for m in 1..=3 {
-        c.back(0, m, SUPPLY);
-    }
-    let cid = c.lend(3, 1, 300.0);
-    let due = c.st.contracts[&cid].maturity_epoch;
-
-    c.goto(MATURITY - 1);
-    let successor = c.st.next_contract;
-    c.ok(Tx::Transfer { contract: cid, new_debtor: 2 }, &[key(1), key(2)]);
-    assert_eq!(
-        c.st.contracts[&successor].maturity_epoch, due,
-        "the successor inherits the creditor's original due date"
-    );
-
-    c.default_on(successor);
-}
-
-/// A transfer is a discharge for the outgoing debtor, and every discharge must
-/// be authorised by the party who loses if it is wrong. The creditor loses
-/// something only when the claim stops being one the community stands behind —
-/// so their signature is required exactly when the successor would be
-/// uninsured, and not otherwise. Which case it is, is a fact about the graph.
-#[test]
-fn a_transfer_that_drops_the_insurance_needs_the_creditor() {
-    let mut c = Chain::founded(1, 3);
-    c.back(0, 1, SUPPLY);
-    c.back(0, 3, SUPPLY);
-    // Member 2 is a key nobody has backed, so a claim moved onto them would
-    // stop being insured.
-    assert_eq!(c.cap(2), 0.0);
-    let cid = c.lend(3, 1, 300.0);
-    assert!(c.st.contracts[&cid].insured);
-
-    c.err(Tx::Transfer { contract: cid, new_debtor: 2 }, &[key(1), key(2)], ET_MEM_NOT_SIGNER);
-    assert_eq!(c.st.contracts[&cid].status, ContractStatus::Active, "the refused transfer moved nothing");
-
-    // With the creditor's consent it goes through, uninsured.
-    let successor = c.st.next_contract;
-    c.ok(Tx::Transfer { contract: cid, new_debtor: 2 }, &[key(1), key(2), key(3)]);
-    assert!(!c.st.contracts[&successor].insured, "the community no longer stands behind it");
 }
 
 // ------------------------------------------------------ H-3: the envelope --
@@ -171,11 +119,11 @@ fn a_transfer_that_drops_the_insurance_needs_the_creditor() {
 #[test]
 fn an_unauthorised_envelope_does_not_burn_the_genuine_transactions_id() {
     let mut c = Chain::founded(1, 2);
-    c.back(0, 1, SUPPLY);
-    c.back(0, 2, SUPPLY);
+    c.back(0, 1, SEED);
+    c.back(0, 2, SEED);
     let cid = c.lend(2, 1, 300.0);
 
-    let tx = Tx::Settle { contract: cid, amount: 40.0 };
+    let tx = Tx::repayment(1, 2, 40.0);
     let id = c.tx_id();
     let not_after = c.st.epoch + 5;
 
@@ -199,29 +147,29 @@ fn an_unauthorised_envelope_does_not_burn_the_genuine_transactions_id() {
 fn an_economically_rejected_transaction_still_spends_its_id() {
     let mut c = Chain::founded(1, 1);
     // Thinly backed, so the write GATE admits the transition (the write gate prices a
-    // supply raise, and a member with nothing at all cannot pay for one) while
+    // seed raise, and a member with nothing at all cannot pay for one) while
     // the transition itself still fails on its merits. The distinction is the
     // point of this probe: the id must be spent by a rejection at DISPATCH, not
     // only by one at the gate.
     c.back(0, 1, 100.0);
-    let tx = Tx::DeclareSupply { member: 1, supply: 1000.0 };
+    let tx = Tx::DeclareSeed { member: 1, seed: 1000.0 };
     let id = c.tx_id();
     let not_after = c.st.epoch + 5;
     assert_eq!(
         c.apply_raw(tx.clone(), id, not_after, &[key(1)]),
-        Err(Error(ET_UWR_ABOVE_CAPACITY)),
+        Err(Error(ET_SED_ABOVE_CAPACITY)),
         "a declaration above what the community has put behind you is refused"
     );
 
     // Later, with standing, the SAME signed bytes must not become applicable.
-    c.back(0, 1, SUPPLY);
-    assert_eq!(c.cap(1), SUPPLY, "the declaration would now be legal on its merits");
+    c.back(0, 1, SEED);
+    assert_eq!(c.cap(1), SEED, "the declaration would now be legal on its merits");
     assert_eq!(
         c.apply_raw(tx, id, not_after, &[key(1)]),
         Err(Error(ET_TX_REPLAY)),
         "the deferred-replay defence is intact"
     );
-    assert!(!c.st.underwriters.contains_key(&1));
+    assert!(!c.st.seed_members.contains_key(&1));
 }
 
 /// **A replay id is durable state, so it must not be free.**
@@ -232,7 +180,7 @@ fn an_economically_rejected_transaction_still_spends_its_id() {
 /// was exactly that, in the two branches that charge nothing on the way out.
 ///
 /// Measured under the other ordering: a member at their ceiling writes
-/// **200** ids with **0.00** encumbered, and two fresh keys signing an `Accept`
+/// **200** ids with **0.00** encumbered, and two fresh keys signing a `Sale`
 /// between themselves wrote **100** — no account, no standing, no headroom, and
 /// the mempool screen the only thing in the way of the second.
 #[test]
@@ -255,9 +203,9 @@ fn a_refusal_at_the_gate_leaves_no_durable_trace() {
     for i in 0..64u64 {
         assert_eq!(
             c.apply(
-                Tx::Accept {
-                    debtor: Party::Key(stranger_key(1)),
-                    creditor: Party::Key(stranger_key(2)),
+                Tx::Sale {
+                    seller: Party::Key(stranger_key(2)),
+                    buyer: Party::Key(stranger_key(1)),
                     amount: 10.0 + i as f64,
                     maturity_epochs: MATURITY,
                     arb: None,
@@ -273,7 +221,7 @@ fn a_refusal_at_the_gate_leaves_no_durable_trace() {
 /// **The other half of the sentence above `an_unauthorised_envelope_...`, which
 /// was prose.** That note says an under-signed envelope "never spends the id,
 /// and the bond charged for it is returned"; the id was released and the bond
-/// was not. Measured: an `Accept` replayed with the creditor's signature
+/// was not. Measured: a `Sale` replayed with the creditor's signature
 /// stripped moved the debtor's encumbrance **0.00 → 20.00** and left it there.
 ///
 /// The pending pool gossips partially-signed envelopes by design, so this is
@@ -290,9 +238,9 @@ fn an_unauthorised_envelope_returns_the_bond_it_was_billed() {
     c.st.params.bond_release_epochs = 100;
 
     let before = c.st.members[&2].bond_enc();
-    let tx = Tx::Accept {
-        debtor: Party::Member(2),
-        creditor: Party::Member(3),
+    let tx = Tx::Sale {
+        seller: Party::Member(3),
+        buyer: Party::Member(2),
         amount: 10.0,
         maturity_epochs: MATURITY,
         arb: None,
@@ -333,7 +281,7 @@ fn a_crank_that_finds_nothing_to_do_spends_nothing() {
     let ids = c.st.applied_count();
     for i in 0..64u64 {
         assert_eq!(c.apply(Tx::MarkExpired { contract: 10_000 + i }, &[stranger_key(1)]), Err(Error(ET_CTR_UNKNOWN)));
-        assert_eq!(c.apply(Tx::ForfeitBonds { member: 2 }, &[stranger_key(1)]), Err(Error(ET_BOND_NOT_SATURATED)));
+        assert_eq!(c.apply(Tx::ForfeitBonds { member: 2 }, &[stranger_key(1)]), Err(Error(ET_BOND_NOT_FORFEITABLE)));
     }
     assert_eq!(c.st.applied_count(), ids, "an unsigned crank wrote into the state root for nothing");
 
@@ -370,19 +318,22 @@ fn lifting_a_suspension_cannot_resurrect_a_member_who_left() {
 }
 
 /// Suspension revokes ORIGINATION, on both sides of a trade: extending credit
-/// is originating just as much as accepting it.
+/// is originating just as much as accepting it. What it leaves open is being
+/// PAID for what one sells — a buyer paying from its balance or its own cover
+/// pays the suspended seller's debts down, which is the wind-down.
 #[test]
 fn a_suspended_member_cannot_originate_credit_on_either_side() {
-    let mut c = Chain::founded(4, 2);
-    c.back(0, 4, SUPPLY);
-    c.back(0, 5, SUPPLY);
+    let mut c = Chain::founded(4, 3);
+    c.back(0, 4, SEED);
+    c.back(0, 5, SEED);
     enact(&mut c, ProposalKind::Suspend { member: 4 });
     assert_eq!(c.status(4), MemberStatus::Suspended);
 
+    // Buying is taking on credit.
     c.err(
-        Tx::Accept {
-            debtor: Party::Member(4),
-            creditor: Party::Member(5),
+        Tx::Sale {
+            seller: Party::Member(5),
+            buyer: Party::Member(4),
             amount: 40.0,
             maturity_epochs: MATURITY,
             arb: None,
@@ -390,16 +341,29 @@ fn a_suspended_member_cannot_originate_credit_on_either_side() {
         &[key(4), key(5)],
         ET_MEM_NOT_ACTIVE,
     );
+    // Selling to a buyer nobody covers is extending it: the seller would hold
+    // the IOU.
     c.err(
-        Tx::Accept {
-            debtor: Party::Member(5),
-            creditor: Party::Member(4),
+        Tx::Sale {
+            seller: Party::Member(4),
+            buyer: Party::Member(6),
+            amount: 40.0,
+            maturity_epochs: MATURITY,
+            arb: None,
+        },
+        &[key(4), key(6), key(5)],
+        ET_MEM_SUSPENDED_NO_ORIGINATION,
+    );
+    // Selling to a covered buyer is being paid, and stays open.
+    c.ok(
+        Tx::Sale {
+            seller: Party::Member(4),
+            buyer: Party::Member(5),
             amount: 40.0,
             maturity_epochs: MATURITY,
             arb: None,
         },
         &[key(4), key(5)],
-        ET_MEM_NOT_ACTIVE,
     );
 }
 
@@ -414,10 +378,10 @@ fn a_suspended_member_cannot_originate_credit_on_either_side() {
 fn replacing_guardians_cancels_the_rotation_they_had_opened() {
     let mut c = Chain::founded(1, 4);
     for m in 1..=4 {
-        c.back(0, m, SUPPLY);
+        c.back(0, m, SEED);
     }
     c.ok(Tx::RegisterGuardians { member: 1, guardians: vec![2, 3], threshold: 2, veto_window_epochs: 100 }, &[key(1)]);
-    c.ok(Tx::RotateRequest { member: 1, new_keys: vec![stranger_key(7)] }, &[key(2), key(3)]);
+    c.ok(Tx::RotateRequest { member: 1, new_keys: vec![stranger_key(7)] }, &[key(2), key(3), stranger_key(7)]);
     assert!(c.st.members[&1].pending_rotation.is_some());
 
     c.ok(Tx::RegisterGuardians { member: 1, guardians: vec![4, 2], threshold: 2, veto_window_epochs: 30 }, &[key(1)]);
@@ -427,7 +391,7 @@ fn replacing_guardians_cancels_the_rotation_they_had_opened() {
     );
 
     c.goto(200);
-    c.err(Tx::RotateFinalize { member: 1 }, &[], ET_ROT_NO_REQUEST);
+    c.err(Tx::RotateFinalize { member: 1 }, &[], ET_ROT_NOT_DUE);
     assert!(c.st.key_index.contains_key(&key(1)), "the victim keeps their key");
 }
 
@@ -440,7 +404,7 @@ fn replacing_guardians_cancels_the_rotation_they_had_opened() {
 fn a_veto_window_outside_the_constitutional_range_is_refused() {
     let mut c = Chain::founded(1, 3);
     for m in 1..=3 {
-        c.back(0, m, SUPPLY);
+        c.back(0, m, SEED);
     }
     for window in [0, 1, k::VETO_WINDOW_EPOCHS - 1, k::MAX_HORIZON_EPOCHS + 1] {
         c.err(
@@ -475,16 +439,16 @@ fn a_veto_window_outside_the_constitutional_range_is_refused() {
 fn a_key_awaiting_rotation_cannot_be_claimed_by_a_new_account() {
     let mut c = Chain::founded(1, 3);
     for m in 1..=3 {
-        c.back(0, m, SUPPLY);
+        c.back(0, m, SEED);
     }
     let pending = stranger_key(7);
     c.ok(Tx::RegisterGuardians { member: 1, guardians: vec![2, 3], threshold: 2, veto_window_epochs: 30 }, &[key(1)]);
-    c.ok(Tx::RotateRequest { member: 1, new_keys: vec![pending] }, &[key(2), key(3)]);
+    c.ok(Tx::RotateRequest { member: 1, new_keys: vec![pending] }, &[key(2), key(3), pending]);
 
     c.err(
-        Tx::Accept {
-            debtor: Party::Key(pending),
-            creditor: Party::Member(2),
+        Tx::Sale {
+            seller: Party::Member(2),
+            buyer: Party::Key(pending),
             amount: 10.0,
             maturity_epochs: MATURITY,
             arb: None,
@@ -495,7 +459,141 @@ fn a_key_awaiting_rotation_cannot_be_claimed_by_a_new_account() {
     assert_eq!(c.st.member_of_key(&pending), None, "and it is still nobody's until the rotation finalizes");
 }
 
+/// **Whether a key is spoken for is answered to whoever could use it, and to
+/// nobody else.** `whois` answers a member only, so a parked rotation key is
+/// found nowhere a stranger can read; a refusal that checked the claim before
+/// the signature answered it to any member who named the key in a trade, and
+/// a rotation below its guardian threshold answered it to anyone.
+///
+/// Mutation that bites: move `key_is_claimed` back above the signer check in
+/// `apply::resolve`, or above the threshold in `rotate_request`.
+#[test]
+fn a_claimed_key_is_refused_like_a_free_one_to_whoever_cannot_sign_for_it() {
+    let mut c = Chain::founded(1, 3);
+    for m in 1..=3 {
+        c.back(0, m, SEED);
+    }
+    let (parked, free) = (stranger_key(7), stranger_key(8));
+    c.ok(
+        Tx::RegisterGuardians {
+            member: 1,
+            guardians: vec![2, 3],
+            threshold: 2,
+            veto_window_epochs: k::VETO_WINDOW_EPOCHS,
+        },
+        &[key(1)],
+    );
+    c.ok(Tx::RotateRequest { member: 1, new_keys: vec![parked] }, &[key(2), key(3), parked]);
+    c.ok(
+        Tx::RegisterGuardians {
+            member: 2,
+            guardians: vec![1, 3],
+            threshold: 2,
+            veto_window_epochs: k::VETO_WINDOW_EPOCHS,
+        },
+        &[key(2)],
+    );
+
+    for k in [parked, free] {
+        let accept = Tx::Sale {
+            seller: Party::Member(3),
+            buyer: Party::Key(k),
+            amount: 10.0,
+            maturity_epochs: MATURITY,
+            arb: None,
+        };
+        assert_eq!(c.apply(accept, &[key(3)]), Err(Error(ET_MEM_NOT_SIGNER)), "a trade naming it, unsigned");
+        assert_eq!(
+            c.apply(Tx::RotateRequest { member: 2, new_keys: vec![k] }, &[key(3)]),
+            Err(Error(ET_ROT_THRESHOLD)),
+            "a rotation onto it, below the threshold"
+        );
+    }
+}
+
+/// The same gap, entered through the other namespace. A consensus key is
+/// claimed against `key_index` and against the other consensus keys, and a
+/// key parked in a rotation is in neither: registered there, the finalize
+/// indexes it as a member key while it is still a validator's consensus key,
+/// and the audit halts every node at that block. The finalize is
+/// permissionless and the registration costs one bond, so any active member
+/// who holds a key a pending rotation names could name the height. The
+/// rotating member's own consensus key is the same collision, one member wide.
+#[test]
+fn a_key_awaiting_rotation_cannot_be_registered_as_a_consensus_key() {
+    let mut c = Chain::founded(1, 3);
+    for m in 1..=3 {
+        c.back(0, m, SEED);
+    }
+    // A key whose secret the registrants hold, so the proof is not the reason.
+    let pending = common::consensus_key(77);
+    c.ok(Tx::RegisterGuardians { member: 1, guardians: vec![2, 3], threshold: 2, veto_window_epochs: 30 }, &[key(1)]);
+    c.ok(Tx::RotateRequest { member: 1, new_keys: vec![pending] }, &[key(2), key(3), pending]);
+
+    c.err(c.set_key(3, 77), &[key(3)], ET_VAL_KEY_IN_USE);
+    c.err(c.set_key(1, 77), &[key(1)], ET_VAL_KEY_IN_USE);
+
+    c.goto(c.st.epoch + 31);
+    c.ok(Tx::RotateFinalize { member: 1 }, &[]);
+    assert_eq!(c.st.member_of_key(&pending), Some(1), "the rotation finalizes, and the audit after it is clean");
+    assert!(c.st.members.values().all(|m| m.consensus_key != Some(pending)));
+}
+
 // -------------------------------------------------------- M-4: validators --
+
+/// **A consensus key is registered by its holder alone.** A key published
+/// before it is registered (an envelope every validator sees before a
+/// proposer orders it, or a peer id, which carries the public key) is parked
+/// by nobody but the party that signs for it: the registration carries the
+/// key's own signature over the chain and the registering member's address,
+/// so a squatter's proof is zeros, another key's, another member's or another
+/// chain's, and each is refused whatever the key's state. A registered key is
+/// claimed, a row names one and releases the last each time it moves.
+///
+/// Mutation that bites: drop the proof check from `set_consensus_key`; the
+/// squatter, member 2, parks the key the validator published.
+#[test]
+fn a_published_consensus_key_is_registered_by_its_holder_alone() {
+    let mut c = Chain::founded(1, 3);
+    c.validator(0);
+    for m in 1..=3 {
+        c.back(0, m, SEED);
+    }
+    let compromised = common::consensus_key(0);
+    let (k2, k3) = (common::consensus_key(20), common::consensus_key(21));
+    let address = |c: &Chain, m: MemberId| c.st.members[&m].address.expect("a keyed row has an address");
+
+    // The thief, member 2, is ordered first and has seen k2 published. It
+    // holds no secret for it, and the proofs it can write do not verify.
+    let chain = c.st.chain_id.clone();
+    let others = [
+        ("zeros", [0u8; 64]),
+        ("another key's", edet_swarm::keys::consensus_proof(21, &chain, &address(&c, 2))),
+        ("the holder's, minted for member 0", edet_swarm::keys::consensus_proof(20, &chain, &address(&c, 0))),
+        (
+            "the holder's, minted for another chain",
+            edet_swarm::keys::consensus_proof(20, "edet-elsewhere", &address(&c, 2)),
+        ),
+    ];
+    for (what, proof) in others {
+        c.err(Tx::SetConsensusKey { member: 2, key: Some(k2), proof }, &[key(2)], ET_ADM_BAD_PROOF);
+        assert_eq!(c.st.members[&2].consensus_key, None, "{what}: nothing is parked");
+    }
+
+    // The holder registers it, for the member its proof names.
+    c.ok(c.set_key(0, 20), &[key(0)]);
+    assert_eq!(c.st.members[&0].consensus_key, Some(k2));
+    assert_ne!(c.st.members[&0].consensus_key, Some(compromised));
+
+    // Registered, it is claimed: a proof does not take it from its row.
+    c.err(c.set_key(2, 20), &[key(2)], ET_VAL_KEY_IN_USE);
+
+    // A row names one, and moving releases the last.
+    c.ok(c.set_key(0, 21), &[key(0)]);
+    assert_eq!(c.st.members[&0].consensus_key, Some(k3));
+    c.ok(c.set_key(2, 20), &[key(2)]);
+    assert_eq!(c.st.members[&2].consensus_key, Some(k2));
+}
 
 /// Consensus sums the validator set's powers into one `u64`
 /// (`engine_context::total_voting_power`), so an unbounded power is not a
@@ -537,21 +635,22 @@ fn the_last_validator_cannot_be_drained_away() {
 /// A governed constant that nothing reads is worse than no constant at all:
 /// the ledger and the client report the amended value while the machinery goes
 /// on using the genesis number. Decay is the one this model can check end to
-/// end — amend it, close an epoch, and the stake graph must fall faster.
+/// end — amend it, close an epoch, and the stake graph must fall faster. One
+/// step down, the furthest one enactment may move it.
 #[test]
 fn amending_the_decay_actually_moves_the_stake_graph() {
     let edge = (0usize, 4usize);
     let mut c = Chain::founded(4, 1);
-    c.back(0, 4, SUPPLY);
+    c.back(0, 4, SEED);
     let placed = c.st.edges[&edge];
 
     c.goto(1);
     let slow_drop = placed - c.st.edges[&edge];
     assert!(slow_drop > 0, "the genesis decay must be doing something in the first place");
 
-    let (lo, _) = edet_state::params::Params::safe_range(ParamKey::StakeDecay);
-    enact(&mut c, ProposalKind::ParamChange { key: ParamKey::StakeDecay, value: lo });
-    assert_eq!(c.st.params.stake_decay, lo, "the ledger records the amendment");
+    let faster = (edet_kernel::constants::STAKE_DECAY_NUM - edet_kernel::constants::STAKE_DECAY_STEP) as f64;
+    enact(&mut c, ProposalKind::ParamChange { key: ParamKey::StakeDecay, value: faster });
+    assert_eq!(c.st.params.stake_decay, faster, "the ledger records the amendment");
 
     let before = c.st.edges[&edge];
     c.goto(2);
@@ -596,11 +695,12 @@ fn an_assent_refused_by_the_cooldown_is_not_recorded() {
     let pid = c.st.next_proposal;
     c.ok(Tx::Propose { author: 0, kind: ProposalKind::ParamChange { key: ParamKey::RiskK, value: 1.5 } }, &[key(0)]);
     c.ok(Tx::Assent { member: 0, proposal: pid }, &[key(0)]);
-    assert!(!c.st.proposals[&pid].enacted, "one underwriter of four is below the bar");
+    c.ok(Tx::Assent { member: 1, proposal: pid }, &[key(1)]);
+    assert!(!c.st.proposals[&pid].enacted, "two seed members of four are exactly the bar, which a tie misses");
 
-    c.err(Tx::Assent { member: 1, proposal: pid }, &[key(1)], ET_GOV_COOLDOWN);
+    c.err(Tx::Assent { member: 2, proposal: pid }, &[key(2)], ET_GOV_COOLDOWN);
     assert!(
-        !c.st.proposals[&pid].assents.contains(&1),
+        !c.st.proposals[&pid].assents.contains(&2),
         "PROVEN CLOSED: a transaction reported as failed left no trace on the ledger"
     );
     assert_eq!(c.st.params.risk_k, 1.0, "and nothing was enacted");
@@ -620,7 +720,7 @@ fn an_assent_refused_by_the_cooldown_is_not_recorded() {
 #[test]
 fn an_unbacked_key_cannot_propose_even_when_somebody_else_pays() {
     let mut c = Chain::founded(1, 2);
-    c.back(0, 2, SUPPLY);
+    c.back(0, 2, SEED);
     assert_eq!(c.st.conferrable(1), 0.0, "member 1 is a key nobody has backed");
 
     let kind = ProposalKind::ParamChange { key: ParamKey::RiskK, value: 1.0 };
@@ -642,7 +742,7 @@ fn an_unbacked_key_cannot_propose_even_when_somebody_else_pays() {
 /// only the TypeScript one.
 ///
 /// The state is the one `cargo run -p edet-state --example proof_fixture`
-/// emits: five founding underwriters at 2500, member `i` holding key
+/// emits: five founding seed members at 2500, member `i` holding key
 /// `[i+1; 32]`, on the dev root salt.
 ///
 /// **What this test adds over the vitest is a failure on the RUST side.** A
@@ -661,17 +761,17 @@ fn a_member_proof_matches_the_vector_the_client_verifier_pins() {
 
     let mut st = State::default();
     for i in 0..5u8 {
-        st.add_underwriter(vec![[i + 1; 32]], 2500.0).expect("founding underwriter");
+        st.add_seed_member(vec![[i + 1; 32]], 2500.0).expect("founding seed member");
     }
 
     assert_eq!(
         root::Section::ALL.len(),
-        7,
+        8,
         "the top tree's leaf count is part of the format: `SECTIONS` in ui/wallet/src/lib/proof.ts must match"
     );
     assert_eq!(
         hexs(&root::state_root(&st).expect("root")),
-        "630afe60f946c5e96db22de7be3e815753e2541419dc70ddc978b314e7ec8d25",
+        "63265706ef6875f99f8b17ca7dbbe9c10ed13d18267131addae9b46e694b1525",
         "RUST_ROOT in proof.test.ts"
     );
 
@@ -680,7 +780,7 @@ fn a_member_proof_matches_the_vector_the_client_verifier_pins() {
     assert_eq!(hexs(&p.key), "0000000000000002");
     assert_eq!(
         hexs(&p.leaf_salt),
-        "777242b699f5997858dceb216c686d01c0d766a21942a58d10fef968f9b5742b",
+        "544a84ccf7d6f80f34e111954468040382d8c549804b33fb9318fe485f02a1ab",
         "RUST_MEMBER_2_OF_5.leaf_salt"
     );
     assert_eq!(
@@ -688,7 +788,7 @@ fn a_member_proof_matches_the_vector_the_client_verifier_pins() {
         vec![
             "de93f7e4fc9b745907e8ddc11f92a9345f0fa5fa733df3c5a38a64cbb6787fa8",
             "5db2e061c36fed6c6c67cb93a71ef23ba6819d806158915058a75bc32aec8371",
-            "7ec121c0b7ee97981bf90e9bead6bebdc32bf7298a1989090882bc53d2cd50bf",
+            "e114a8fe9a51b5bc76ec6c32ff8ee94e8c9dc2b52f3161418846ed1344ce1c10",
         ],
         "RUST_MEMBER_2_OF_5.section_path — the half that breaks, and the half a \
          leaf-only pin is blind to"
@@ -711,14 +811,14 @@ fn a_member_proof_matches_the_vector_the_client_verifier_pins() {
     assert!(root::verify(&root::state_root(&st).expect("root"), &s));
 }
 
-/// **Shedding an insured obligation onto a key with no standing.**
+/// **Shedding a covered obligation onto a key with no standing.**
 ///
 /// A `Sale` takes two signatures and no delivery — §Standing's own argument about
 /// fabricated volume, applied one transition over — and an account costs
 /// nothing to create. So a debtor made a fresh key, sold to it, and walked
 /// away: the sale cleared their obligations by routing them to the buyer, and
-/// the successor was insured only if the BUYER had headroom. A key with none
-/// left the creditor holding an uninsured claim against nothing, while the
+/// the routed claim was covered only if the BUYER had headroom. A key with none
+/// left the creditor holding an uncovered claim against nothing, while the
 /// defaulter's capacity came back in full.
 ///
 /// It is the free-signature bound pointed the wrong way. Everywhere else a
@@ -728,16 +828,16 @@ fn a_member_proof_matches_the_vector_the_client_verifier_pins() {
 /// is conserved by the move: it is recourse that is destroyed, and nothing was
 /// counting that.
 ///
-/// Closed by bounding the discharge rather than by demanding a signature: an
-/// insured claim is cleared only as far as the buyer can carry it insured
-/// (`cascade.rs`), which is the rule `Transfer` already applies to the same
-/// debtor swap.
+/// Closed by construction: a debt is retired only by a BALANCE, and a sale
+/// pays its seller from the buyer's balance or the buyer's own cover, never
+/// by moving the seller's debt onto the buyer. A fresh key has neither, so
+/// the sale books nothing it could shed onto.
 #[test]
-fn an_insured_obligation_cannot_be_shed_onto_a_free_key() {
+fn a_covered_obligation_cannot_be_shed_onto_a_free_key() {
     let mut c = Chain::founded(1, 3);
     c.back(0, 1, 500.0);
     let claim = c.lend(3, 1, 200.0);
-    assert!(c.st.contracts[&claim].insured, "the creditor is standing on the community's recourse");
+    assert!(c.st.contracts[&claim].covered, "the creditor is standing on the community's recourse");
 
     let debt_before = c.st.members[&1].debt_out;
     let cap_before = c.cap(1);
@@ -745,46 +845,38 @@ fn an_insured_obligation_cannot_be_shed_onto_a_free_key() {
 
     // One fictitious sale. Two signatures, no delivery, nothing moved.
     c.ok(
-        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(2), amount: 200.0, maturity_epochs: MATURITY },
+        Tx::Sale {
+            seller: Party::Member(1),
+            buyer: Party::Member(2),
+            amount: 200.0,
+            maturity_epochs: MATURITY,
+            arb: None,
+        },
         &[key(1), key(2)],
     );
 
     assert!(c.st.members[&1].debt_out == debt_before, "the debt is not shed");
     assert!((c.cap(1) - cap_before).abs() < 1e-9, "and the capacity it consumed is not handed back");
     assert_eq!(c.st.contracts[&claim].status, ContractStatus::Active, "the creditor's claim stands");
-    assert!(c.st.contracts[&claim].insured, "and it is still one the community stands behind");
+    assert!(c.st.contracts[&claim].covered, "and it is still one the community stands behind");
 }
 
-/// The same move through `Transfer` was always refused, and that asymmetry is
-/// what named the defect: one economic act, two code paths, opposite consent
-/// rules. This pins the half that was already right.
-#[test]
-fn transfer_refuses_the_uninsured_swap_without_the_creditor() {
-    let mut c = Chain::founded(1, 3);
-    c.back(0, 1, 500.0);
-    let claim = c.lend(3, 1, 200.0);
-    assert!(c.st.contracts[&claim].insured);
+// ------------------------------------------------------ hollow cover --
 
-    c.err(Tx::Transfer { contract: claim, new_debtor: 2 }, &[key(1), key(2)], ET_MEM_NOT_SIGNER);
-    c.ok(Tx::Transfer { contract: claim, new_debtor: 2 }, &[key(1), key(2), key(3)]);
-}
-
-// ------------------------------------------------------ hollow insurance --
-
-/// **A coalition cannot cause the ledger to issue more insured credit to the
+/// **A coalition cannot cause the ledger to issue more covered credit to the
 /// accounts it controls than the community's external seed.**
 ///
 /// The construction that produces it satisfies every invariant while the
-/// ledger labels 204,800 of credit `insured` against an external seed of 100,
+/// ledger labels 204,800 of credit `covered` against an external seed of 100,
 /// which is why the bound is asserted here rather than left to the audit.
 ///
 /// The construction. Twelve joiners, each wash-backed by every earlier joiner
 /// (borrow, settle, no delivery: worthless by the cut, which is the point) and
 /// each declaring the maximum its own capacity admitted — 100, 100, 200, 400,
 /// … 102,400, declared total **204,900**. Each joiner then wash-backs a fresh
-/// sybil for its whole supply, and honest creditors lend those sybils 204,800
-/// **insured**. Everyone defaults. Substitution hands the honest creditors
-/// twelve UNINSURED legs on the joiners, the joiners default on those, and the
+/// sybil for its whole seed, and honest creditors lend those sybils 204,800
+/// **covered**. Everyone defaults. Substitution hands the honest creditors
+/// twelve UNCOVERED legs on the joiners, the joiners default on those, and the
 /// honest creditors are out 204,800 against a seed of 100.
 ///
 /// **What made it invisible.** The aggregate statement everybody repeated —
@@ -792,11 +884,11 @@ fn transfer_refuses_the_uninsured_swap_without_the_creditor() {
 /// DECLARERS as a set. The credit went to the sybils, who are not in that set.
 /// Ask WHICH PARTY.
 ///
-/// The bound asserted here is the one a creditor can act on: total insured
+/// The bound asserted here is the one a creditor can act on: total covered
 /// credit outstanding to accounts the coalition controls, at or below the
 /// external seed.
 #[test]
-fn a_coalition_cannot_insure_the_accounts_it_controls() {
+fn a_coalition_cannot_seed_the_accounts_it_controls() {
     // F = 0 (ext 100). Joiners 1..=12. Sybils 13..=24. Honest creditors 25..=36.
     let mut c = Chain::founded_with(&[100.0], 36);
     c.st.params.bond_free_allowance = 10_000;
@@ -814,7 +906,7 @@ fn a_coalition_cannot_insure_the_accounts_it_controls() {
 
     // The chain. Every wash-backing still succeeds — it is two signatures and
     // a settlement, and refusing it is not the model's business — and every
-    // declaration that would turn it into supply is refused.
+    // declaration that would turn it into seed is refused.
     for (i, &j) in joiners.iter().enumerate() {
         for &prev in &joiners[..i] {
             let reach = c.st.conferrable(prev);
@@ -823,10 +915,10 @@ fn a_coalition_cannot_insure_the_accounts_it_controls() {
             }
         }
         let cap = c.st.capacity_raw(j);
-        c.err(Tx::DeclareSupply { member: j, supply: cap }, &[key(j as usize)], ET_UWR_ABOVE_CAPACITY);
+        c.err(Tx::DeclareSeed { member: j, seed: cap }, &[key(j as usize)], ET_SED_ABOVE_CAPACITY);
     }
     assert_eq!(c.st.external_seed(), seed, "the declared total was 204,900 here; the roll is the seed");
-    assert!(joiners.iter().all(|j| !c.st.underwriters.contains_key(j)), "not one joiner holds a supply");
+    assert!(joiners.iter().all(|j| !c.st.seed_members.contains_key(j)), "not one joiner holds a seed");
 
     // The sybils, backed by the joiners for everything the joiners can confer.
     for (&j, &sy) in joiners.iter().zip(&sybils) {
@@ -837,21 +929,21 @@ fn a_coalition_cannot_insure_the_accounts_it_controls() {
     }
 
     // Now the issuance, which is the quantity the finding is about: honest
-    // creditors lend each sybil everything the ledger will insure.
-    let mut insured_to_sybils = 0.0;
+    // creditors lend each sybil everything the ledger will cover.
+    let mut covered_to_sybils = 0.0;
     for (i, &sy) in sybils.iter().enumerate() {
         let cap = c.cap(sy);
         if cap <= 0.0 {
             continue;
         }
         let cid = c.lend(honest[i], sy, cap);
-        if c.st.contracts[&cid].insured {
-            insured_to_sybils += cap;
+        if c.st.contracts[&cid].covered {
+            covered_to_sybils += cap;
         }
     }
     assert!(
-        insured_to_sybils <= seed + 1e-9,
-        "the coalition's sybils drew {insured_to_sybils} of insured credit against a seed of {seed}"
+        covered_to_sybils <= seed + 1e-9,
+        "the coalition's sybils drew {covered_to_sybils} of covered credit against a seed of {seed}"
     );
 
     // And the loss, which is the same bound one default later. The whole
@@ -870,25 +962,22 @@ fn a_coalition_cannot_insure_the_accounts_it_controls() {
 }
 
 /// **A debtor cannot launder a real debt through a sybil that a hollow
-/// underwriter makes look insured.**
+/// seed member makes look covered.**
 ///
-/// The sharper half, because it needs no coalition
-/// and no default to profit. `Transfer` asks the creditor's consent only when
-/// the successor would be UNINSURED (`transfer`), which is the right rule
-/// against the right measure. Against a hollow one it was a door: D, honestly
-/// backed for 2,500, borrowed 2,500 insured from X and transferred the claim
-/// to a sybil S backed by a hollow underwriter J — signed by D and S alone,
-/// because S "is insured". D then owed nothing, had its whole standing back,
-/// recorded no default, and borrowed the same 2,500 again from Y. When S
-/// defaulted, X's recourse was an uninsured claim on J, who had put up nothing.
+/// The sharper half, because it needs no coalition and no default to profit.
+/// Any balance a member receives pays its debt down, so D, honestly backed for
+/// 2,500 and owing 2,500 covered, is paid off by a sybil S buying 2,500 from
+/// it — signed by D and S alone. If S were covered by a hollow seed member J,
+/// D would owe nothing, have its whole standing back, and borrow the same
+/// 2,500 again, while S's debt stood on a seed nobody had put up.
 ///
-/// The fix is upstream of the consent rule, which is why the rule is unchanged:
-/// J cannot become an underwriter by declaring against what the community
-/// conferred, so the flow behind S is the SEED's, and the swap is insured by
-/// the same external underwriter that insured D. Three things follow, and all
-/// three are what makes the swap harmless — the creditor's recourse is a real
-/// external underwriter, the community's total exposure does not move, and the
-/// debtor gets NO standing back to repeat with.
+/// The fix is upstream of the payment: J cannot become a seed member by
+/// declaring against what the community conferred, so the flow behind S is
+/// the SEED's, and S's purchase is covered by the same external seed member
+/// that covered D. Three things follow, and all three are what makes the
+/// payment harmless — the community's recourse is a real external seed
+/// member, its total exposure does not move, and the debtor gets NO standing
+/// back to repeat with.
 #[test]
 fn a_debt_cannot_be_laundered_through_a_hollow_backed_sybil() {
     let mut c = Chain::founded_with(&[2500.0], 5);
@@ -897,60 +986,75 @@ fn a_debt_cannot_be_laundered_through_a_hollow_backed_sybil() {
     for m in [d, x, y, j] {
         c.back(f, m, 2500.0);
     }
-    // J's declaration against its own capacity is the hollow supply, refused.
-    c.err(Tx::DeclareSupply { member: j, supply: 2500.0 }, &[key(j as usize)], ET_UWR_ABOVE_CAPACITY);
-    assert!(!c.st.underwriters.contains_key(&j), "J is not an underwriter, and cannot make itself one");
+    // J's declaration against its own capacity is the hollow seed, refused.
+    c.err(Tx::DeclareSeed { member: j, seed: 2500.0 }, &[key(j as usize)], ET_SED_ABOVE_CAPACITY);
+    assert!(!c.st.seed_members.contains_key(&j), "J is not a seed member, and cannot make itself one");
     c.back(j, s, 2500.0);
 
     let loan = c.lend(x, d, 2500.0);
-    assert!(c.st.contracts[&loan].insured);
+    assert!(c.st.contracts[&loan].covered);
     assert_eq!(c.cap(d), 0.0);
 
-    // The swap still takes two signatures — the successor IS insured — and the
-    // question is what it is insured BY.
-    c.ok(Tx::Transfer { contract: loan, new_debtor: s }, &[key(d as usize), key(s as usize)]);
-    let successor =
+    // The payment takes two signatures — S's purchase IS covered — and the
+    // question is what it is covered BY.
+    c.ok(
+        Tx::Sale { seller: Party::Member(d), buyer: Party::Member(s), amount: 2500.0, maturity_epochs: 30, arb: None },
+        &[key(d as usize), key(s as usize)],
+    );
+    let purchase =
         c.st.contracts
             .values()
-            .find(|k| k.debtor == s && k.creditor == x && matches!(k.status, ContractStatus::Active))
-            .expect("the claim moved to S")
+            .find(|k| k.debtor == s && k.creditor == d && matches!(k.status, ContractStatus::Active))
+            .expect("S owes for what it bought")
             .clone();
-    assert!(successor.insured);
+    assert!(purchase.covered);
     assert_eq!(
-        successor.held.supply.iter().map(|&(u, _)| u as MemberId).collect::<Vec<_>>(),
+        c.st.hold_of(&purchase)
+            .seed
+            .iter()
+            .map(|&(u, _)| u as MemberId)
+            .collect::<Vec<_>>(),
         vec![f],
-        "the arc behind it is the founder's ceremony-seated supply, not a promise on a promise"
+        "the arc behind it is the founder's ceremony-seated seed, not a promise on a promise"
     );
 
     // And the community's exposure did not move, which is the whole of it:
-    // the seed carries 2,500 before the swap and 2,500 after, so D's discharge
-    // bought the coalition no second helping.
+    // the seed carries 2,500 before the payment and 2,500 after, so D's
+    // discharge bought the coalition no second helping.
     assert_eq!(c.st.committed_total(), 2500.0);
-    assert_eq!(c.st.members[&d].debt_out, 0, "D owes nothing — a transfer is a discharge");
+    assert_eq!(c.st.members[&d].debt_out, 0, "D owes nothing — it was paid");
     assert_eq!(c.cap(d), 0.0, "and gets no standing back, because the seed is where it was");
     let second = c.st.next_contract;
     c.ok(
-        Tx::Accept {
-            debtor: Party::Member(d),
-            creditor: Party::Member(y),
+        Tx::Sale {
+            seller: Party::Member(y),
+            buyer: Party::Member(d),
             amount: 2500.0,
             maturity_epochs: MATURITY,
             arb: None,
         },
         &[key(y as usize), key(d as usize)],
     );
-    assert!(!c.st.contracts[&second].insured, "D may borrow again, and Y carries it alone — which Y can see");
+    assert!(!c.st.contracts[&second].covered, "D may borrow again, and Y carries it alone — which Y can see");
 
-    // When S defaults, X's recourse is the underwriter who actually put
-    // something up, rather than an uninsured claim on J.
+    // When S defaults, the community's loss lands on the seed member who
+    // actually put something up, and that seed member holds S's debt —
+    // rather than an uncovered claim on J.
+    let _ = x;
     c.goto(MATURITY + 2);
-    let recourse: Vec<&Contract> =
+    let legs: Vec<&Contract> =
         c.st.contracts
             .values()
-            .filter(|k| k.creditor == x && k.outstanding > 0)
+            .filter(|k| k.owed == Owed::Community && k.outstanding > 0)
             .collect();
-    assert_eq!(recourse.len(), 1, "one claim, substituted onto the underwriter behind it");
-    assert_eq!(recourse[0].debtor, f, "and the debtor of it is the founder, not the hollow J");
+    assert_eq!(legs.len(), 1, "one share of the loss, on the seed member behind it");
+    assert_eq!(legs[0].debtor, f, "and it is the founder's, not the hollow J's");
+    assert!(
+        c.st.contracts
+            .values()
+            .any(|k| k.debtor == s && k.creditor == f && k.status == ContractStatus::Expired),
+        "the founder holds what S owes"
+    );
 }
 
 // ------------------------------------------------------- the arbitration panel --
@@ -989,9 +1093,9 @@ fn a_minority_that_attests_first_does_not_decide_the_award() {
     };
     let cid = c.st.next_contract;
     c.ok(
-        Tx::Accept {
-            debtor: Party::Member(buyer),
-            creditor: Party::Member(seller),
+        Tx::Sale {
+            seller: Party::Member(seller),
+            buyer: Party::Member(buyer),
             amount: 1000.0,
             maturity_epochs: MATURITY,
             arb: Some(terms),
@@ -1061,9 +1165,9 @@ fn a_quorum_below_a_majority_of_the_panel_is_decided_by_whoever_answers() {
     };
     let cid = c.st.next_contract;
     c.ok(
-        Tx::Accept {
-            debtor: Party::Member(buyer),
-            creditor: Party::Member(seller),
+        Tx::Sale {
+            seller: Party::Member(seller),
+            buyer: Party::Member(buyer),
             amount: 1000.0,
             maturity_epochs: MATURITY,
             arb: Some(terms),
@@ -1079,27 +1183,25 @@ fn a_quorum_below_a_majority_of_the_panel_is_decided_by_whoever_answers() {
     c.ok(Tx::ArbAttest { contract: cid, arbiter: arbiters[2], amount: 0.0 }, &[key(arbiters[2] as usize)]);
     assert_eq!(c.st.contracts[&cid].arb_attestations.len(), 3, "three of sixteen answered");
 
+    let held = c.st.members[&seller].pos;
     c.goto(window + 1);
-    let award: Vec<&Contract> =
-        c.st.contracts
-            .values()
-            .filter(|k| k.debtor == seller && k.creditor == buyer)
-            .collect();
-    assert_eq!(award.len(), 1, "the median of what the window received is the ceiling, so an award mints");
-    assert_eq!(award[0].original, State::to_minor(1000.0), "and it is the whole of it");
-    assert!(!award[0].insured, "an award is minted uninsured, whatever it is worth");
+    // The median of what the window received is the ceiling, so the award is
+    // the whole of it, paid out of what the sale paid the seller.
+    assert_eq!(held - c.st.members[&seller].pos, State::to_minor(1000.0), "the award is the ceiling");
+    assert_eq!(c.st.contracts[&cid].outstanding, 0, "and the buyer's receipt paid its whole purchase down");
 }
 
 // ------------------------------------------------------------------ util --
 
-/// Enact `kind` through `Propose`/`Assent`. Two of four founding underwriters
-/// carry exactly `THETA_ADOPT` — the numerator is `capacity(assenters) + Σ
-/// supply they declared`, and at genesis nobody has backed anybody, so the cut
-/// term is zero and the supply term is the whole of it.
+/// Enact `kind` through `Propose`/`Assent`. Three of four founding seed
+/// members carry more than `THETA_ADOPT`, which every bar asks strictly: two
+/// of four are exactly half, and a tie fails.
 fn enact(c: &mut Chain, kind: ProposalKind) {
     let pid = c.st.next_proposal;
     c.ok(Tx::Propose { author: 0, kind }, &[key(0)]);
     c.ok(Tx::Assent { member: 0, proposal: pid }, &[key(0)]);
     c.ok(Tx::Assent { member: 1, proposal: pid }, &[key(1)]);
-    assert!(c.st.proposals[&pid].enacted, "two of four underwriters must carry a proposal");
+    assert!(!c.st.proposals[&pid].enacted, "two of four is exactly half, and a tie fails");
+    c.ok(Tx::Assent { member: 2, proposal: pid }, &[key(2)]);
+    assert!(c.st.proposals[&pid].enacted, "three of four seed members carry a proposal");
 }

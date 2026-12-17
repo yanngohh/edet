@@ -2,16 +2,21 @@
 // reshuffles the world. Position is a layout aid, never a measured quantity.
 export function networkScales(days) {
   let capacity = 1,
-    stake = 1;
+    stake = 1,
+    negative = 1;
   // A single row without `capacity`, or a two-element edge, would otherwise
   // make both scales NaN — and a NaN radius throws inside the canvas gradient,
   // which ends the draw loop for good.
   for (const day of days) {
     for (const member of day.members)
       if (Number.isFinite(member.capacity)) capacity = Math.max(capacity, member.capacity);
+    // Negative debt is drawn on its own scale, fixed across the tape like the
+    // others; a tape indexed before it was written has none and keeps 1.
+    for (const member of day.members)
+      if (Number.isFinite(member.negative_debt)) negative = Math.max(negative, member.negative_debt);
     for (const edge of day.edges) if (Number.isFinite(edge[2])) stake = Math.max(stake, edge[2]);
   }
-  return { capacity, stake };
+  return { capacity, stake, negative };
 }
 
 export function layoutNetwork(days) {

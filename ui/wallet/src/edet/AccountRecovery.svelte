@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
-   * Account & recovery card (Settings): guardian nomination, pending key
-   * rotations (veto / finalize), and voluntary exit.
+   * Account & recovery card (Settings): guardian nomination and pending key
+   * rotations (veto / finalize). Leaving is `AccountActions.svelte`.
    *
    * A guardian *requests* a rotation from their own device (Community →
    * member detail); here the account owner sees the pending rotation and
@@ -19,28 +19,40 @@
   import { myMember, networkView } from '../lib/node';
   import { membersList } from '../lib/node';
   import { epochDate } from '../lib/epoch';
-  import { currentActorId, clearActor } from '../lib/actors';
+  import { currentActorId } from '../lib/actors';
   import { tx } from '../lib/api';
-  import { send } from '../lib/submit';
+  import { rotationNotDue, rotationNotDueMessage, send } from '../lib/submit';
+  import { errorStore } from '../common/errorStore';
+
+  /**
+   * The ledger's own bounds (`apply::register_guardians`): at least
+   * `GUARDIAN_MIN` approvals — one guardian alone would be a single key that
+   * can take the account — and a veto window of `VETO_WINDOW_EPOCHS` to
+   * `MAX_HORIZON_EPOCHS`, since the window is the whole of the time the owner
+   * has to notice a rotation they did not ask for. The form defaulted to 1
+   * and 3, both of which the ledger refuses.
+   */
+  const GUARDIAN_MIN = 2;
+  const VETO_WINDOW_MIN = 30;
+  const VETO_WINDOW_MAX = 10_000;
 
   let editing = false;
   let chosen: Record<number, boolean> = {};
-  let thresholdStr = '1';
-  let vetoWindowStr = '3';
+  let thresholdStr = String(GUARDIAN_MIN);
+  let vetoWindowStr = String(VETO_WINDOW_MIN);
 
   $: me = $myMember;
   $: epoch = $networkView?.epoch ?? 0;
   $: candidates = $membersList.filter((m) => m.id !== $currentActorId && m.status === 'active');
-  $: rotationReady =
-    me?.pending_rotation && me.guardian
-      ? epoch >= me.pending_rotation.opened_epoch + me.guardian.veto_window_epochs
-      : false;
+  // Read off the member's own view: the ledger refuses a finalize with one
+  // code whatever is missing (`ET-ROT-004`).
+  $: rotationReady = rotationNotDue(me, epoch) === null;
 
   function beginEdit() {
     chosen = {};
     for (const g of me?.guardian?.guardians ?? []) chosen[g] = true;
-    thresholdStr = String(me?.guardian?.threshold ?? 1);
-    vetoWindowStr = String(me?.guardian?.veto_window_epochs ?? 3);
+    thresholdStr = String(me?.guardian?.threshold ?? GUARDIAN_MIN);
+    vetoWindowStr = String(me?.guardian?.veto_window_epochs ?? VETO_WINDOW_MIN);
     editing = true;
   }
 
@@ -53,8 +65,8 @@
       tx.registerGuardians({
         member: $currentActorId,
         guardians,
-        threshold: Math.max(1, Number(thresholdStr) || 1),
-        vetoWindowEpochs: Math.max(1, Number(vetoWindowStr) || 1),
+        threshold: Math.max(GUARDIAN_MIN, Number(thresholdStr) || GUARDIAN_MIN),
+        vetoWindowEpochs: Math.min(VETO_WINDOW_MAX, Math.max(VETO_WINDOW_MIN, Number(vetoWindowStr) || VETO_WINDOW_MIN)),
       }),
     );
     if (ok) editing = false;
@@ -67,24 +79,24 @@
 
   async function finalize() {
     if ($currentActorId === null) return;
+    const why = rotationNotDue(me, epoch);
+    if (why) {
+      errorStore.pushError(rotationNotDueMessage(why));
+      return;
+    }
     await send(tx.rotateFinalize($currentActorId));
   }
 
-  async function exitMembership() {
-    if ($currentActorId === null) return;
-    if (await send(tx.exit($currentActorId))) {
-      clearActor();
-    }
-  }
 </script>
 
-<div class="setting-item flex-column">
-  <span class="setting-label">{$_('settings.recovery.title', { default: 'Account & recovery' })}</span>
+<div class="setting-item settings-section flex-column">
+  <span class="setting-label">{$_('settings.recovery.title', { default: 'Guardians' })}</span>
   <div class="setting-description">
       <Explain
+        term="guardians"
         tone="plain"
         summary={$_('settings.recovery.descriptionSummary', {
-          default: 'Guardians can jointly move your membership to a new key if this device is lost.',
+          default: 'Guardians together can move your account to a new key if this device is lost.',
         })}
       >
         {$_('settings.recovery.description', {
@@ -99,7 +111,7 @@
       <span class="recovery-line">
         {$_('settings.recovery.current', {
           values: { threshold: me.guardian.threshold, window: me.guardian.veto_window_epochs },
-          default: `Any ${me.guardian.threshold} of these guardians can request a rotation; the veto window is ${me.guardian.veto_window_epochs} epochs.`,
+          default: `Any ${me.guardian.threshold} of these guardians can request a rotation; the veto window is ${me.guardian.veto_window_epochs} days.`,
         })}
       </span>
       <div class="guardian-chips">
@@ -125,12 +137,12 @@
         </span>
         <!-- A veto deletes the request, so a rotation that is shown is one
              that can still take effect; there is no vetoed state to render. -->
-        <div class="backup-actions" style="margin-top: 8px;">
-          <Button variant="raised" on:click={veto}>
+        <div class="button-stack">
+          <Button variant="raised" onclick={veto}>
             <Label>{$_('settings.recovery.veto', { default: 'Veto this rotation' })}</Label>
           </Button>
           {#if rotationReady}
-            <Button variant="outlined" on:click={finalize}>
+            <Button variant="outlined" onclick={finalize}>
               <Label>{$_('settings.recovery.finalize', { default: 'Finalize rotation' })}</Label>
             </Button>
           {/if}
@@ -146,36 +158,41 @@
         {#each candidates as m (m.id)}
           <FormField>
             <Checkbox bind:checked={chosen[m.id]} />
-            <span slot="label"><MemberChip memberId={m.id} /></span>
+            {#snippet label()}
+                <span><MemberChip memberId={m.id} /></span>
+            {/snippet}
           </FormField>
         {/each}
       </div>
       <div class="guardian-numbers">
         <NumericInput
           integer
-          min={1}
+          min={GUARDIAN_MIN}
           bind:value={thresholdStr}
-          label={$_('settings.recovery.threshold', { default: 'Required approvals' })}
+          label={$_('settings.recovery.threshold', { values: { min: GUARDIAN_MIN }, default: `Required approvals (at least ${GUARDIAN_MIN})` })}
         />
         <NumericInput
           integer
-          min={1}
+          min={VETO_WINDOW_MIN}
           bind:value={vetoWindowStr}
-          label={$_('settings.recovery.vetoWindow', { default: 'Veto window (epochs)' })}
+          label={$_('settings.recovery.vetoWindow', {
+            values: { min: VETO_WINDOW_MIN, max: VETO_WINDOW_MAX },
+            default: `Veto window (days, ${VETO_WINDOW_MIN}–${VETO_WINDOW_MAX})`,
+          })}
         />
       </div>
-      <div class="backup-actions">
-        <Button variant="raised" on:click={saveGuardians}>
+      <div class="button-stack">
+        <Button variant="raised" onclick={saveGuardians}>
           <Label>{$_('settings.recovery.save', { default: 'Save guardians' })}</Label>
         </Button>
-        <Button variant="outlined" on:click={() => (editing = false)}>
+        <Button variant="outlined" onclick={() => (editing = false)}>
           <Label>{$_('common.cancel', { default: 'Cancel' })}</Label>
         </Button>
       </div>
     </div>
   {:else}
-    <div class="backup-actions">
-      <Button variant="outlined" on:click={beginEdit} disabled={$currentActorId === null}>
+    <div class="button-stack">
+      <Button variant="outlined" onclick={beginEdit} disabled={$currentActorId === null}>
         <Label>
           {me?.guardian
             ? $_('settings.recovery.edit', { default: 'Change guardians' })
@@ -184,41 +201,16 @@
       </Button>
     </div>
   {/if}
-
-  <div class="exit-box" role="note">
-    <div class="key-disclosure-header">
-      <i class="material-icons" aria-hidden="true">logout</i>
-      <strong>{$_('settings.recovery.exitTitle', { default: 'Leave the community' })}</strong>
-    </div>
-    <div class="key-disclosure-item">
-        <Explain
-          tone="plain"
-          summary={$_('settings.recovery.exitSummary', {
-            default: 'Voluntary exit is only valid once you owe nothing and hold nothing outstanding.',
-          })}
-        >
-          {$_('settings.recovery.exitBody', {
-            default:
-              'You must carry no open default, no operation bond of yours still set aside, you must have withdrawn any supply you underwrite, and the community must still have enough validators without you. Your history stays on the ledger. A key that has exited cannot rejoin as itself; an account retired for standing empty can.',
-          })}
-        </Explain>
-    </div>
-    <div class="backup-actions">
-      <Button variant="outlined" on:click={exitMembership} disabled={$currentActorId === null}>
-        <Label>{$_('settings.recovery.exit', { default: 'Exit membership' })}</Label>
-      </Button>
-    </div>
-  </div>
 </div>
 
 <style>
   .setting-item {
-    margin-bottom: 32px;
+    margin: 0;
   }
   .setting-label {
     font-weight: 600;
     margin-bottom: 8px;
-    color: var(--mdc-theme-on-surface);
+    color: var(--mdc-theme-primary);
     font-size: 1.1rem;
   }
   .setting-description {
@@ -265,32 +257,6 @@
   }
   .rotation-warning i {
     color: var(--mdc-theme-error, #d32f2f);
-  }
-  .backup-actions {
-    display: flex;
-    gap: 12px;
-    flex-wrap: wrap;
-  }
-  .exit-box {
-    margin-top: 16px;
-    padding: 12px 16px;
-    border-radius: 8px;
-    border: 1px solid var(--mdc-theme-text-hint-on-background, rgba(0, 0, 0, 0.12));
-  }
-  :global(.dark-theme) .exit-box {
-    border-color: rgba(255, 255, 255, 0.12);
-  }
-  .key-disclosure-header {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    color: var(--mdc-theme-on-surface);
-  }
-  .key-disclosure-item {
-    margin: 10px 0;
-    font-size: 0.9rem;
-    line-height: 1.5;
-    color: var(--mdc-theme-text-secondary-on-surface);
   }
   .flex-column {
     display: flex;

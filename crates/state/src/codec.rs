@@ -48,6 +48,38 @@
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 
+/// **The protocol this build speaks**, stamped into every validator home it
+/// writes and asked at every start (`engine_node::check_protocol_stamp`).
+///
+/// Bumped by hand with any change to what a committed block MEANS: a
+/// transition in `apply`, this encoding, the state root, a kernel constant a
+/// transition reads, a `Params` field, who proposes a round
+/// (`EdetContext::select_proposer`: a validator holding another rule votes
+/// nil for the proposal of the validator the others chose). Two builds at one version hold one root
+/// for one block; at two versions they hold two, and the next proposal's
+/// commitment stops the one that disagrees, a fail-stop in the middle of a
+/// day with a hash for a reason. The stamp turns that into a refusal at boot
+/// that names the procedure: every validator stops at one height, each home
+/// is stamped by the new build, the set starts again (`doc/runbook.md`).
+///
+/// It is not the crate version: a release that moves only a view, the wallet
+/// or the prose leaves it alone, and one that moves a transition bumps it
+/// whatever the crate version says.
+pub const PROTOCOL_VERSION: u32 = 24;
+
+/// **The first protocol stamp whose hashed state has the shape this build
+/// reads.** A home stamped below it holds an earlier shape, whose snapshot
+/// decodes under this encoding without an error (a float counter and an
+/// integer one are both eight bytes) and means something else: `upgrade`
+/// reads it with the types of that shape and converts it at the halt
+/// (`crate::shape`), or refuses a shape older than any it converts. It is
+/// raised to the current [`PROTOCOL_VERSION`] by any change to the state's
+/// SHAPE (a type in the hashed state, the root's leaf encoding) and by
+/// nothing else, the shape before frozen with its converter beside it; the
+/// pinned descriptor (`tests/shape.rs`) fails a change nobody raised it for.
+/// A stamp that keeps the shape leaves it where it is.
+pub const STATE_SHAPE_STAMP: u32 = 20;
+
 /// A value could not be encoded or decoded.
 ///
 /// Encoding failure is unreachable for every type in this tree — they are
@@ -84,6 +116,13 @@ pub fn decode<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, CodecError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The state-shape stamp is a protocol stamp this build speaks or has
+    /// passed: a stamp ahead of the protocol would refuse every home.
+    #[test]
+    fn the_state_shape_stamp_is_a_stamp_this_build_speaks_or_has_passed() {
+        const { assert!(STATE_SHAPE_STAMP >= 1 && STATE_SHAPE_STAMP <= PROTOCOL_VERSION) };
+    }
 
     /// The encoding is a set of byte-level commitments, not "whatever the
     /// library does today". Each of these is a choice that a chain's history

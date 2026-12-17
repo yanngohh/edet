@@ -1,0 +1,130 @@
+[package]
+name = "edet-fuzz"
+description = "Coverage-guided fuzz targets for the decoders, parsers and transition function a hostile party's bytes reach"
+version = "0.8.1"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+# Standalone, like `src-tauri`: excluded from the workspace, so libFuzzer and
+# the sanitizer's flags never reach a build of the tree, and no gate of the
+# tree builds this crate's fuzz binaries. Its lockfile is a copy of the
+# root's (shared crates resolve to the same versions). `just fuzz-corpus`
+# runs its stable tests, the corpus regression gate, in `ci`; `just fuzz` runs
+# a target under cargo-fuzz.
+[workspace]
+
+[features]
+# The fuzz binaries (`fuzz_targets/`) link libFuzzer; nothing else does. A
+# plain `cargo test` builds none of them.
+libfuzzer = ["dep:libfuzzer-sys"]
+
+[dependencies]
+# `Tx` and every type it reaches derive `Arbitrary` behind this feature.
+edet-state = { path = "../crates/state", features = ["arbitrary"] }
+edet-kernel = { path = "../crates/kernel" }
+# The engine's codec needs `malachite`; the private parsers are reached through
+# `fuzzing`.
+edet-node = { path = "../crates/node", features = ["malachite", "fuzzing"] }
+# The driver the transition function is fuzzed through, and the keys.
+edet-swarm = { path = "../crates/swarm" }
+arbitrary = { version = "1", features = ["derive"] }
+libfuzzer-sys = { version = "0.4", optional = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+ed25519-dalek = { version = "3", default-features = false }
+bytes = { version = "1", features = ["serde"] }
+futures = "0.3"
+# The engine messages the codec target decodes, and the seeds build: the same
+# pinned Malachite release the node links, so Cargo resolves one copy of each.
+malachitebft-app-channel = { package = "arc-malachitebft-app-channel", git = "https://github.com/circlefin/malachite", rev = "64f68282092971d4d0d27240f274a4bb5ad1a614" }
+malachitebft-core-types = { package = "arc-malachitebft-core-types", git = "https://github.com/circlefin/malachite", rev = "64f68282092971d4d0d27240f274a4bb5ad1a614", features = ["serde"] }
+malachitebft-sync = { package = "arc-malachitebft-sync", git = "https://github.com/circlefin/malachite", rev = "64f68282092971d4d0d27240f274a4bb5ad1a614" }
+malachitebft-peer = { package = "arc-malachitebft-peer", git = "https://github.com/circlefin/malachite", rev = "64f68282092971d4d0d27240f274a4bb5ad1a614", features = ["serde", "rand"] }
+malachitebft-signing = { package = "arc-malachitebft-signing", git = "https://github.com/circlefin/malachite", rev = "64f68282092971d4d0d27240f274a4bb5ad1a614" }
+
+# A validator is a release build with overflow checks on: an overflowing add
+# is a panic there, so it is one here. Without it the fuzz would run a build
+# that wraps where the node stops, and report a green for a number the node
+# cannot hold.
+[profile.release]
+overflow-checks = true
+debug = 1
+
+# One target per entry: the body is `edet_fuzz::<name>`, the thin file under
+# `fuzz_targets/` hands it the input. A plain build never links libFuzzer.
+[[bin]]
+name = "block_decode"
+path = "fuzz_targets/block_decode.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]
+
+[[bin]]
+name = "tx_json"
+path = "fuzz_targets/tx_json.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]
+
+[[bin]]
+name = "state_decode"
+path = "fuzz_targets/state_decode.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]
+
+[[bin]]
+name = "engine_codec"
+path = "fuzz_targets/engine_codec.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]
+
+[[bin]]
+name = "apply_sequence"
+path = "fuzz_targets/apply_sequence.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]
+
+[[bin]]
+name = "apply_structured"
+path = "fuzz_targets/apply_structured.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]
+
+[[bin]]
+name = "corridor"
+path = "fuzz_targets/corridor.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]
+
+[[bin]]
+name = "sealed_open"
+path = "fuzz_targets/sealed_open.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]
+
+[[bin]]
+name = "viewer_credential"
+path = "fuzz_targets/viewer_credential.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]

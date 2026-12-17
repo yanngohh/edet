@@ -3,11 +3,13 @@
  *
  * A network is a NAME, a SET of node URLs and a CHAIN ID — never one URL.
  * That is not a convenience for failover; it is the only thing that makes
- * reading somebody else's node safe to do. `crates/node/src/serve/views.rs::head`
- * publishes the state commitment specifically "so a client can ask two nodes
- * the same question and compare the answers", because otherwise "a member
- * talking to one node has no way to notice it lying, which is a strange
- * property for a BFT system to hand its users."
+ * reading somebody else's node safe to do. `crates/node/src/serve/views/mod.rs::head`
+ * publishes the state commitment so a client can ask two nodes the same
+ * question and compare the answers at a height both reported, which exposes a
+ * diverged replica; a node that reports the true commitment beside a figure
+ * of its own is caught by what the validators SIGN (`lib/attest.ts`), which
+ * is why the nodes of a network are asked as a set and its validator set is
+ * declared here too (`validatorSet`).
  *
  * The comparison machinery (`node.ts::pollPeers`) needs a peer list, and a
  * list taken from `NetworkView.peers` — from the node being checked — is
@@ -52,6 +54,18 @@ export interface Network {
      * the node's own answer is the one thing it may not bind a signature to.
      */
     chainId?: string;
+    /**
+     * The fingerprint of the validator set a wallet checks signed answers
+     * against (`lib/attest.ts`), declared HERE for the reason the chain id is:
+     * a set learnt from a node is a set that node chose, and it is the set
+     * that decides whose signature counts. The wallet follows each change
+     * from it (`lib/vouch.ts`). Absent on `custom`, where the member types it
+     * beside the chain id or a member's pay QR carries it; absent on `local`,
+     * whose node the member runs (`trustsOwnNode`).
+     */
+    validatorSet?: string;
+    /** The member runs this network's node, so its first answer IS the set. */
+    trustsOwnNode?: true;
     /** A member supplies the URLs and the chain id; nothing is prefilled. */
     custom?: true;
 }
@@ -63,7 +77,7 @@ export interface Network {
  * it against and nothing to gain by it.
  */
 export const NETWORKS: Network[] = [
-    { id: 'local', nodes: ['http://localhost:7001'], chainId: 'edet-dev' },
+    { id: 'local', nodes: ['http://localhost:7001'], chainId: 'edet-dev', trustsOwnNode: true },
     { id: 'custom', nodes: [], custom: true },
 ];
 
@@ -101,6 +115,22 @@ export function declaredChainId(id: string, customChainId = ''): string | null {
 }
 
 /**
+ * The validator-set fingerprint this network declares, or `null`: a named
+ * network's own, for `custom` the one the member typed or a pay QR carried.
+ * `null` is not a fallback to the node's answer — nothing is confirmed until
+ * one is declared, unless the member runs the node (`trustsOwnNode`).
+ */
+export function declaredSetAnchor(id: string, customAnchor = ''): string | null {
+    const net = networkById(id);
+    if (!net) return null;
+    if (net.custom) {
+        const a = customAnchor.trim().toLowerCase();
+        return /^[0-9a-f]{64}$/.test(a) ? a : null;
+    }
+    return net.validatorSet ?? null;
+}
+
+/**
  * The URL reads go to, and the URLs its answers are checked against.
  *
  * `custom` carries its URLs in `customUrl`; a named network ignores it, so a
@@ -112,4 +142,56 @@ export function resolveNodes(id: string, customUrl: string): string[] {
     if (!net) return [];
     if (net.custom) return splitUrls(customUrl);
     return net.nodes;
+}
+
+/** What a network code carries: the three things a member otherwise types. */
+export interface NetworkCode {
+    chainId: string;
+    nodes: string[];
+    /** Lowercase hex, or `''` when the code declares none. */
+    validatorSet: string;
+}
+
+/** More URLs than a network publishes; a code naming more is refused. */
+const MAX_CODE_NODES = 8;
+
+/**
+ * `edet://network?c=<chain id>&n=<node URL>&n=<node URL>&v=<set fingerprint>`:
+ * the declaration of a `custom` network as text, so a QR carries what the
+ * form asks for. It is read from whoever runs the network, out of band, as
+ * the typed fields are — never from a node.
+ */
+export function buildNetworkCode(chainId: string, nodes: string[], validatorSet = ''): string {
+    const q = new URLSearchParams();
+    q.set('c', chainId);
+    for (const n of nodes) q.append('n', n);
+    if (validatorSet) q.set('v', validatorSet);
+    return `edet://network?${q.toString()}`;
+}
+
+/**
+ * A network code read back, or `null` for anything else. All or nothing: a
+ * code with one bad URL, an unreadable fingerprint or no chain id fills
+ * nothing, since a half-read declaration is one the member did not choose.
+ */
+export function parseNetworkCode(text: string): NetworkCode | null {
+    const raw = text.trim();
+    if (!raw.startsWith('edet://network?')) return null;
+    const q = new URLSearchParams(raw.slice('edet://network?'.length));
+    const chainId = (q.get('c') ?? '').trim();
+    if (!chainId || chainId.length > 64 || /[\s\u0000-\u001f]/.test(chainId)) return null;
+    const nodes = q.getAll('n').map((n) => n.trim());
+    if (nodes.length === 0 || nodes.length > MAX_CODE_NODES) return null;
+    for (const n of nodes) {
+        let u: URL;
+        try {
+            u = new URL(n);
+        } catch {
+            return null;
+        }
+        if ((u.protocol !== 'http:' && u.protocol !== 'https:') || u.username || u.password) return null;
+    }
+    const v = (q.get('v') ?? '').trim().toLowerCase();
+    if (v !== '' && !/^[0-9a-f]{64}$/.test(v)) return null;
+    return { chainId, nodes: [...new Set(nodes)], validatorSet: v };
 }

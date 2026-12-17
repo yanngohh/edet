@@ -23,8 +23,8 @@ name: android-release
 # `release` unsigned when the environment is incomplete, which is right for a
 # local build and a lie in a published one.
 #
-# **The build is verified before it is published**, twice, because both
-# failures are silent. `apksigner verify` catches the unsigned artifact.
+# **The build is verified before it is published**, three times, because every
+# one of these failures is silent. `apksigner verify` catches the unsigned artifact.
 # `dexdump` catches the shrunk one: `release` is `isMinifyEnabled = true`, and
 # the Rust side reaches both Kotlin plugins through
 # `register_android_plugin(package, "KeystorePlugin")` — a STRING, invisible to
@@ -36,6 +36,20 @@ name: android-release
 # @TauriPlugin public class *` as a consumer rule, so this asserts a property
 # we are GIVEN rather than one we configure — which is exactly why it is worth
 # asserting: the day an upgrade drops that rule, this is what says so.
+#
+# And the merged manifest is read (`scripts/android-manifest-check.py`): not
+# debuggable, no backup, the launcher the one exported component, and none of
+# what the notification plugin declares for scheduled notifications this client
+# never uses (the boot receiver, `RECEIVE_BOOT_COMPLETED`, `WAKE_LOCK`). Those live in
+# three places that merge only at build time — `app/build.gradle.kts`, the
+# library manifests and the app manifest `tauri android init` regenerates — so
+# a template that flipped one would otherwise build, sign and ship green.
+#
+# **Every action is pinned by commit, its version in the comment beside it,
+# and `tauri-cli` to an exact version.** This job holds the release key and
+# publishes what installs on members' phones; a tag or a `^2` is a pointer
+# whoever owns it can move to code nobody here has read. A repin is a read of
+# what changed, then the new commit and its version together.
 
 on:
   push:
@@ -50,7 +64,7 @@ jobs:
       contents: write
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       # The version is `src-tauri/tauri.conf.json`'s and nothing else's — it is
       # what `versionName` in the APK comes from. On a tag push the tag must
@@ -90,21 +104,27 @@ jobs:
           fi
           echo "all four present"
 
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           distribution: temurin
           java-version: "21"
 
-      - uses: android-actions/setup-android@v4
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
 
       # `beforeBuildCommand` in `tauri.conf.json` runs `npm --prefix ui/wallet run
       # build`, so the frontend toolchain is part of an Android build.
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: "24"
 
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      # Pinned by a commit of `master`, whose history is never rewritten (the
+      # channel branches are regenerated from it), so the toolchain is named:
+      # the action takes it as an input. It is the version
+      # `rust-toolchain.toml` and `flake.nix` pin (`just toolchain-check`).
+      - uses: dtolnay/rust-toolchain@7e38f4b43b4db5c8dd498af069a4f6196df1d067 # master
+        with:
+          toolchain: 1.90.0
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
 
       # `android init` below is run with `--skip-targets-install`, the same as
       # `android-custody`'s regeneration job, so the four cross-targets are
@@ -113,8 +133,10 @@ jobs:
       - name: Android cross-targets
         run: rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
 
+      # The `tauri` crate's own version in `src-tauri/Cargo.lock`: the CLI
+      # generates the Android project the crate's build script writes into.
       - name: tauri-cli
-        run: cargo install tauri-cli --version '^2' --locked
+        run: cargo install tauri-cli --version '=2.11.5' --locked
 
       - name: Frontend dependencies
         run: npm ci --prefix ui/wallet
@@ -132,8 +154,8 @@ jobs:
             -storepass "$ANDROID_KEYSTORE_PASSWORD" -noprompt > /dev/null
           echo "keystore decoded and readable"
 
-      # Most of `gen/android` is gitignored; only the thirteen files that are
-      # ours are tracked. `init` creates the rest and overwrites nothing that
+      # Most of `gen/android` is gitignored; only ours are tracked, by the
+      # whitelist in `src-tauri/.gitignore`. `init` creates the rest and overwrites nothing that
       # exists, which is the property `android-custody`'s regeneration job
       # asserts — so this restores the generated half without touching ours.
       - name: Generate the Android project
@@ -175,9 +197,22 @@ jobs:
           APKSIGNER=$(find -L "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
           "$APKSIGNER" verify --verbose "edet-$VERSION-release.apk"
 
+      # The decoded keystore does not outlive the build, whatever became of it.
+      - name: Remove the decoded keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/edet-release.jks"
+
+      # The manifest it ships: not debuggable, no backup, the launcher the one
+      # exported component, no boot receiver and no wake lock, read off the
+      # built APK.
+      - name: The merged manifest holds
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: python3 scripts/android-manifest-check.py --apk "edet-$VERSION-release.apk"
+
       # And the shrinker did not take custody with it. Both classes are reached
-      # by name from Rust, so their absence from the dex is the whole defect —
-      # see `app/proguard-edet.pro`.
+      # by name from Rust, so their absence from the dex is the whole defect;
+      # the `tauri` AAR's consumer rule keeps them (the header above).
       - name: R8 kept both plugin classes
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -191,7 +226,7 @@ jobs:
           done
           echo "both plugin classes survive minification"
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: edet-${{ steps.version.outputs.version }}-release
           path: |
@@ -203,7 +238,7 @@ jobs:
       # which is what makes `workflow_dispatch` safe to use for a dry run.
       - name: GitHub Release
         if: github.ref_type == 'tag'
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
         with:
           name: edet ${{ steps.version.outputs.version }}
           tag_name: ${{ github.ref_name }}

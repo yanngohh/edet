@@ -12,6 +12,11 @@
 
 #![allow(dead_code)]
 
+#[cfg(feature = "malachite")]
+pub mod load;
+#[cfg(feature = "malachite")]
+pub mod wan;
+
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -257,6 +262,170 @@ pub fn observe(home: &Path, live: &[usize], min_common: usize, budget: Budget) -
     }
 }
 
+/// **Watch the named nodes for a fixed window**, recording every pair each
+/// passes through as `observe` does, under the stall rule alone: the window is
+/// the test's to choose and no ceiling cuts it short. What a harness that runs
+/// a cluster under impairment for minutes compares at the end.
+pub fn observe_for(home: &Path, live: &[usize], window: Duration, stall: Duration) -> Result<Seen, Wait> {
+    let mut watch = Watch::new(home, live, stall);
+    watch.run_for(window)?;
+    Ok(watch.seen)
+}
+
+/// **A watch kept over a whole run**, in as many sittings as the run has
+/// waits: every poll records the pair each node is at and holds the stall
+/// rule, so a harness that kills, restarts and waits in turn still ends with
+/// one `Seen` of everything that passed and one verdict on whether the
+/// cluster ever stood still for `stall`.
+pub struct Watch {
+    home: PathBuf,
+    live: Vec<usize>,
+    stall: Duration,
+    pub seen: Seen,
+    progress: Progress,
+}
+
+impl Watch {
+    pub fn new(home: &Path, live: &[usize], stall: Duration) -> Watch {
+        Watch {
+            home: home.to_path_buf(),
+            live: live.to_vec(),
+            stall,
+            seen: Seen(vec![Default::default(); live.len()]),
+            progress: Progress::new(live.len()),
+        }
+    }
+
+    /// Read every node once, record it, and judge the stall rule.
+    pub fn poll(&mut self) -> Result<(), Wait> {
+        for (slot, &i) in self.live.iter().enumerate() {
+            if let Some(st) = read_status(&self.home, i) {
+                if !st.state_hash.is_empty() {
+                    self.seen.0[slot].insert(st.height, st.state_hash);
+                }
+            }
+        }
+        let budget = Budget { stall: self.stall, ceiling: Duration::from_secs(u32::MAX as u64) };
+        match self.progress.judge(&self.seen.tops(), budget) {
+            Some(why) => Err(why),
+            None => Ok(()),
+        }
+    }
+
+    /// Poll for `window`.
+    pub fn run_for(&mut self, window: Duration) -> Result<(), Wait> {
+        let start = Instant::now();
+        while start.elapsed() < window {
+            self.poll()?;
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        Ok(())
+    }
+
+    /// Poll until `done` holds of the pair each node is at now, or `ceiling`
+    /// passes (`Wait::Slow`), or the stall rule fires.
+    pub fn run_until(&mut self, ceiling: Duration, done: impl Fn(&Path, &[usize]) -> bool) -> Result<(), Wait> {
+        let start = Instant::now();
+        loop {
+            self.poll()?;
+            if done(&self.home, &self.live) {
+                return Ok(());
+            }
+            if start.elapsed() > ceiling {
+                return Err(Wait::Slow { heights: self.seen.tops(), after: start.elapsed() });
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+}
+
+/// **Every height two or more of the named nodes hold on disk, compared byte
+/// for byte**: each store opened read-only (no lock, nothing cut or created)
+/// and each block's encoding set against the first node that holds the height.
+/// A block carries the commitment of the state before it, so equal blocks at
+/// every height are one history; this reads every height a node committed,
+/// where `Seen` reads only the ones a poll happened to catch. Returns how many
+/// heights at least two nodes hold, or the first on which they differ.
+///
+/// The nodes may be running (the logs only append); a height one has not yet
+/// written is not compared.
+pub fn compare_stores(home: &Path, live: &[usize]) -> Result<usize, String> {
+    let mut by_height: std::collections::BTreeMap<u64, (usize, Vec<u8>, usize)> = Default::default();
+    for &i in live {
+        let dir = home.join(i.to_string()).join("edet-store");
+        let mut store = edet_node::store::Store::open_read_only(&dir).map_err(|e| format!("node {i}'s store: {e}"))?;
+        let blocks = store.read_wal().map_err(|e| format!("node {i}'s log: {e}"))?;
+        for block in blocks {
+            let bytes = block.encode().map_err(|e| format!("node {i}, height {}: {e}", block.height))?;
+            match by_height.get_mut(&block.height) {
+                Some((first, held, holders)) => {
+                    if *held != bytes {
+                        return Err(format!(
+                            "height {}: node {first} and node {i} hold different blocks",
+                            block.height
+                        ));
+                    }
+                    *holders += 1;
+                }
+                None => {
+                    by_height.insert(block.height, (i, bytes, 1));
+                }
+            }
+        }
+    }
+    Ok(by_height.values().filter(|(_, _, holders)| *holders >= 2).count())
+}
+
+/// The lines of a node's log that say it stopped: a halt, a safety failure of
+/// the consensus log, a panic. Empty on a node that carried on.
+pub fn fail_stop_lines(home: &Path, index: usize) -> Vec<String> {
+    node_log(home, index)
+        .lines()
+        .filter(|l| l.contains("HALT:") || l.contains("Safety-critical failure") || l.contains("panicked at"))
+        .map(str::to_string)
+        .collect()
+}
+
+/// A seeded xorshift generator: the draws of a harness that must replay,
+/// never the clock or the OS. SplitMix64 spreads the seed first, so a small or
+/// zero seed is as good as any.
+#[derive(Debug, Clone)]
+pub struct XorShift(u64);
+
+impl XorShift {
+    pub fn new(seed: u64) -> Self {
+        let mut z = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        XorShift((z ^ (z >> 31)) | 1)
+    }
+
+    pub fn next(&mut self) -> u64 {
+        let mut x = self.0;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.0 = x;
+        x
+    }
+
+    /// Uniform on `0..n` (zero for `n == 0`); the modulo bias is nothing at
+    /// the sizes a harness draws.
+    pub fn below(&mut self, n: u64) -> u64 {
+        if n == 0 {
+            0
+        } else {
+            self.next() % n
+        }
+    }
+
+    /// Uniform on `lo..=hi`.
+    pub fn between(&mut self, lo: Duration, hi: Duration) -> Duration {
+        let (lo, hi) = (lo.as_nanos() as u64, hi.as_nanos() as u64);
+        Duration::from_nanos(lo + self.below(hi.saturating_sub(lo) + 1))
+    }
+}
+
 /// Owns the child processes for the duration of a test — killed and reaped on
 /// drop, so a failing assertion never leaves a node holding a fixed loopback
 /// consensus port into the next test.
@@ -275,6 +444,16 @@ impl Cluster {
     /// The OS pid of the child at `slot`, for a test that pauses one.
     pub fn pid(&self, slot: usize) -> u32 {
         self.0[slot].id()
+    }
+
+    /// Which children have exited, with the status each left: a node that
+    /// halts shows here, and so does one the harness has killed.
+    pub fn exited(&mut self) -> Vec<(usize, std::process::ExitStatus)> {
+        self.0
+            .iter_mut()
+            .enumerate()
+            .filter_map(|(slot, child)| child.try_wait().ok().flatten().map(|status| (slot, status)))
+            .collect()
     }
 }
 
@@ -336,6 +515,20 @@ pub fn node_log(home: &Path, index: usize) -> String {
     std::fs::read_to_string(home.join(index.to_string()).join("node.log")).unwrap_or_default()
 }
 
+/// One anonymous `GET` over a raw socket to `127.0.0.1:port`: the status line
+/// and the body. No client library: it is what a scrape of the metrics page is.
+pub fn http_get(port: u16, path: &str) -> std::io::Result<(String, String)> {
+    use std::io::{Read, Write};
+    let addr: std::net::SocketAddr = ([127, 0, 0, 1], port).into();
+    let mut stream = std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(2))?;
+    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+    write!(stream, "GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")?;
+    let mut raw = String::new();
+    stream.read_to_string(&mut raw)?;
+    let (head, body) = raw.split_once("\r\n\r\n").unwrap_or((&raw, ""));
+    Ok((head.lines().next().unwrap_or("").to_string(), body.to_string()))
+}
+
 /// `spawn_with` and no extra arguments: consensus only, observable through
 /// `status.json` alone.
 pub fn spawn(home: &Path, live: &[usize]) -> Cluster {
@@ -356,9 +549,27 @@ pub fn run_cli_out(args: &[&str]) -> String {
     String::from_utf8(out.stdout).expect("edet-node prints UTF-8")
 }
 
+/// Run one `edet-node` subcommand that must be REFUSED, returning what it
+/// printed to stderr — for a refusal whose reason is the point.
+pub fn run_cli_refused(args: &[&str]) -> String {
+    let out = Command::new(bin()).args(args).output().expect("run edet-node CLI helper");
+    assert!(!out.status.success(), "`edet-node {}` was expected to be refused", args.join(" "));
+    String::from_utf8_lossy(&out.stderr).into_owned()
+}
+
 /// A fresh directory, removed if a previous run left one behind.
 pub fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("edet-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    dir
+}
+
+/// The same under the target directory, on the disk the build lives on rather
+/// than in memory: a harness about what a sync costs and where a kill lands
+/// wants files whose writes take the time a disk's take, and one that runs for
+/// hours wants room.
+pub fn scratch_on_disk(name: &str) -> PathBuf {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("edet-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     dir
 }
@@ -368,6 +579,22 @@ pub fn scratch(name: &str) -> PathBuf {
 // Behind `serve`, because that is the feature that carries `reqwest`: a test
 // binary built without it includes this module too, and a helper naming an
 // optional dependency would stop the whole crate compiling.
+
+/// **The HTTP client a harness reads its nodes with: it keeps no idle
+/// connection.** A node closes a connection that has begun no request within
+/// its header timeout (`ListenerLimits::header_read`, ten seconds), and a
+/// harness runs on one thread that its waits block (`await_height` sleeps).
+/// A pooled connection closed during such a wait is still in the pool when
+/// the thread wakes, and the next request is written into it: `error sending
+/// request` on a loaded box, for nothing the node did
+/// (`harness_client::a_harness_client_reads_after_a_blocked_wait_outlived_the_connection`).
+#[cfg(feature = "serve")]
+pub fn client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .pool_max_idle_per_host(0)
+        .build()
+        .expect("an HTTP client")
+}
 
 /// Block until every port answers `GET /health`, or fail.
 ///
@@ -390,6 +617,99 @@ pub async fn await_health(client: &reqwest::Client, ports: &[u16], timeout: Dura
     }
 }
 
+/// Why a signed read came back with nothing to read.
+#[cfg(feature = "serve")]
+#[derive(Debug)]
+pub enum ReadFail {
+    /// Never answered: the node is down, or the connection broke.
+    Transport(String),
+    /// Answered with a status that is not a success.
+    Status(u16),
+    /// Answered with bytes that do not open with the reader's key, or open to
+    /// something that is not JSON.
+    Unopened(String),
+}
+
+/// **One signed read, as a wallet makes it**: `GET path` under member
+/// `member`'s credential, a fresh nonce and the wall clock's second, signed
+/// with `secret`, answered sealed to that key and opened. Every such read is
+/// one entry in the node's replay store until its window closes
+/// (`edet_viewer_seen`) and is charged to the member's own read budget
+/// (`edet_limiter_buckets{table="member_read"}`).
+#[cfg(feature = "serve")]
+pub async fn read_as(
+    client: &reqwest::Client,
+    port: u16,
+    chain: &str,
+    member: u64,
+    secret: &[u8; 32],
+    path: &str,
+) -> Result<serde_json::Value, ReadFail> {
+    use ed25519_dalek::{Signer as _, SigningKey};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static CREDENTIALS: AtomicU64 = AtomicU64::new(0);
+    let sk = SigningKey::from_bytes(secret);
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("wall clock after the unix epoch")
+        .as_secs();
+    let nonce = format!("{:016x}{:016x}", std::process::id(), CREDENTIALS.fetch_add(1, Ordering::Relaxed));
+    let sig = sk.sign(&edet_node::serve::viewer_auth_message(
+        chain,
+        "GET",
+        path,
+        &edet_node::serve::body_digest(b""),
+        ts,
+        &nonce,
+    ));
+    let sig: String = sig.to_bytes().iter().map(|b| format!("{b:02x}")).collect();
+    let res = client
+        .get(format!("http://127.0.0.1:{port}{path}"))
+        .header("x-edet-viewer", member.to_string())
+        .header("x-edet-viewer-sig", sig)
+        .header("x-edet-viewer-ts", ts.to_string())
+        .header("x-edet-viewer-nonce", nonce)
+        .send()
+        .await
+        .map_err(|e| ReadFail::Transport(e.to_string()))?;
+    if !res.status().is_success() {
+        return Err(ReadFail::Status(res.status().as_u16()));
+    }
+    let bytes = res.bytes().await.map_err(|e| ReadFail::Transport(e.to_string()))?;
+    let plain = edet_node::serve::sealed::open_with(chain, &bytes, &sk)
+        .map_err(|e| ReadFail::Unopened(format!("did not open ({e:?}): {}", String::from_utf8_lossy(&bytes))))?;
+    serde_json::from_slice(&plain).map_err(|e| ReadFail::Unopened(format!("not JSON: {e}")))
+}
+
+/// **What became of a transaction, as the ones it is told to read it**:
+/// `GET /tx/outcome/<hash>` read as member `member` (`read_as`). An outcome is
+/// told to the ones who signed the transaction, to a validator, and, where
+/// nobody signed it, to anybody (`views::tx_outcome`), and any other caller,
+/// an anonymous one included, is told what an unknown hash is told. So a
+/// harness that watches the transactions its founders sign polls as a founder
+/// that validates, and one that asserts a hash is UNKNOWN does so as one as
+/// well, or the assertion holds of every hash and says nothing. `{"status":
+/// "unreachable"}` for a node that does not answer yet.
+#[cfg(feature = "serve")]
+pub async fn outcome_as(
+    client: &reqwest::Client,
+    port: u16,
+    chain: &str,
+    member: u64,
+    secret: &[u8; 32],
+    hash: &str,
+) -> serde_json::Value {
+    let path = format!("/tx/outcome/{hash}");
+    match read_as(client, port, chain, member, secret, &path).await {
+        Ok(v) => v,
+        Err(ReadFail::Unopened(why)) => panic!("GET {path} on :{port}: {why}"),
+        Err(ReadFail::Status(status)) => {
+            serde_json::json!({ "status": "unreachable", "why": format!("HTTP {status}") })
+        }
+        Err(ReadFail::Transport(why)) => serde_json::json!({ "status": "unreachable", "why": why }),
+    }
+}
+
 /// **Wait for the chain's epoch to reach wall-clock before computing a
 /// window.**
 ///
@@ -401,11 +721,12 @@ pub async fn await_health(client: &reqwest::Client, ports: &[u16], timeout: Dura
 /// a stale window succeeds while the epoch is still climbing.
 #[cfg(feature = "serve")]
 pub async fn await_epoch_settled(client: &reqwest::Client, port: u16, timeout: Duration) -> u64 {
-    let want = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("wall clock after the unix epoch")
-        .as_secs()
-        / edet_kernel::constants::EPOCH_SECS;
+    let want = edet_kernel::constants::epoch_at(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("wall clock after the unix epoch")
+            .as_secs(),
+    );
     let start = Instant::now();
     loop {
         let url = format!("http://127.0.0.1:{port}/network");
@@ -424,4 +745,341 @@ pub async fn await_epoch_settled(client: &reqwest::Client, port: u16, timeout: D
         assert!(start.elapsed() <= timeout, "the chain's epoch never reached wall-clock ({epoch} < {want})");
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
+}
+
+/// The 128-hex line a proving command prints: the proof of possession.
+fn proof_line(out: &str) -> String {
+    out.lines()
+        .map(str::trim)
+        .find(|l| l.len() == 128 && l.chars().all(|c| c.is_ascii_hexdigit()))
+        .expect("the proof of possession, a 128-hex line")
+        .to_string()
+}
+
+/// **The PROOFHEX of a founder's `--validator` entry**: `malachite prove`
+/// for the consensus key in `file`, for the member whose genesis member key
+/// is `member_key` on `chain_id`, as an operator runs it.
+pub fn prove_founder(file: &Path, chain_id: &str, member_key: &[u8; 32]) -> String {
+    let member_key = edet_node::block::hex32(member_key);
+    proof_line(&run_cli_out(&[
+        "malachite",
+        "prove",
+        "--key",
+        file.to_str().unwrap(),
+        "--chain-id",
+        chain_id,
+        "--member-key",
+        &member_key,
+    ]))
+}
+
+/// The same for the member at `address`, as a recovery's new key is proved
+/// for the address the copied ledger holds.
+pub fn prove_member(file: &Path, chain_id: &str, address: &[u8; 20]) -> String {
+    let address: String = address.iter().map(|b| format!("{b:02x}")).collect();
+    proof_line(&run_cli_out(&[
+        "malachite",
+        "prove",
+        "--key",
+        file.to_str().unwrap(),
+        "--chain-id",
+        chain_id,
+        "--member",
+        &address,
+    ]))
+}
+
+/// The proof for a consensus secret the harness holds, minted in process for
+/// the founder whose genesis member key is `member_key`.
+pub fn founder_proof(secret: &[u8; 32], chain_id: &str, member_key: &[u8; 32]) -> String {
+    let address = edet_state::State::address_of(chain_id, member_key);
+    edet_state::possession::prove_consensus_key(secret, chain_id, &address)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+// ----------------------------------------------- signals, and what a process is --
+
+/// Send `sig` (`-STOP`, `-CONT`, `-KILL`) to the child at `slot`. Unix only,
+/// as every engine test here is.
+pub fn signal(cluster: &Cluster, slot: usize, sig: &str) {
+    let status = Command::new("kill")
+        .args([sig, &cluster.pid(slot).to_string()])
+        .status()
+        .expect("send a signal to the child");
+    assert!(status.success(), "kill {sig} on slot {slot}");
+}
+
+/// The kernel's one-letter state of a process: `T` stopped, `S` or `R`
+/// running, `Z` a corpse nobody reaped. `None` where `/proc` has no such
+/// process. What a probe reads to ASSERT that a stop reached the process, not
+/// only that the signal was sent.
+pub fn process_state(pid: u32) -> Option<char> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    // `pid (comm) S ...`: the command may hold spaces and parentheses, the
+    // state follows the LAST closing one.
+    stat.rsplit_once(')')?.1.trim_start().chars().next()
+}
+
+impl Cluster {
+    /// Whether the child at `slot` is still running (it has not exited, been
+    /// killed or halted itself). A validator that fail-stops exits non-zero
+    /// (`engine_halt`), which this reads.
+    pub fn running(&mut self, slot: usize) -> bool {
+        matches!(self.0[slot].try_wait(), Ok(None))
+    }
+}
+
+// ------------------------------------------------------ what the engine logs --
+//
+// The consensus core prints at INFO, which a node's default filter leaves out,
+// so every probe that reads these runs its nodes under `RUST_LOG=info`
+// (`info_logs`). A line reads `... INFO consensus{height=3 round=0}: <target>:
+// Decided round=0 height=3 value=<hex>`: the span names the height consensus
+// is deciding, the message the rest.
+
+/// `RUST_LOG=info` for `spawn_env`.
+pub fn info_logs() -> (&'static str, String) {
+    ("RUST_LOG", "info".to_string())
+}
+
+/// The text of `line` after `marker`, if it has it.
+fn after<'a>(line: &'a str, marker: &str) -> Option<&'a str> {
+    line.split_once(marker).map(|(_, rest)| rest)
+}
+
+/// The value of `name=value` in `text`, up to the next whitespace.
+fn named<'a>(text: &'a str, name: &str) -> Option<&'a str> {
+    let key = format!("{name}=");
+    text.split_whitespace().find_map(|word| word.strip_prefix(key.as_str()))
+}
+
+/// The height of the consensus span a line was printed under.
+fn span_height(line: &str) -> Option<u64> {
+    after(line, "consensus{height=")?
+        .split(|c: char| !c.is_ascii_digit())
+        .next()?
+        .parse()
+        .ok()
+}
+
+/// One `Decided round=R height=H value=ID` line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Decision {
+    pub height: u64,
+    pub round: i64,
+    pub value: String,
+}
+
+/// Every height the engine logged as decided, in order.
+pub fn decisions(log: &str) -> Vec<Decision> {
+    log.lines()
+        .filter_map(|line| {
+            let rest = after(line, ": Decided ")?;
+            Some(Decision {
+                height: named(rest, "height")?.parse().ok()?,
+                round: named(rest, "round")?.parse().ok()?,
+                value: named(rest, "value")?.to_string(),
+            })
+        })
+        .collect()
+}
+
+/// One `Starting new round height=H round=R proposer=P` line: who the
+/// consensus core says proposes the round, on the node that printed it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Round {
+    pub height: u64,
+    pub round: i64,
+    pub proposer: u64,
+}
+
+pub fn rounds(log: &str) -> Vec<Round> {
+    log.lines()
+        .filter_map(|line| {
+            let rest = after(line, ": Starting new round ")?;
+            Some(Round {
+                height: named(rest, "height")?.parse().ok()?,
+                round: named(rest, "round")?.parse().ok()?,
+                proposer: named(rest, "proposer")?.parse().ok()?,
+            })
+        })
+        .collect()
+}
+
+/// One `Proposing value id=ID height=H round=R` line, printed by the node
+/// that proposes, and by that node alone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Proposal {
+    pub height: u64,
+    pub round: i64,
+    pub value: String,
+}
+
+pub fn proposals(log: &str) -> Vec<Proposal> {
+    log.lines()
+        .filter_map(|line| {
+            let rest = after(line, ": Proposing value ")?;
+            Some(Proposal {
+                height: named(rest, "height")?.parse().ok()?,
+                round: named(rest, "round")?.parse().ok()?,
+                value: named(rest, "id")?.to_string(),
+            })
+        })
+        .collect()
+}
+
+/// A vote at (height, round, kind) for a value id or `Nil`.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Cast {
+    pub height: u64,
+    pub round: i64,
+    /// `Prevote` or `Precommit`.
+    pub kind: String,
+    pub value: String,
+}
+
+/// Every vote this node's log says it cast (`Voting vote_type=T value=V
+/// round=R`), the height read off the span it was printed under.
+pub fn votes_cast(log: &str) -> Vec<Cast> {
+    log.lines()
+        .filter_map(|line| {
+            let rest = after(line, ": Voting ")?;
+            Some(Cast {
+                height: span_height(line)?,
+                round: named(rest, "round")?.parse().ok()?,
+                kind: named(rest, "vote_type")?.to_string(),
+                value: named(rest, "value")?.to_string(),
+            })
+        })
+        .collect()
+}
+
+/// Every vote this node's log says it received, with the validator that
+/// signed it (`Received vote ... vote.msg=Prevote(height: H, round: R, value:
+/// V, from: F)`). A vote is logged after its signature verified, so a line is
+/// a vote `from` signed.
+pub fn votes_received(log: &str) -> Vec<(Cast, u64)> {
+    log.lines()
+        .filter_map(|line| {
+            let msg = after(line, "vote.msg=")?;
+            let (kind, body) = msg.split_once('(')?;
+            let body = body.split(')').next()?;
+            let field = |name: &str| {
+                let key = format!("{name}: ");
+                body.split(", ").find_map(|part| part.strip_prefix(key.as_str()))
+            };
+            Some((
+                Cast {
+                    height: field("height")?.parse().ok()?,
+                    round: field("round")?.parse().ok()?,
+                    kind: kind.to_string(),
+                    value: field("value")?.to_string(),
+                },
+                field("from")?.parse().ok()?,
+            ))
+        })
+        .collect()
+}
+
+// ---------------------------------------------------- a chain with its own powers --
+//
+// `malachite testnet` gives every validator power 1 on the published dev keys.
+// A chain whose validators differ in power is founded the way an operator
+// founds one: a consensus key per validator, a proof of possession for it, a
+// genesis naming the powers, and a home written per validator with its own
+// listen address and peers (`genesis init`, `malachite init`).
+
+/// A founder's MEMBER key: what the genesis names and what signs governance,
+/// one per index under `tag`.
+#[cfg(feature = "malachite")]
+pub fn member_secret(tag: u8, i: usize) -> [u8; 32] {
+    let mut s = [tag; 32];
+    s[0] = i as u8;
+    s
+}
+
+/// A fresh consensus key written to `file`; its public half, 64 hex characters.
+#[cfg(feature = "malachite")]
+pub fn keygen(file: &Path) -> String {
+    run_cli_out(&["malachite", "keygen", "--out", file.to_str().unwrap()])
+        .lines()
+        .map(str::trim)
+        .find(|l| l.len() == 64 && l.chars().all(|c| c.is_ascii_hexdigit()))
+        .expect("keygen prints the public half as a 64-hex line")
+        .to_string()
+}
+
+/// A founded chain: its genesis file and each validator's consensus key, the
+/// key file of validator `i` being `home/key<i>.json`.
+#[cfg(feature = "malachite")]
+pub struct Founded {
+    pub genesis: PathBuf,
+    pub consensus_hex: Vec<String>,
+}
+
+/// Found a chain `chain_id` whose validator `i` is member `i`, holds
+/// `powers[i]`, and has a consensus key `home/key<i>.json` with its proof of
+/// possession (`malachite prove`). Members 0 and 1 declare a larger seed, the
+/// others the least a founding validator must (`check_founding_validators_seed`).
+#[cfg(feature = "malachite")]
+pub fn found(home: &Path, chain_id: &str, tag: u8, powers: &[u64]) -> Founded {
+    std::fs::create_dir_all(home).expect("scratch home");
+    let consensus_hex: Vec<String> = (0..powers.len()).map(|i| keygen(&home.join(format!("key{i}.json")))).collect();
+    let genesis = home.join("genesis.json");
+    let mut args: Vec<String> = vec![
+        "genesis".into(),
+        "init".into(),
+        "--chain-id".into(),
+        chain_id.into(),
+        "--out".into(),
+        genesis.to_str().unwrap().into(),
+    ];
+    for (i, (ck, power)) in consensus_hex.iter().zip(powers).enumerate() {
+        let member = edet_node::block::pubkey_of(&member_secret(tag, i));
+        let proof = prove_founder(&home.join(format!("key{i}.json")), chain_id, &member);
+        args.push("--validator".into());
+        args.push(format!("{i}:{}:{ck}:{power}:{proof}", edet_node::block::hex32(&member)));
+        args.push("--seed-member".into());
+        args.push(format!("{i}:{}", if i < 2 { 5000 } else { 100 }));
+    }
+    run_cli(&args.iter().map(String::as_str).collect::<Vec<_>>());
+    Founded { genesis, consensus_hex }
+}
+
+/// The peer entry that names validator `consensus_hex` at `ip:port`, as
+/// `config.toml` lists it.
+#[cfg(feature = "malachite")]
+pub fn peer_entry(ip: &str, port: u16, consensus_hex: &str) -> String {
+    let id = edet_node::engine_node::peer_id_of_public(&edet_node::block::unhex32(consensus_hex).expect("64 hex"))
+        .expect("an Ed25519 key");
+    format!("/ip4/{ip}/tcp/{port}/p2p/{id}")
+}
+
+/// Write validator `i`'s home `home/<i>` (`malachite init`): listening on
+/// `listen` (a multiaddr), naming `peers`, its metrics port configured and
+/// never bound.
+#[cfg(feature = "malachite")]
+pub fn init_home(home: &Path, founded: &Founded, i: usize, listen: &str, peers: &[String], metrics_port: u16) {
+    let home_i = home.join(i.to_string());
+    let key = home.join(format!("key{i}.json"));
+    let metrics = metrics_port.to_string();
+    let peers = peers.join(",");
+    run_cli(&[
+        "malachite",
+        "init",
+        "--home",
+        home_i.to_str().unwrap(),
+        "--genesis",
+        founded.genesis.to_str().unwrap(),
+        "--key",
+        key.to_str().unwrap(),
+        "--listen",
+        listen,
+        "--peers",
+        &peers,
+        "--metrics-port",
+        &metrics,
+    ]);
 }

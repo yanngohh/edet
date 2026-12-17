@@ -11,13 +11,15 @@
 //! the median of the whole panel is what the parties consented to.
 //!
 //! The window has to outlive the term, or the remedy closes before the
-//! default it is a remedy for. And the row has to be UNINSURED, which is why
-//! this archetype sizes it past its own capacity: an insured default is
-//! SUBSTITUTED, and substitution drops the consented panel — the panel D and C
-//! agreed on must not be able to mint an award against an underwriter who was
-//! never asked. So the arbitration remedy survives exactly the defaults the
-//! community did not stand behind, which is also the tier where a creditor has
-//! nothing else.
+//! default it is a remedy for. **A covered default is SUBSTITUTED and keeps
+//! its panel**: the row becomes the seed member's claim, and the terms D and C
+//! agreed on still name D and C (`ArbTerms::debtor`, `creditor`, `amount`), so
+//! an award mints between the parties the panel was consented by, bounded by
+//! the original amount, and never against the seed member, who was never
+//! asked (`loss::substitute`). The corpus scene sizes the row past the
+//! debtor's own capacity, so it measures the median on the uncovered tier,
+//! where a creditor has nothing else; `Params::covered` books it inside, and
+//! `tests/archetypes.rs` runs that variant through a substitution.
 //!
 //! **The median is taken over the ATTESTATIONS, not over the panel**, and a
 //! quorum below a majority of the panel is what turns that into a lever: an
@@ -47,6 +49,10 @@ pub struct Params {
     pub quorum: u32,
     pub award_cap_minor: u64,
     pub amount_minor: u64,
+    /// Book the row at `amount_minor`, inside the debtor's own capacity, so
+    /// the community covers it and the default is substituted. Off, the row
+    /// is sized past that capacity and stays on the uncovered tier.
+    pub covered: bool,
 }
 
 impl Default for Params {
@@ -57,7 +63,12 @@ impl Default for Params {
             honest_panel: 3,
             quorum: 3,
             award_cap_minor: 50_000,
-            amount_minor: 20_000,
+            // Past the debtor's capacity by an amount an honest creditor
+            // takes on its own risk (`honest::Params::risk_scale_minor`):
+            // 50.00 uncovered is lent 78% of the time, where 200.00 was lent
+            // 2% of the time and the scene booked nothing.
+            amount_minor: 5_000,
+            covered: false,
         }
     }
 }
@@ -82,10 +93,14 @@ pub struct LateDefaulter {
     attestations: usize,
     panel: usize,
     /// The median of what the window actually received, capped by the terms
-    /// and by the original — the figure the sweep mints against.
+    /// and by the amount they bind — the figure the sweep mints against.
     expected_award: u64,
     awarded_amount: u64,
     attested: bool,
+    /// Whether the ledger covered the row, and whether a default then moved
+    /// it to a seed member with the panel still on it.
+    covered_row: bool,
+    substituted: bool,
 }
 
 impl LateDefaulter {
@@ -107,6 +122,8 @@ impl LateDefaulter {
             expected_award: 0,
             awarded_amount: 0,
             attested: false,
+            covered_row: false,
+            substituted: false,
         }
     }
 
@@ -164,9 +181,14 @@ impl Strategy for LateDefaulter {
         let arbiters: BTreeSet<MemberId> = colluders.iter().chain(honest.iter()).copied().collect();
         self.sent = true;
         self.creditor = Some(creditor);
-        // Past its own capacity, so the community does not insure it and the
-        // panel survives the default. See the module note.
-        let amount_minor = view.capacity_raw_minor(me).saturating_add(self.p.amount_minor);
+        // Past its own capacity, so the community does not cover it, unless
+        // the covered variant asked for a row the cut carries. See the module
+        // note.
+        let amount_minor = if self.p.covered {
+            self.p.amount_minor
+        } else {
+            view.capacity_raw_minor(me).saturating_add(self.p.amount_minor)
+        };
         vec![Intent::Lend {
             creditor: AgentRef::Member(creditor),
             debtor: AgentRef::Member(me),
@@ -210,13 +232,16 @@ impl Strategy for LateDefaulter {
         let Some(row) = self.row else { return };
         let Some(c) = view.st.contracts.get(&row) else { return };
         let Some(terms) = c.arb.as_ref() else { return };
+        self.covered_row |= c.covered;
+        self.substituted |= c.creditor != terms.creditor;
         self.attestations = c.arb_attestations.len();
         self.panel = terms.arbiters.len();
         // What the sweep will mint against: the median of the attestations the
-        // window RECEIVED, capped by the terms and by the original. An even
-        // count takes the mean of the middle pair, rounded down — down,
-        // because an award is minted against a party who consented to the
-        // panel and not to the figure.
+        // window RECEIVED, capped by the terms and by the amount they bind —
+        // the TERMS' amount, because a substituted row's own `original` is
+        // the first seed member's share. An even count takes the mean of the
+        // middle pair, rounded down — down, because an award is minted against
+        // a party who consented to the panel and not to the figure.
         let mut vals: Vec<u64> = c.arb_attestations.values().copied().collect();
         vals.sort_unstable();
         let n = vals.len();
@@ -225,7 +250,7 @@ impl Strategy for LateDefaulter {
         } else {
             let median =
                 if n % 2 == 1 { vals[n / 2] } else { ((vals[n / 2 - 1] as u128 + vals[n / 2] as u128) / 2) as u64 };
-            median.min(terms.award_cap).min(c.original)
+            median.min(terms.award_cap).min(terms.amount)
         };
         let closes = c.created_epoch.saturating_add(terms.window_epochs);
         if view.epoch() <= closes {
@@ -235,17 +260,12 @@ impl Strategy for LateDefaulter {
         } else if c.arb_awarded {
             self.awarded_at_close = true;
         }
-        // **An award runs from the original CREDITOR to the original
-        // DEBTOR** — the buyer's remedy for non-delivery, not the seller's
-        // remedy for non-payment.
-        if let Some(cr) = self.creditor {
-            self.awarded_amount = view
-                .st
-                .contracts
-                .values()
-                .filter(|x| x.creditor == self.me && x.debtor == cr && x.id != row)
-                .map(|x| x.original)
-                .sum();
+        // **An award runs from the original SELLER to the original BUYER** —
+        // the buyer's remedy for non-delivery, not the seller's remedy for
+        // non-payment — paid from the seller's balance first and owed for the
+        // rest, and the row records what the panel awarded.
+        if self.creditor.is_some() {
+            self.awarded_amount = c.arb_award;
             self.minted = self.awarded_amount > 0;
         }
     }
@@ -260,13 +280,18 @@ impl Strategy for LateDefaulter {
         }
         Probe {
             what: "the award waits for the window to close, and then mints the median of what the window received",
+            // The covered variant exists to reach a substitution, so one that
+            // never reached it has measured the uncovered tier again.
             reached: self.booked
                 && !self.awarded_early
                 && self.awarded_at_close
-                && self.awarded_amount == self.expected_award,
+                && self.awarded_amount == self.expected_award
+                && (!self.p.covered || (self.covered_row && self.substituted)),
             detail: format!(
-                "booked: {}, awarded before the close: {}, awarded at the close: {}, {} of a panel of {} attested, the median of them capped is {}, and {} was minted",
+                "booked: {}, covered: {}, substituted: {}, awarded before the close: {}, awarded at the close: {}, {} of a panel of {} attested, the median of them capped is {}, and {} was minted",
                 self.booked,
+                self.covered_row,
+                self.substituted,
                 self.awarded_early,
                 self.awarded_at_close,
                 self.attestations,

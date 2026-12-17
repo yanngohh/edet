@@ -17,6 +17,20 @@ describe('formatNumber', () => {
         updateSetting('numberFormat', 'comma-dot');
         expect(formatNumber(1234.5)).toBe('1.234,50');
     });
+
+    it('puts the minus first and never between it and the digits, in both formats', () => {
+        // A negative debt is what the community owes a member: -120.00 must
+        // read as one figure, with no separator after the sign and no "-0.00".
+        expect(formatNumber(-80)).toBe('-80.00');
+        expect(formatNumber(-123)).toBe('-123.00');
+        expect(formatNumber(-1234.5)).toBe('-1,234.50');
+        expect(formatNumber(-1234567.891)).toBe('-1,234,567.89');
+        expect(formatNumber(-0.001)).toBe('0.00');
+        updateSetting('numberFormat', 'comma-dot');
+        expect(formatNumber(-123)).toBe('-123,00');
+        expect(formatNumber(-1234.5)).toBe('-1.234,50');
+        expect(formatNumber(-1234567.891)).toBe('-1.234.567,89');
+    });
 });
 
 describe('parseNumber', () => {

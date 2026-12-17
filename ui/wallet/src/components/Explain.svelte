@@ -16,10 +16,13 @@
      * the mechanism behind ONE affordance in ONE place, so the resting state
      * is short and the explanation is still a tap away.
      *
-     * **Not `StatCard`'s `?`, and it must not become it.** That one defines a
-     * NUMBER, beside the number, and belongs where a figure needs a unit. This
-     * one carries a screen's standing description or a decision's consequence.
-     * Sprinkling either through a body is how the app got here.
+     * **The same `?` as `StatCard`'s**, by the user's word: one sign for "more
+     * help here" across the app, where a chevron beside some lines and a `?`
+     * beside others read as two different things. The roles stay apart:
+     * `StatCard`'s defines a NUMBER beside the number; this one carries a
+     * screen's standing description or a decision's consequence. Sprinkling
+     * either through a body is how the app got its 25,000 characters. A
+     * chevron is left to what folds CONTENT or controls (`Fold`, a list row).
      *
      * The open state is per instance and NOT persisted: a paragraph that
      * collapses itself because a store remembers a subscription is not a
@@ -28,6 +31,8 @@
      * lasts as long as the page.
      */
     import { _ } from 'svelte-i18n';
+
+    import SeeGlossary from './SeeGlossary.svelte';
 
     /** The line that always shows. A dozen words: what this is, not how it works. */
     export let summary: string;
@@ -42,6 +47,9 @@
      * overwritten and whose 0.85rem would be shrunk a second time.
      */
     export let tone: 'muted' | 'notice' | 'plain' = 'muted';
+    /** The glossary word this explanation is about (`lib/glossary.ts`): one
+     *  line at the foot of the opened text leads to it; '' for none. */
+    export let term = '';
 
     let open = false;
     const id = `explain-${(seq += 1)}`;
@@ -62,12 +70,15 @@
         >
             {#if icon}<i class="material-icons lead" aria-hidden="true">{icon}</i>{/if}
             <span class="summary">{summary}</span>
-            <i class="material-icons chev" class:open aria-hidden="true">expand_more</i>
+            <i class="material-icons help" aria-hidden="true">help_outline</i>
             <span class="sr-only">{label}</span>
         </button>
         <!-- Rendered whether or not it is open, so `aria-controls` names an
              element that exists; `hidden` is what a screen reader follows. -->
-        <div class="detail" {id} hidden={!open}><slot /></div>
+        <div class="detail" {id} hidden={!open}>
+            <slot />
+            {#if term && open}<div class="see"><SeeGlossary {term} /></div>{/if}
+        </div>
     </div>
 {:else}
     <p class="explain {tone} bare">
@@ -123,17 +134,17 @@
         flex: none;
         margin-top: 0.1em;
     }
-    .chev {
+    /* `StatCard`'s `?`: the same outline glyph and gray in every state, by
+       the user's word (a coloured or filled one stayed lit after the tap
+       had moved on). */
+    .help {
         flex: none;
-        font-size: 1.25em;
-        opacity: 0.7;
-        transition: transform 120ms ease;
-    }
-    .chev.open {
-        transform: rotate(180deg);
+        font-size: 18px;
+        margin-top: 0.15em;
+        color: var(--mdc-theme-text-secondary-on-surface, #999);
     }
     /* The only thing that needs a reading width. The summary row above it is
-       one line, so it takes the whole column and its chevron lands on the same
+       one line, so it takes the whole column and its `?` lands on the same
        right edge as every card and rule on the page. */
     .detail {
         padding: 6px 0 2px 0;

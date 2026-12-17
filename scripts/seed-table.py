@@ -2,8 +2,8 @@
 r"""Generate the paper's seed-turnover table from the probe that measures it.
 
 `paper/sections/110-adoption.tex` tells a founding community to size its seed
-against peak simultaneous insured credit rather than annual volume, and prints
-a table of how much trade one seed insures in a year at each settlement term.
+against peak simultaneous covered credit rather than annual volume, and prints
+a table of how much trade one seed covers in a year at each settlement term.
 A table of figures that nothing in the tree produces is not a measurement --
 it is a paragraph with numerals in it, and the two that were there when this
 script was written cited a settlement term the ledger refuses outright

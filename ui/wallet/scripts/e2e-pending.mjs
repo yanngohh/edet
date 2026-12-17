@@ -14,9 +14,9 @@ import { wordlist } from '@scure/bip39/wordlists/english';
 
 ed.etc.sha512Sync = (...m) => sha512(ed.etc.concatBytes(...m));
 
-// Founder seeds derive from the published dev recovery phrases
+// Founder secrets derive from the published dev recovery phrases
 // (entropy [id+1; 16]) — the same derivation the app's restore flow uses.
-const devSeed = (id) =>
+const devSecret = (id) =>
   mnemonicToSeedSync(entropyToMnemonic(new Uint8Array(16).fill((id + 1) & 0xff), wordlist)).slice(0, 32);
 
 const baseA = process.argv[2] ?? 'http://127.0.0.1:7501';
@@ -36,7 +36,8 @@ async function post(base, path, body) {
 const getJson = async (base, path) => (await fetch(`${base}${path}`)).json();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const tx = { Accept: { debtor: 0, creditor: 1, amount: 25.0, maturity_epochs: 30, arb: null } };
+// Member 0 buys from member 1: device A signs the buyer's half.
+const tx = { Sale: { seller: { Member: 1 }, buyer: { Member: 0 }, amount: 25.0, maturity_epochs: 30, arb: null } };
 
 // Device A: sign own side only, park in the pool.
 const { digest } = await post(baseA, '/tx/digest', tx);
@@ -44,8 +45,8 @@ const signAs = (id) => ({
   tx,
   required: [0, 1],
   min_sigs: 2,
-  signer: Array.from(ed.getPublicKey(devSeed(id))),
-  signature: Array.from(ed.sign(hexToBytes(digest), devSeed(id))),
+  signer: Array.from(ed.getPublicKey(devSecret(id))),
+  signature: Array.from(ed.sign(hexToBytes(digest), devSecret(id))),
 });
 const a = await post(baseA, '/pending/sign', signAs(0));
 if (!a.ok || a.completed) throw new Error(`unexpected propose result: ${JSON.stringify(a)}`);

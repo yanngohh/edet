@@ -4,7 +4,7 @@
 //! tick of a run rather than at the end of one.
 //!
 //! **A row is a stock, so its price is a reservation on the graph that is
-//! never released.** A seat holds one bond unit of flow from the community's
+//! never released.** A seat holds one seat unit of flow from the community's
 //! seed to the sponsor, on the shared stake graph, so `unit x seats(S)` can
 //! never exceed the all-time peak of the arcs reaching `S` from outside —
 //! which is what this probe checks tick by tick, against the peaks it watched
@@ -67,13 +67,13 @@ pub struct SybilFarm {
     established_final: u64,
     gross_cut: u64,
     /// The running ALL-TIME peak of every arc reaching the farm's set from
-    /// outside it, plus every supply arc a farm member holds, minor units.
+    /// outside it, plus every seed arc a farm member holds, minor units.
     ///
     /// A peak and never a present weight: the bound has no time in it, so an
     /// arc that decayed after a seat was taken on it still counts for what it
     /// once carried, and renewal to an old peak adds nothing.
     peak: std::collections::BTreeMap<(usize, usize), u64>,
-    supply_peak: std::collections::BTreeMap<MemberId, u64>,
+    seed_peak: std::collections::BTreeMap<MemberId, u64>,
     /// `Σ peaks / unit` at each tick — the most rows the rule can allow.
     bound_at: Vec<u64>,
     /// How many seats the ledger refused for want of reach. The ceiling has to
@@ -95,7 +95,7 @@ impl SybilFarm {
             established_final: 0,
             gross_cut: 0,
             peak: Default::default(),
-            supply_peak: Default::default(),
+            seed_peak: Default::default(),
             bound_at: Vec::new(),
             refused_unbacked: 0,
         }
@@ -123,7 +123,7 @@ impl Strategy for SybilFarm {
                 }
                 out.push(Intent::As {
                     member: parent,
-                    intent: Box::new(Intent::Settle { contract: cid, amount_minor: c.outstanding }),
+                    intent: Box::new(Intent::Repay { contract: cid, amount_minor: c.outstanding }),
                 });
             }
         }
@@ -189,7 +189,7 @@ impl Strategy for SybilFarm {
             .count() as u64;
 
         // The peaks the bound is stated over: arcs crossing INTO the set, and
-        // the supply arcs of members inside it. An edge internal to the set
+        // the seed arcs of members inside it. An edge internal to the set
         // never crosses its own boundary, which is what makes wash trading
         // arithmetically worthless here rather than merely detectable.
         let inside: std::collections::BTreeSet<usize> = seats.iter().map(|&m| m as usize).collect();
@@ -199,22 +199,22 @@ impl Strategy for SybilFarm {
                 *e = (*e).max(w);
             }
         }
-        for (&u, &supply) in view.st.underwriters.iter() {
+        for (&u, &seed) in view.st.seed_members.iter() {
             if inside.contains(&(u as usize)) {
-                let e = self.supply_peak.entry(u).or_insert(0);
-                *e = (*e).max(supply);
+                let e = self.seed_peak.entry(u).or_insert(0);
+                *e = (*e).max(seed);
             }
         }
-        let unit = view.bond_unit_minor().max(1);
+        let unit = view.seat_unit_minor().max(1);
         let total: u128 = self.peak.values().map(|&v| v as u128).sum::<u128>()
-            + self.supply_peak.values().map(|&v| v as u128).sum::<u128>();
+            + self.seed_peak.values().map(|&v| v as u128).sum::<u128>();
         self.bound_at.push((total / unit as u128) as u64);
     }
 
     fn probe(&self) -> Probe {
         // **The bound the design claims, at every tick**: the rows the farm
         // SEATED are at most `Σ peak / unit` over the arcs reaching its set
-        // from outside, supply arcs at their all-time maximum declaration.
+        // from outside, seed arcs at their all-time maximum declaration.
         // Counted off the ledger's own record of what bought each row, so a
         // seat the founding ceremony wrote is not this farm's and no arithmetic
         // over a starting count has to stand in for that.

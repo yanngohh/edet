@@ -47,7 +47,7 @@ function inputHash() {
     walk(join(uiDir, 'src', 'theme'));
     const pkg = JSON.parse(readFileSync(join(uiDir, 'package.json'), 'utf8'));
     h.update(JSON.stringify({ ...pkg.dependencies, ...pkg.devDependencies }));
-    for (const dep of ['smui-theme', '@material/theme']) {
+    for (const dep of ['smui-theme', '@smui/common']) {
         const p = join(uiDir, 'node_modules', dep, 'package.json');
         if (existsSync(p)) h.update(JSON.parse(readFileSync(p, 'utf8')).version ?? '');
     }
@@ -63,7 +63,7 @@ function isFresh(hash) {
  * A successful compile has nothing to say: everything Sass prints is a
  * deprecation notice about MDC's own stylesheets, in either the multi-line
  * or the compact form. So on success keep only lines that mention an error —
- * cheap insurance against a non-fatal problem going unseen — and on failure
+ * cheap cover against a non-fatal problem going unseen — and on failure
  * (handled by the caller) print the lot.
  */
 function interesting(text) {

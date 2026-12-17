@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- **A node is spoken to in plain HTTP**, in every build. The client API is
+     HTTP by design: what a member reads and submits travels sealed to keys,
+     not to a certificate, and TLS is a proxy the operator may put in front
+     (README, "The client API is plain HTTP"). Android refuses cleartext to
+     an app targeting API 28 and above unless this says otherwise, and the
+     manifest flag that also says it is ignored on API 24 and above once a
+     config like this one is present, so this is the one statement of it,
+     for the debug and the release build alike. Trust anchors stay the
+     system's: a node behind TLS is checked as any HTTPS site is.
+     See the module manifest. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

@@ -4,7 +4,9 @@
 //! <run>/manifest.json   what the run is: its whole configuration, its model,
 //!                       the hashes of what every tier was told
 //! <run>/events.log      typed events, in the order they happened
-//! <run>/exchange.log    the raw exchange of every day and every card, by id
+//! <run>/exchange.log    the raw exchange of every day and every card, by id,
+//!                       with the model's summary of its reasoning where its
+//!                       endpoint writes one
 //! <run>/player/         derived by `index`, and regenerable from the three above
 //! ```
 //!
@@ -26,7 +28,11 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 use crate::config::RunConfig;
 
-pub const TAPE_FORMAT: u32 = 1;
+/// What a tape's acts are, and the rules of the town they were lived under. A
+/// tape of another format names acts this ledger may have no transition for,
+/// or was lived under other rules, and is refused rather than replayed into a
+/// run it did not record: its kept binary replays it.
+pub const TAPE_FORMAT: u32 = 3;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Manifest {
@@ -187,6 +193,21 @@ pub struct Exchange {
     pub tick: u64,
     pub what: ExchangeKind,
     pub messages: Vec<serde_json::Value>,
+    /// **What the model said of its own reasoning**, where its endpoint
+    /// returns a summary of it (`model::openai::reasoning_of`): kept on the
+    /// tape and nowhere else. It is no message, so no backend sends it back
+    /// and no person reads it; what a person lived is the same with it or
+    /// without it, and the tape says why it acted as the model put it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reasoning: Vec<Reasoning>,
+}
+
+/// The model's own summary of what it reasoned before the reply at
+/// `messages[at]`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Reasoning {
+    pub at: usize,
+    pub summary: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

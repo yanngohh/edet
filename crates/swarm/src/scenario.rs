@@ -50,63 +50,70 @@ fn lend(creditor: MemberId, debtor: MemberId, amount_minor: u64, term: u64) -> I
 
 /// The scenario, over six members that already exist at genesis.
 ///
-/// The order is the point: an uninsured first trade, the settlement that
-/// confers the standing, the insured trade that standing pays for, a sale
-/// that nets against what the buyer already owes, a debtor swap, a proposal
-/// carried by two of six, one step the ledger refuses on its own terms, and a
-/// stripped envelope followed by the same transaction properly signed.
+/// The order is the point: first trades on IOUs, the repayments in kind that
+/// confer the standing, the covered purchases that standing pays for, a
+/// purchase paid from a balance, a debt paid down in two parts, an extension
+/// the ledger refuses on a debt nobody holds, a proposal carried by two of
+/// six, steps the ledger refuses on its own terms, and a stripped envelope
+/// followed by the same transaction properly signed.
+///
+/// **A purchase books a row only where the buyer's balance does not pay for
+/// it**, so every booking counted here is by a buyer that holds none at that
+/// step, and the purchases paid from a balance are written as plain steps.
+/// `tests/adapter.rs` pins what each step comes to in-process, which is where
+/// a drifting id shows.
 pub fn conformance(epoch: u64) -> Vec<Step> {
     const T: u64 = 30;
     let mut s: Vec<Step> = Vec::new();
     let mut next: ContractId = 0;
-    // Contract ids are dense and assigned in order, so the `n`-th booking the
-    // ledger ACCEPTS is contract `n` — which is why the two refused bookings
-    // below do not advance it.
     let mut book = |s: &mut Vec<Step>, c: MemberId, d: MemberId, amount: u64, term: u64| -> ContractId {
         s.push(step(c, lend(c, d, amount, term)));
         next += 1;
         next - 1
     };
 
-    // Four uninsured first trades, each settled. Nobody has any standing at
-    // genesis, so this is the only edge a community with no graph can write,
-    // and the settlement is what confers the standing.
+    // Four first trades on IOUs, each repaid in kind. Nobody has any standing
+    // at genesis, so this is the only edge a community with no graph can
+    // write, and the repayment is what confers the standing.
     for (c, d) in [(0u64, 1u64), (2, 3), (4, 5), (1, 2)] {
         let id = book(&mut s, c, d, 10_000, T);
-        s.push(step(d, Intent::Settle { contract: id, amount_minor: 10_000 }));
+        s.push(step(d, Intent::Repay { contract: id, amount_minor: 10_000 }));
     }
-    // The insured trades that standing pays for.
-    let first_insured = book(&mut s, 0, 1, 5_000, T);
-    let lent_to_three = book(&mut s, 2, 3, 5_000, T);
-    book(&mut s, 4, 5, 5_000, T);
-    book(&mut s, 1, 2, 5_000, T);
+    // The covered purchases that standing pays for, by buyers holding no
+    // balance: each books a debt to the community and pays its seller the
+    // cover whole, in negative debt.
+    book(&mut s, 0, 1, 5_000, T);
+    let owed_by_three = book(&mut s, 2, 3, 5_000, T);
+    let owed_by_five = book(&mut s, 4, 5, 5_000, T);
 
-    // A partial discharge, then the rest. An obligation stores its `Held`, and
-    // a partial discharge releases the whole and re-takes the remainder.
-    s.push(step(1, Intent::Settle { contract: first_insured, amount_minor: 2_000 }));
-    s.push(step(1, Intent::Settle { contract: first_insured, amount_minor: 3_000 }));
+    // A purchase paid from a balance: member 2 holds what member 3 paid it,
+    // so this books nothing, and member 1's receipt pays member 1's own debt.
+    s.push(step(1, lend(1, 2, 5_000, T)));
 
-    // An extension, then a DEBTOR SWAP on the same row: the old debtor
-    // discharges, the successor is booked against their own standing, and no
-    // stake is written for it.
-    let swapped = book(&mut s, 0, 1, 3_000, T);
-    s.push(step(1, Intent::Extend { contract: swapped, new_maturity_epoch: epoch + 200 }));
-    s.push(step(1, Intent::Transfer { contract: swapped, new_debtor: 2 }));
+    // A debt paid down in two parts: member 5 sells to member 4, who pays with
+    // the balance member 5's purchase gave it.
+    s.push(step(5, Intent::Repay { contract: owed_by_five, amount_minor: 2_000 }));
+    s.push(step(5, Intent::Repay { contract: owed_by_five, amount_minor: 3_000 }));
 
-    // Governance. Two of six underwriters carry a parameter change at the
-    // half, and every one of them holds external supply, so every assent
+    // An extension of a debt owed to the COMMUNITY, which nobody holds and so
+    // nobody may move: refused on its own terms.
+    s.push(step(3, Intent::Extend { contract: owed_by_three, new_maturity_epoch: epoch + 200 }));
+
+    // Governance. Two of six seed members carry a parameter change at the
+    // half, and every one of them holds external seed, so every assent
     // counts.
     s.push(step(0, Intent::Propose(ProposalKind::ParamChange { key: ParamKey::RiskK, value: 1.25 })));
     s.push(step(0, Intent::Assent(0)));
     s.push(step(1, Intent::Assent(0)));
 
     // Three refusals the ledger owes on its own terms: a term below the
-    // maturity floor, a settlement on a row that is already closed, and a
-    // permissionless crank on a row that does not exist — the last of which
-    // must leave no replay id behind, and is the only one of the three that
-    // legitimately carries no signature at all.
-    s.push(step(0, lend(0, 1, 1_000, T - 1)));
-    s.push(step(1, Intent::Settle { contract: 0, amount_minor: 1_000 }));
+    // maturity floor on a purchase that books (member 3 holds no balance), a
+    // term-less sale that neither nets nor is paid from a balance (member 2
+    // spent its own), and a permissionless crank on a row that does not
+    // exist — the last of which must leave no replay id behind, and is the
+    // only one of the three that legitimately carries no signature at all.
+    s.push(step(0, lend(0, 3, 1_000, T - 1)));
+    s.push(step(3, Intent::Repay { contract: 1, amount_minor: 1_000 }));
     s.push(step(0, Intent::MarkExpired { contract: 9_999 }));
 
     // **An envelope that authorises nothing, and the same transaction
@@ -116,23 +123,19 @@ pub fn conformance(epoch: u64) -> Vec<Step> {
     s.push(step(0, Intent::Stripped(Box::new(lend(0, 3, 2_000, T)))));
     book(&mut s, 0, 3, 2_000, T);
 
-    // Ordinary traffic between the remaining pairs, so the block stream is
-    // not four transitions long.
-    for (c, d) in [(0u64, 2u64), (2, 4), (4, 0), (1, 3), (3, 5), (5, 1), (0, 4)] {
-        let id = book(&mut s, c, d, 2_000, T);
-        s.push(step(d, Intent::Settle { contract: id, amount_minor: 2_000 }));
+    // Ordinary traffic, every buyer one that sells nothing here, so each
+    // purchase books.
+    for (c, d) in [(2u64, 1u64), (0, 5), (4, 3), (2, 3), (0, 1), (4, 5)] {
+        book(&mut s, c, d, 2_000, T);
     }
 
-    // A sale that NETS, last, because its remainder is the one row whose
-    // existence depends on arithmetic rather than on order. Member 5 owes
-    // member 4, and selling to them extinguishes it: mutual obligations net
-    // rather than route, which is how the wallet pays.
-    book(&mut s, 4, 5, 4_000, T);
+    // A sale that PAYS A DEBT DOWN, last: member 5 owes what it bought, and
+    // selling to anybody with a balance pays it — here member 0, paying with
+    // what member 5's purchase from it gave it.
     s.push(step(
         5,
-        Intent::Sell { seller: AgentRef::Member(5), buyer: AgentRef::Member(4), amount_minor: 4_000, term: T },
+        Intent::Sell { seller: AgentRef::Member(5), buyer: AgentRef::Member(0), amount_minor: 2_000, term: T },
     ));
-    let _ = lent_to_three;
     s
 }
 
@@ -148,17 +151,12 @@ pub fn play(st: State, steps: &[Step], epoch: u64) -> (Driver, Vec<Outcome>) {
         world.claim(*id, *id as usize);
     }
     let mut d = Driver::new(st).audit_mode(Audit::EveryTransition);
-    // **Caught up to the epoch the scenario is written for**, in steps,
-    // because the epoch clamp is per BLOCK: one `begin_block` at wall clock
-    // leaves a fresh state thousands of epochs short and every window computed
-    // against it is `ET-TX-003`.
-    for _ in 0..64 {
-        if d.st.epoch >= epoch {
-            break;
-        }
-        let next = (d.st.epoch + edet_kernel::constants::MAX_EPOCH_ADVANCE_PER_BLOCK).min(epoch);
-        d.begin(next * edet_kernel::constants::EPOCH_SECS);
-    }
+    // **Caught up to the epoch the scenario is written for**, as a fresh
+    // chain's first blocks climb: the epoch clamp is per BLOCK, so one block at
+    // wall clock leaves a fresh state thousands of epochs short and every
+    // window computed against it is `ET-TX-003`, and the blocks come a second
+    // apart on the day itself, so the climb pauses nothing (`Driver::goto`).
+    d.goto(epoch);
     let mut out = Vec::with_capacity(steps.len());
     for s in steps {
         let composed = compose(&d.st, &world, s.actor, &s.intent);

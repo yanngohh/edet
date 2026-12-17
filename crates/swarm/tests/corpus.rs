@@ -54,7 +54,7 @@ fn diff(want: &Summary, got: &Summary) -> Vec<String> {
     one("seated", want.seated.to_string(), got.seated.to_string());
     one("rows_accepted", want.rows_accepted.to_string(), got.rows_accepted.to_string());
     one("accepted_minor", want.accepted_minor.to_string(), got.accepted_minor.to_string());
-    one("insured_minor", want.insured_minor.to_string(), got.insured_minor.to_string());
+    one("covered_minor", want.covered_minor.to_string(), got.covered_minor.to_string());
     one("committed_final", want.committed_final.to_string(), got.committed_final.to_string());
     one("external_seed", want.external_seed.to_string(), got.external_seed.to_string());
     one("refused", format!("{:?}", want.refused), format!("{:?}", got.refused));
@@ -67,7 +67,7 @@ fn diff(want: &Summary, got: &Summary) -> Vec<String> {
     one("enacted", want.enacted.to_string(), got.enacted.to_string());
     one("denied_members", want.denied_members.to_string(), got.denied_members.to_string());
     one("deadlocked_ticks", want.deadlocked_ticks.to_string(), got.deadlocked_ticks.to_string());
-    one("ceiling_uninsured", want.ceiling_uninsured.to_string(), got.ceiling_uninsured.to_string());
+    one("ceiling_uncovered", want.ceiling_uncovered.to_string(), got.ceiling_uncovered.to_string());
     one("capacity", format!("{:?}", want.capacity), format!("{:?}", got.capacity));
     one("state_root", want.state_root.clone(), got.state_root.clone());
     for (name, a) in &want.archetypes {
@@ -120,14 +120,15 @@ entries! {
     late_defaulter => "late-defaulter",
     hoarders => "hoarders",
     everything => "everything",
+    purchases => "purchases",
     sleeper_debtor_30 => "sleeper-debtor-30",
     sleeper_debtor_90 => "sleeper-debtor-90",
     sleeper_debtor_180 => "sleeper-debtor-180",
     sleeper_debtor_365 => "sleeper-debtor-365",
-    sleeper_underwriter_30 => "sleeper-underwriter-30",
-    sleeper_underwriter_90 => "sleeper-underwriter-90",
-    sleeper_underwriter_180 => "sleeper-underwriter-180",
-    sleeper_underwriter_365 => "sleeper-underwriter-365",
+    sleeper_seed_member_30 => "sleeper-seed-member-30",
+    sleeper_seed_member_90 => "sleeper-seed-member-90",
+    sleeper_seed_member_180 => "sleeper-seed-member-180",
+    sleeper_seed_member_365 => "sleeper-seed-member-365",
 }
 
 /// **A scene with no entry is a scene nothing gates.** The list of tests above,

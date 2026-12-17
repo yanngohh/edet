@@ -1,10 +1,11 @@
 //! Node: the driver layer around the engine-agnostic state machine.
 //!
-//! One binary serves every role — validator (always-on device), full, light —
-//! phone or headless server alike. This crate owns what consensus needs and
-//! the state machine deliberately doesn't: blocks and their codec, the
-//! durable store (WAL + snapshots + recovery), the mempool, and the replica
-//! that turns decided blocks into state transitions deterministically.
+//! A validator is a headless institutional node; the member's client is a
+//! wallet that reads one it chose and embeds none. This crate owns what
+//! consensus needs and the state machine deliberately doesn't: blocks and
+//! their codec, the durable store (WAL + snapshots + recovery), the mempool,
+//! the replica that turns decided blocks into state transitions
+//! deterministically, and the HTTP surface a wallet reads (`serve`).
 //!
 //! Consensus is the embedded Malachite engine, behind the `malachite`
 //! feature (`engine_malachite`, `engine_node`) — one binary, one consensus.
@@ -12,6 +13,21 @@
 //! state-machine development and tests: it is NOT consensus and must never
 //! be deployed as one.
 
+/// **A line to the log, written whole.** `eprintln!` with arguments writes each
+/// piece of its format with a write of its own, so in the one log file a node's
+/// stderr and stdout share, a line the tracing writer prints can land inside it:
+/// a harness reading `EDET_CLOCK_SKEW_SECS=-700: ...` found the line split. Here
+/// the line is formatted first and handed to stderr in one write, and a stderr
+/// that cannot be written is no reason to stop a validator.
+#[macro_export]
+macro_rules! say {
+    ($($arg:tt)*) => {{
+        let line = ::std::format!("{}\n", ::std::format_args!($($arg)*));
+        let _ = ::std::io::Write::write_all(&mut ::std::io::stderr().lock(), line.as_bytes());
+    }};
+}
+
+pub mod attest;
 pub mod block;
 pub mod mempool;
 pub mod replica;
@@ -22,25 +38,23 @@ pub mod engine_codec;
 #[cfg(feature = "malachite")]
 pub mod engine_context;
 #[cfg(feature = "malachite")]
+pub mod engine_halt;
+#[cfg(feature = "malachite")]
 pub mod engine_malachite;
 #[cfg(feature = "malachite")]
 pub mod engine_node;
+#[cfg(feature = "malachite")]
+pub mod recovery;
 
+#[cfg(feature = "serve")]
+pub mod corridor;
 #[cfg(feature = "serve")]
 pub mod serve;
 
-use edet_state::{apply, invariants, types::Key, State};
+#[cfg(feature = "fuzzing")]
+pub mod fuzzing;
 
-/// Re-exported for embedders (the Tauri client) that speak transactions
-/// without depending on edet-state directly.
-pub use edet_state::Tx;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Role {
-    Validator,
-    Full,
-    Light,
-}
+use edet_state::{apply, invariants, types::Key, State, Tx};
 
 /// Driver-level failure: either the transaction was rejected by the state
 /// machine (normal), or a whole-state invariant broke afterward (a bug — the
@@ -77,6 +91,9 @@ impl SoloDriver {
         SoloDriver { state, now_secs: 0, audit_every_tx: true, tx_counter: 0 }
     }
 
+    /// Open a block `secs` after the last. A block more than a day after one
+    /// that had caught up with its day is a halt (`State::pauses`): the ledger
+    /// advances one epoch, so time the chain RAN is a block a day.
     pub fn advance(&mut self, secs: u64) {
         self.now_secs += secs;
         self.state.begin_block(self.now_secs);

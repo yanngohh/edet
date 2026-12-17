@@ -15,13 +15,26 @@ pub fn member_key(i: usize) -> Key {
     k
 }
 
-/// Member `i`'s CONSENSUS key — what their validator signs blocks with, and
-/// never a key that can sign a transaction. A different domain byte from
-/// [`member_key`], so the two namespaces cannot collide by accident.
-pub fn consensus_key(i: usize) -> Key {
+/// The secret of member `i`'s CONSENSUS key — what a registration's proof of
+/// possession is signed with. A different domain byte from [`member_key`], so
+/// the two namespaces cannot collide by accident.
+pub fn consensus_secret(i: usize) -> [u8; 32] {
     let mut k = [0xC0u8; 32];
     k[0..8].copy_from_slice(&(i as u64 + 1).to_be_bytes());
     k
+}
+
+/// Member `i`'s CONSENSUS key — what their validator signs blocks with, and
+/// never a key that can sign a transaction. The public half of
+/// [`consensus_secret`], a real Ed25519 key: a registration proves it is held.
+pub fn consensus_key(i: usize) -> Key {
+    edet_state::possession::consensus_key_public(&consensus_secret(i))
+}
+
+/// The proof member `i`'s consensus key gives to be registered for the member
+/// at `address` on `chain_id` (`Tx::SetConsensusKey`).
+pub fn consensus_proof(i: usize, chain_id: &str, address: &[u8; 20]) -> [u8; 64] {
+    edet_state::possession::prove_consensus_key(&consensus_secret(i), chain_id, address)
 }
 
 /// A key belonging to nobody — for the cases that must be refused because the

@@ -3,7 +3,7 @@
  *
  * `/members` and `/contracts` serve a bare JSON array while the community is
  * small and nobody asked for a page, and `{ members | contracts, truncated,
- * total, next }` otherwise (`crates/node/src/serve/views.rs`).
+ * total, next }` otherwise (`crates/node/src/serve/views/`).
  *
  * A client typed only for the array does not degrade at that boundary, it
  * STOPS: the store holds an object, and every `$membersList.find(...)`,
@@ -44,10 +44,7 @@ beforeEach(() => {
             return { ok: true, status: 200, json: async () => answer } as unknown as Response;
         }),
     );
-    api.configureAuth(
-        () => null,
-        async () => {},
-    );
+    api.configureViewer(() => undefined);
 });
 
 const rows = (n: number, from = 0) => Array.from({ length: n }, (_, i) => ({ id: from + i }));

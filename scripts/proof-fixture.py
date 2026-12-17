@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 r"""Keep the client's inclusion-proof fixture identical to what the node emits.
 
-`ui/wallet/src/lib/proof.ts` reimplements `crates/state/src/root.rs` in TypeScript,
+`ui/wallet/src/lib/proof.ts` reimplements `crates/state/src/root/` in TypeScript,
 and its vitest pins a block of `RUST_*` constants that are supposed to be real
 proofs from the normative implementation. Nothing read both, so the two drifted
 in lockstep and the test stayed green through it:

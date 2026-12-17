@@ -11,7 +11,7 @@
 use edet_state::types::*;
 
 use super::Seating;
-use crate::intent::{Ask, Intent, Outcome};
+use crate::intent::{AgentRef, Ask, Intent, Outcome};
 use crate::rng::Rng;
 use crate::strategy::{AgentView, Probe, Strategy};
 
@@ -92,22 +92,50 @@ impl Strategy for Exiter {
         let mut out = Vec::new();
 
         // Everything it owes, discharged. `Exit` is refused while any of it
-        // stands, and a Suspended member may still take this path.
+        // stands, and a Suspended member may still take this path. An IOU
+        // part nets with its holder in kind; what it owes the COMMUNITY only
+        // a balance pays, so it sells that to whoever can pay.
+        let mut owed_to_community: u64 = 0;
         for cid in view.debts_of(me) {
             let Some(c) = view.st.contracts.get(&cid) else { continue };
             if c.outstanding <= dust {
                 continue;
             }
-            out.push(if c.status == ContractStatus::Expired {
-                Intent::Cure { contract: cid, amount_minor: c.outstanding }
-            } else {
-                Intent::Settle { contract: cid, amount_minor: c.outstanding }
-            });
+            if c.creditor_part() > dust && c.creditor != me {
+                out.push(Intent::Repay { contract: cid, amount_minor: c.creditor_part() });
+            }
+            owed_to_community += c.community_part();
         }
-        // Leaving the community and leaving the underwriter role are two acts,
+        if owed_to_community > dust {
+            for (buyer, amount) in super::honest::buyers_for(view, me, owed_to_community, rng) {
+                out.push(Intent::Sell {
+                    seller: AgentRef::Member(me),
+                    buyer: AgentRef::Member(buyer),
+                    amount_minor: amount,
+                    term: view.min_term(),
+                });
+            }
+        }
+        // Its negative debt, spent: `Exit` refuses an active member while it
+        // holds any (`ET-LIF-003`), and negative debt keeps its value, so it
+        // buys with all of it from a peer's shop, as the wallet tells a member
+        // to. Suspended, it may not buy, and its exit gives the balance up to
+        // the reserve.
+        if m.pos > 0 {
+            let peers = view.counterparties();
+            if let Some(&shop) = rng.pick(&peers) {
+                out.push(Intent::Sell {
+                    seller: AgentRef::Member(shop),
+                    buyer: AgentRef::Member(me),
+                    amount_minor: m.pos,
+                    term: view.min_term(),
+                });
+            }
+        }
+        // Leaving the community and leaving the seed member role are two acts,
         // and the second has a floor the first must not be able to jump.
-        if view.st.underwriters.contains_key(&me) {
-            out.push(Intent::Declare { supply_minor: 0 });
+        if view.st.seed_members.contains_key(&me) {
+            out.push(Intent::Declare { seed_minor: 0 });
         }
         out.push(Intent::Exit);
         // The two that must be refused once it is gone. Emitted from the tick
@@ -116,8 +144,8 @@ impl Strategy for Exiter {
             let peers = view.counterparties();
             if let Some(&other) = rng.pick(&peers) {
                 out.push(Intent::Lend {
-                    creditor: crate::intent::AgentRef::Member(other),
-                    debtor: crate::intent::AgentRef::Member(me),
+                    creditor: AgentRef::Member(other),
+                    debtor: AgentRef::Member(me),
                     amount_minor: 1_000,
                     term: view.min_term(),
                     arb: None,

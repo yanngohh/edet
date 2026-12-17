@@ -1,52 +1,40 @@
 \begin{abstract}
 \noindent
-\edet\ is a clearing medium for communities of mutual producers. Debt originates
-peer-to-peer at the point of sale, discharges by circulating onward as its bearer delivers
-value, and cannot be held: no token, no bearer instrument, no hoardable store of value.
-A member accumulates dated claims on named debtors, and \emph{capacity} --- bounded,
-non-transferable, and not a possession, since it lives in the stakes others have placed on
-them.
+\edet\ is a clearing medium for communities of mutual producers. A purchase pays its seller at
+once, in negative debt the community creates as far as the buyer's capacity covers. Every
+receipt pays its receiver's debts first, so a debt is worked off by selling to anybody.
+Negative debt keeps its value until it is spent. A covered debt that falls due unpaid is
+carried one more term by the balances parked past their stamp, the largest first, as far as
+they reach. When a covered debtor defaults, the seed members who stood behind it owe their
+shares. A share left unpaid when it falls due,
+$\kConstLegTerms$ terms on, is lent: by the reserve first, then by the seed members' balances,
+then by balances parked past their stamp, and then by everyone, each in proportion to what it
+holds. The seed member pays it back as it sells. Cover is priced by nothing; there is no token
+and no redemption.
 
-Capacity is the \textbf{maximum flow into an account from the community's underwriters},
-across directed stakes recording what creditors have placed on one another. Nobody can
-stake beyond what they may confer, and outstanding credit reserves the flow that justified
-it. The ledger keeps stakes and obligations and computes the cut, so there is no score to
-award, adjust or revoke. An underwriter is any member who has declared a supply, an
-accepted liability seated only by a ceremony: genesis, or an amendment the community
-endorsed. The role is open, so a community is not limited to its founders; nor is it
-enriched from inside, since a supply declared against capacity earned within the
-community would reallocate credit without creating any --- what a community can carry is
-its seed plus what later underwriters bring from outside. Admission, reputation and credit
-limits are that one number, with no attestation, probationary tier, sponsorship, admission
-or creation transition: an account is seated by the first bonded trade that names its key.
+\emph{Capacity} is the \textbf{maximum flow into an account from the community's seed
+members} across directed stakes recording who paid down whose debts; nobody stakes beyond
+what they may confer, and outstanding credit reserves its flow. Admission, reputation and
+credit limits are that one number; an account is seated by its first bonded trade, and a
+seed, brought from outside, only by genesis or an endorsed amendment. Sybil resistance
+follows from max-flow/min-cut: a \emph{set}'s capacity is bounded by the edges crossing into
+it, so minting identities confers nothing, fabricated volume is zero, and attack costs what
+participation costs.
 
-Sybil resistance follows from max-flow/min-cut rather than from a rule: the capacity of
-any \emph{set} of accounts is bounded by the edges crossing into it. Minting identities
-confers nothing, a colluding member passes on no more than they hold, fabricated volume
-never crosses the boundary of the set that fabricated it and so is arithmetically zero
-with nothing to detect, and attack costs exactly what participation costs.
+Two structural commitments carry the rest. \emph{Capacity covers, it does not permit}: a
+purchase beyond it is an IOU the seller bears alone, so a community starts from zero with no
+allowance. \emph{Ledger-scoped total order}: the network is many ledgers, each one
+Byzantine-fault-tolerant order its members' validators run, with no global chain, gas or fee
+token; communities that trade closely share a ledger, and between ledgers a corridor carries
+a funded payment and hubs forward it, nothing else crossing.
 
-Two structural commitments carry the rest. \emph{Capacity underwrites, it does not
-permit}: credit beyond a debtor's capacity is allowed but uninsured, borne by the creditor
-alone, which lets a community start from zero without a starter allowance for anyone who
-can generate keys. \emph{Ledger-scoped total order}: a ledger is one replicated state
-machine under Byzantine-fault-tolerant consensus among validators its own members operate,
-with no world-global chain, no gas and no fee token. A ledger is not a community: a
-community is a region of the stake graph, the boundary between two is the absence of a
-path, one ledger carries as many as its members form, and there is no bridge.
-
-The guarantees are invariants audited over the whole state after every block: the cut
-bound on every account set, reservations conserved against outstanding credit, no stake
-above what its creditor could confer, neither decay nor withdrawal able to age collateral
-out from under a live debt, and loss mutualisation bounded by what each underwriter
-declared.
-
-Two boundaries remain, both economic, and acceptance is not one of them: a sale
-discharges before it creates, so a member who owes is paid by ceasing to owe. What binds
-is what makes clearing possible at all, a sufficient share of what a community buys being
-available from within it --- a property of the community, ascertainable before it founds
-anything. And zero is absorbing: a community that underwrites nothing at genesis can trade
-on uninsured credit indefinitely, but can leave that state only through a founding
-ceremony.
+Every block audits five things: the cut bound on every account set; that negative debts, with
+the reserve, equal what is owed to the community; conserved reservations; the stake graph's
+structure; and that no collateral has aged out from under a live debt. The stake bound itself
+is enforced where a stake is written. Loss mutualisation is bounded, at any moment and over any
+number of defaults, by each seed member's declared seed. Two boundaries remain, both economic.
+Acceptance is not one of them, since a member who owes is paid by selling to anybody. The
+first is that enough of what a community buys must be available within it, which is
+ascertainable before founding. The second is that zero is absorbing: a community with no seed
+at genesis leaves that state only by a founding ceremony.
 \end{abstract}
-\vspace{1em}

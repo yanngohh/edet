@@ -61,4 +61,11 @@
     :global(.error-snackbar) {
         --mdc-theme-error: #f44336;
     }
+    /* Above everything that covers the page: the onboarding overlay (5000),
+       the QR scanner (6000), the banners (9000) and the tour (9999). The
+       snackbar's own 8 put every refusal raised there behind the thing the
+       member was looking at, and a wrong recovery phrase answered nothing. */
+    :global(.mdc-snackbar.error-snackbar) {
+        z-index: 10001;
+    }
 </style>

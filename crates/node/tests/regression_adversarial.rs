@@ -7,7 +7,7 @@
 //!
 //! Run in isolation: `cargo test -p edet-node --test regression_adversarial`.
 
-use edet_node::block::{counter_nonce, dev_seed, pubkey_of, sign_tx, Block, DEV_CHAIN_ID};
+use edet_node::block::{counter_nonce, dev_secret, pubkey_of, sign_tx, Block, DEV_CHAIN_ID};
 use edet_node::replica::{Replica, ReplicaError};
 use edet_state::errors::{Error, ET_TX_REPLAY};
 use edet_state::tx::Tx;
@@ -22,9 +22,9 @@ fn genesis(n: u8) -> State {
     let mut st = State::default();
     for i in 0..n {
         let id = st
-            .add_underwriter(vec![pubkey_of(&dev_seed(i))], 25_000.0)
+            .add_seed_member(vec![pubkey_of(&dev_secret(i))], 25_000.0)
             .expect("unique genesis");
-        st.set_consensus_key(id, edet_node::block::pubkey_of(&edet_node::block::dev_consensus_seed(id as u8)))
+        st.set_consensus_key(id, edet_node::block::pubkey_of(&edet_node::block::dev_consensus_secret(id as u8)))
             .expect("consensus key");
         st.set_genesis_validator(id, 1).expect("validator");
     }
@@ -97,16 +97,10 @@ fn a_replayed_cosigned_settle_is_refused_and_outstanding_unchanged() {
     let app0 = r.app_hash();
     let accept = sign_tx(
         DEV_CHAIN_ID,
-        Tx::Accept {
-            debtor: Party::Member(0),
-            creditor: Party::Member(1),
-            amount: 40.0,
-            maturity_epochs: 30,
-            arb: None,
-        },
+        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 40.0, maturity_epochs: 30, arb: None },
         counter_nonce(0),
         30,
-        &[dev_seed(0), dev_seed(1)],
+        &[dev_secret(0), dev_secret(1)],
     )
     .expect("sign accept");
     r.commit_block(&Block { height: 1, time_secs: 86_400, app_hash: app0, txs: vec![accept] })
@@ -115,14 +109,9 @@ fn a_replayed_cosigned_settle_is_refused_and_outstanding_unchanged() {
     let cid = *r.state.contracts.keys().next().expect("one contract");
 
     // The ONE settlement the creditor actually co-signed.
-    let settle = sign_tx(
-        DEV_CHAIN_ID,
-        Tx::Settle { contract: cid, amount: 10.0 },
-        counter_nonce(1),
-        30,
-        &[dev_seed(0), dev_seed(1)],
-    )
-    .expect("sign settle");
+    let settle =
+        sign_tx(DEV_CHAIN_ID, Tx::repayment(0, 1, 10.0), counter_nonce(1), 30, &[dev_secret(0), dev_secret(1)])
+            .expect("sign settle");
     let app1 = r.app_hash();
     let first = r
         .commit_block(&Block { height: 2, time_secs: 86_400, app_hash: app1, txs: vec![settle.clone()] })
@@ -160,30 +149,19 @@ fn four_copies_of_the_same_signed_tx_in_one_block_apply_once() {
     let app0 = r.app_hash();
     let accept = sign_tx(
         DEV_CHAIN_ID,
-        Tx::Accept {
-            debtor: Party::Member(0),
-            creditor: Party::Member(1),
-            amount: 40.0,
-            maturity_epochs: 30,
-            arb: None,
-        },
+        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 40.0, maturity_epochs: 30, arb: None },
         counter_nonce(0),
         30,
-        &[dev_seed(0), dev_seed(1)],
+        &[dev_secret(0), dev_secret(1)],
     )
     .expect("sign accept");
     r.commit_block(&Block { height: 1, time_secs: 86_400, app_hash: app0, txs: vec![accept] })
         .expect("commit");
     let cid = *r.state.contracts.keys().next().expect("one contract");
 
-    let settle = sign_tx(
-        DEV_CHAIN_ID,
-        Tx::Settle { contract: cid, amount: 10.0 },
-        counter_nonce(1),
-        30,
-        &[dev_seed(0), dev_seed(1)],
-    )
-    .expect("sign settle");
+    let settle =
+        sign_tx(DEV_CHAIN_ID, Tx::repayment(0, 1, 10.0), counter_nonce(1), 30, &[dev_secret(0), dev_secret(1)])
+            .expect("sign settle");
 
     // ONE block, the SAME co-signed settlement four times over.
     let app1 = r.app_hash();
@@ -263,7 +241,7 @@ fn a_block_over_the_batch_ceiling_is_refused_at_commit() {
 
 /// **A block may not carry an envelope that authorises nothing.**
 ///
-/// The attack, and it needs no forgery: an `Accept` naming the victim as
+/// The attack, and it needs no forgery: a `Sale` naming the victim as
 /// debtor, signed only by the attacker. Every signature on it VERIFIES, so the
 /// pre-vote screen's authentication half passes it; it then fails at dispatch
 /// with `ET-MEM-NOT_SIGNER`, which `apply` refunds and forgets — deliberately,
@@ -279,18 +257,18 @@ fn a_block_carrying_an_envelope_nobody_authorised_is_refused() {
     // signs nothing.
     let attacker = sign_tx(
         DEV_CHAIN_ID,
-        Tx::Accept {
-            debtor: Party::Member(1),
-            creditor: Party::Member(0),
+        Tx::Sale {
+            seller: Party::Member(0),
+            buyer: Party::Member(1),
             amount: 10_000.0,
             maturity_epochs: 30,
             arb: None,
         },
         counter_nonce(1),
         9_999,
-        &[dev_seed(0)],
+        &[dev_secret(0)],
     )
-    .expect("an Accept always encodes");
+    .expect("a Sale always encodes");
     assert!(attacker.verify(DEV_CHAIN_ID), "the envelope is properly SIGNED — that is what makes it dangerous");
 
     let block = Block { height: 1, time_secs: 60, app_hash: r.app_hash(), txs: vec![attacker] };
@@ -307,18 +285,18 @@ fn a_block_carrying_an_envelope_nobody_authorised_is_refused() {
     // traffic — the rule refuses envelopes, not amounts.
     let honest = sign_tx(
         DEV_CHAIN_ID,
-        Tx::Accept {
-            debtor: Party::Member(1),
-            creditor: Party::Member(0),
+        Tx::Sale {
+            seller: Party::Member(0),
+            buyer: Party::Member(1),
             amount: 10_000.0,
             maturity_epochs: 30,
             arb: None,
         },
         counter_nonce(2),
         9_999,
-        &[dev_seed(0), dev_seed(1)],
+        &[dev_secret(0), dev_secret(1)],
     )
-    .expect("an Accept always encodes");
+    .expect("a Sale always encodes");
     let ok = Block { height: 1, time_secs: 60, app_hash: r.app_hash(), txs: vec![honest] };
     r.commit_block(&ok).expect("a block whose envelopes are authorised commits");
     assert_eq!(r.height, 1);

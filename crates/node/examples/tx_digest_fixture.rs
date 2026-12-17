@@ -22,7 +22,7 @@
 
 use edet_node::block::{counter_nonce, tx_digest};
 use edet_state::tx::Tx;
-use edet_state::types::{ArbTermsWire, ParamKey, Party, ProposalKind};
+use edet_state::types::{ArbTermsWire, Evidence, ParamKey, Party, ProposalKind};
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
@@ -35,6 +35,24 @@ const CHAIN: &str = "edet-fixture-chain";
 
 fn key(n: u8) -> [u8; 32] {
     [n; 32]
+}
+
+/// A proof of possession whose bytes all differ, so the order the 64 are
+/// written in is pinned, not only their count.
+fn proof() -> [u8; 64] {
+    std::array::from_fn(|i| (i as u8).wrapping_mul(3).wrapping_add(1))
+}
+
+/// A partner's attested answer, with two attestations at two heights so the
+/// triple inside a list is pinned: a key of 32 bytes, the height its node
+/// answered at as eight, and a signature of 64, none length-prefixed.
+fn evidence() -> Evidence {
+    Evidence {
+        path: "/corridor/edet-fixture-chain/send/3".into(),
+        body: br#"{"n":3,"status":"sent"}"#.to_vec(),
+        nonce: [0x2B; 16],
+        attestations: vec![(key(0xE1), 4242, [0x5A; 64]), (key(0xE2), 4239, [0xA5; 64])],
+    }
 }
 
 /// One vector: the transaction as the client's own JSON, the envelope fields,
@@ -69,35 +87,37 @@ fn main() {
         ("rotate_request", Tx::RotateRequest { member: 7, new_keys: vec![key(0xA1), key(0xA2)] }),
         ("rotate_veto", Tx::RotateVeto { member: 7 }),
         ("rotate_finalize", Tx::RotateFinalize { member: 7 }),
-        ("set_consensus_key", Tx::SetConsensusKey { member: 7, key: Some(key(0xC7)) }),
-        ("set_consensus_key_none", Tx::SetConsensusKey { member: 7, key: None }),
+        ("set_consensus_key", Tx::SetConsensusKey { member: 7, key: Some(key(0xC7)), proof: proof() }),
+        ("set_consensus_key_none", Tx::SetConsensusKey { member: 7, key: None, proof: [0; 64] }),
         ("exit", Tx::Exit { member: 7 }),
         ("list_beneficiaries", Tx::ListBeneficiaries { supporter: 7, entries: vec![(3, 0.25), (9, 0.75)] }),
-        ("approve_supporter", Tx::ApproveSupporter { beneficiary: 7, supporter: 3, approved: true }),
         (
             "sale_member",
-            Tx::Sale { seller: Party::Member(7), buyer: Party::Member(3), amount: 1234.56, maturity_epochs: 45 },
-        ),
-        (
-            "sale_by_key",
-            Tx::Sale { seller: Party::Member(7), buyer: Party::Key(key(0xB3)), amount: 0.07, maturity_epochs: 30 },
-        ),
-        ("declare_supply", Tx::DeclareSupply { member: 7, supply: 2499.99 }),
-        (
-            "accept_no_arb",
-            Tx::Accept {
-                debtor: Party::Member(3),
-                creditor: Party::Member(7),
-                amount: 987.65,
-                maturity_epochs: 30,
+            Tx::Sale {
+                seller: Party::Member(7),
+                buyer: Party::Member(3),
+                amount: 1234.56,
+                maturity_epochs: 45,
                 arb: None,
             },
         ),
         (
-            "accept_with_arb",
-            Tx::Accept {
-                debtor: Party::Key(key(0xD4)),
-                creditor: Party::Member(7),
+            "sale_by_key",
+            Tx::Sale {
+                seller: Party::Member(7),
+                buyer: Party::Key(key(0xB3)),
+                amount: 0.07,
+                maturity_epochs: 30,
+                arb: None,
+            },
+        ),
+        ("sale_no_term", Tx::repayment(7, 3, 33.33)),
+        ("declare_seed", Tx::DeclareSeed { member: 7, seed: 2499.99 }),
+        (
+            "sale_with_arb",
+            Tx::Sale {
+                seller: Party::Member(7),
+                buyer: Party::Key(key(0xD4)),
                 amount: 42.42,
                 maturity_epochs: 90,
                 arb: Some(ArbTermsWire {
@@ -112,11 +132,8 @@ fn main() {
                 }),
             },
         ),
-        ("transfer", Tx::Transfer { contract: 12, new_debtor: 3 }),
-        ("settle", Tx::Settle { contract: 12, amount: 33.33 }),
         ("extend", Tx::Extend { contract: 12, new_maturity_epoch: 20_001 }),
         ("mark_expired", Tx::MarkExpired { contract: 12 }),
-        ("cure", Tx::Cure { contract: 12, amount: 7.77 }),
         ("arb_attest", Tx::ArbAttest { contract: 12, arbiter: 5, amount: 250.25 }),
         (
             "propose_param_change",
@@ -124,7 +141,19 @@ fn main() {
         ),
         (
             "propose_param_change_horizon",
-            Tx::Propose { author: 7, kind: ProposalKind::ParamChange { key: ParamKey::InsuredHorizon, value: 180.0 } },
+            Tx::Propose { author: 7, kind: ProposalKind::ParamChange { key: ParamKey::CoverHorizon, value: 180.0 } },
+        ),
+        (
+            "propose_param_change_fade",
+            Tx::Propose { author: 7, kind: ProposalKind::ParamChange { key: ParamKey::FadeTerms, value: 3.0 } },
+        ),
+        (
+            "propose_param_change_seat_fraction",
+            Tx::Propose { author: 7, kind: ProposalKind::ParamChange { key: ParamKey::SeatFraction, value: 0.005 } },
+        ),
+        (
+            "propose_param_change_stake_fraction",
+            Tx::Propose { author: 7, kind: ProposalKind::ParamChange { key: ParamKey::StakeFraction, value: 0.25 } },
         ),
         ("propose_redenominate", Tx::Propose { author: 7, kind: ProposalKind::Redenominate { num: 3, den: 2 } }),
         ("propose_suspend", Tx::Propose { author: 7, kind: ProposalKind::Suspend { member: 3 } }),
@@ -136,6 +165,113 @@ fn main() {
         ("propose_seed_amendment", Tx::Propose { author: 7, kind: ProposalKind::SeedAmendment { amount: 100.0 } }),
         ("assent", Tx::Assent { member: 7, proposal: 4 }),
         ("forfeit_bonds", Tx::ForfeitBonds { member: 3 }),
+        ("withdraw", Tx::Withdraw { author: 7, proposal: 4 }),
+        (
+            "corridor_send",
+            Tx::CorridorSend {
+                sender: 7,
+                partner: "edet-partner-chain".into(),
+                beneficiary: key(0xB9),
+                amount: 12.34,
+                maturity_epochs: 45,
+                route: vec![],
+            },
+        ),
+        (
+            "corridor_send_routed",
+            Tx::CorridorSend {
+                sender: 7,
+                partner: "edet-partner-chain".into(),
+                beneficiary: key(0xB9),
+                amount: 12.34,
+                maturity_epochs: 45,
+                route: vec!["edet-hub-chain".into(), "edet-far-chain".into()],
+            },
+        ),
+        (
+            "corridor_mirror",
+            Tx::CorridorMirror {
+                partner: "edet-partner-chain".into(),
+                n: 3,
+                evidence: evidence(),
+                seller: Party::Key(key(0xB9)),
+                maturity_epochs: 45,
+                rate_ppb: 1_250_000_000,
+            },
+        ),
+        (
+            "corridor_mirror_member",
+            Tx::CorridorMirror {
+                partner: "edet-partner-chain".into(),
+                n: 3,
+                evidence: evidence(),
+                seller: Party::Member(7),
+                maturity_epochs: 45,
+                rate_ppb: 1_099_511_627_776,
+            },
+        ),
+        ("corridor_refuse", Tx::CorridorRefuse { partner: "edet-partner-chain".into(), evidence: evidence() }),
+        ("corridor_settle", Tx::CorridorSettle { partner: "edet-partner-chain".into(), evidence: evidence() }),
+        ("corridor_set_update", Tx::CorridorSetUpdate { partner: "edet-partner-chain".into(), evidence: evidence() }),
+        (
+            "corridor_partner_unit",
+            Tx::CorridorPartnerUnit { partner: "edet-partner-chain".into(), evidence: evidence() },
+        ),
+        ("corridor_forward", Tx::CorridorForward { partner: "edet-partner-chain".into(), n: 3, evidence: evidence() }),
+        (
+            "propose_open_corridor",
+            Tx::Propose {
+                author: 7,
+                kind: ProposalKind::OpenCorridor {
+                    partner_chain_id: "edet-partner-chain".into(),
+                    partner_set: vec![(key(0xE1), 3), (key(0xE2), 5)],
+                    partner_height: 4242,
+                    partner_unit: 123_457,
+                    forwarding: true,
+                },
+            },
+        ),
+        (
+            "propose_close_corridor",
+            Tx::Propose {
+                author: 7,
+                kind: ProposalKind::CloseCorridor { partner_chain_id: "edet-partner-chain".into() },
+            },
+        ),
+        (
+            "propose_repoint_corridor",
+            Tx::Propose {
+                author: 7,
+                kind: ProposalKind::RepointCorridor {
+                    partner_chain_id: "edet-partner-chain".into(),
+                    new_chain_id: "edet-partner-chain-2".into(),
+                    partner_set: vec![(key(0xE3), 7)],
+                    partner_height: 4343,
+                    partner_unit: 98_761,
+                    forwarding: false,
+                },
+            },
+        ),
+        (
+            "propose_corridor_rate",
+            Tx::Propose {
+                author: 7,
+                kind: ProposalKind::CorridorRate {
+                    partner_chain_id: "edet-partner-chain".into(),
+                    rate_ppb: 1_234_567_891,
+                },
+            },
+        ),
+        (
+            "propose_corridor_forwards",
+            Tx::Propose {
+                author: 7,
+                kind: ProposalKind::CorridorForwards {
+                    partner_chain_id: "edet-partner-chain".into(),
+                    forwarding: true,
+                },
+            },
+        ),
     ];
 
     for (i, (name, tx)) in alphabet.iter().enumerate() {
@@ -156,19 +292,22 @@ fn main() {
             Tx::SetConsensusKey { .. } => "set_consensus_key",
             Tx::Exit { .. } => "exit",
             Tx::ListBeneficiaries { .. } => "list_beneficiaries",
-            Tx::ApproveSupporter { .. } => "approve_supporter",
             Tx::Sale { .. } => "sale_member",
-            Tx::DeclareSupply { .. } => "declare_supply",
-            Tx::Accept { .. } => "accept_no_arb",
-            Tx::Transfer { .. } => "transfer",
-            Tx::Settle { .. } => "settle",
+            Tx::DeclareSeed { .. } => "declare_seed",
             Tx::Extend { .. } => "extend",
             Tx::MarkExpired { .. } => "mark_expired",
-            Tx::Cure { .. } => "cure",
             Tx::ArbAttest { .. } => "arb_attest",
             Tx::Propose { .. } => "propose_param_change",
             Tx::Assent { .. } => "assent",
             Tx::ForfeitBonds { .. } => "forfeit_bonds",
+            Tx::Withdraw { .. } => "withdraw",
+            Tx::CorridorSend { .. } => "corridor_send",
+            Tx::CorridorMirror { .. } => "corridor_mirror",
+            Tx::CorridorRefuse { .. } => "corridor_refuse",
+            Tx::CorridorSettle { .. } => "corridor_settle",
+            Tx::CorridorSetUpdate { .. } => "corridor_set_update",
+            Tx::CorridorPartnerUnit { .. } => "corridor_partner_unit",
+            Tx::CorridorForward { .. } => "corridor_forward",
         }
     }
     for (_, tx) in &alphabet {

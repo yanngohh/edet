@@ -56,6 +56,11 @@ struct ArmArgs {
     body: String,
 }
 
+#[derive(Serialize)]
+struct SecureArgs {
+    on: bool,
+}
+
 /// Registers the Kotlin plugin and stashes its handle in app state.
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::new("edet-background")
@@ -83,7 +88,7 @@ pub fn disarm<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     handle.0.run_mobile_plugin::<()>("disarm", ()).map_err(|e| e.to_string())
 }
 
-/// Is this app still subject to Doze, or has the member exempted it?
+/// Is this app still under battery optimisation, or has the member exempted it?
 ///
 /// A read with no permission behind it, which is what lets the client ask
 /// before it briefs anybody: a wallet that asks for something already granted
@@ -105,6 +110,16 @@ pub fn battery_optimised<R: Runtime>(app: &AppHandle<R>) -> Result<bool, String>
 pub fn system_insets<R: Runtime>(app: &AppHandle<R>) -> Result<Insets, String> {
     let handle = app.state::<BackgroundHandle<R>>();
     handle.0.run_mobile_plugin("systemInsets", ()).map_err(|e| e.to_string())
+}
+
+/// A secret is on screen (`on`), or no longer is: the window is `FLAG_SECURE`
+/// while one is and whenever the app is away (`MainActivity`).
+pub fn secure_window<R: Runtime>(app: &AppHandle<R>, on: bool) -> Result<(), String> {
+    let handle = app.state::<BackgroundHandle<R>>();
+    handle
+        .0
+        .run_mobile_plugin::<()>("secureWindow", SecureArgs { on })
+        .map_err(|e| e.to_string())
 }
 
 /// Open the OS list where an app can be exempted from battery optimisation.

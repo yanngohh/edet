@@ -1,252 +1,396 @@
-\section{The medium: contracts and clearing}
+\section{The medium: debt, negative debt and purchases}
 \label{sec:medium}
 
-\subsection{The debt contract}
+\subsection{Debt and negative debt}
 
-The unit is a debt contract: an obligation of a fixed amount from a debtor to a
-creditor, with a maturity, in the community's denomination, created by mutual signature
-at the point of sale --- the buyer becomes debtor, the seller creditor. It is not a bearer
-instrument: a creditor cannot sell, endorse or assign it, which keeps a stake conferred by
-one creditor from being resold to another.
-
-Nor is it frozen. Four things move, each as somebody's discharge rather than anybody's
-option.
+A member's position is one signed number, its \emph{debt}: above zero it owes a set of
+obligations; below zero it holds a \emph{negative debt}, which the community owes it in kind,
+spendable with any member and made of \emph{parts}, each stamped at its creation
+(\S\ref{sec:lapse}). An \emph{obligation} is a row owed by a debtor, of a fixed amount and
+maturity in the community's denomination, and it says whom it is owed to:
 
 \begin{itemize}[leftmargin=1.4em]
-  \item The \textbf{debtor} moves, by transfer or through the support cascade, under the
-        consent rule below.
-  \item The \textbf{creditor} moves in exactly one circumstance: default on an insured
-        obligation, where the claim subrogates to the underwriters whose supply carried it
-        (\S\ref{sec:substitution}). Nothing is assigned --- the substitution has already
-        made the creditor whole in the same event, and the recovery moves to whoever paid.
-  \item The \textbf{maturity} moves only by \emph{extension}, signed by debtor and creditor
-        both, because deferring a debt is the creditor's concession to make. A claim the
-        cascade routes onto a buyer inherits the earlier of its own date and the sale's, so
-        nothing in the alphabet defers a debt without its creditor; an extension past the
-        insured horizon of the claim's acceptance keeps the debt and drops the insurance
-        (\S\ref{sec:recourse}), on the same two signatures.
-  \item The \textbf{outstanding amount}, the \textbf{status} and \textbf{the flow the
-        obligation holds} move together as it is discharged, cured, defaulted or routed
-        onward, because an insured obligation owes exactly what it holds and the two are
-        one fact (\S\ref{sec:verification}).
+  \item a \textbf{purchase} owes the community its \emph{covered} part (\S\ref{sec:sale}), and
+        the seller its \emph{uncovered} part, an IOU the seller chose to take; an arbitral
+        award is written the same way (\S\ref{sec:recourse});
+  \item a \textbf{creditor row} is owed whole to its creditor: an IOU booked on its own, an
+        award nothing covered, a seed member's subrogated claim on a defaulter, what a
+        default leaves a creditor, or a \emph{carried piece}, a covered debt a holder of
+        negative debt paid the community for when it fell due (\S\ref{sec:lapse});
+  \item a \textbf{leg} is a seed member's share of a default it stepped in for, owed to the
+        community (\S\ref{sec:substitution});
+  \item a \textbf{record} is owed to nobody: a purchase a negative debt paid in full, closed
+        as it is written, never read as a debt.
 \end{itemize}
 
-A contract also records whether it is \emph{insured}: a fact about what it holds, not a
-label --- it is insured exactly while it holds a reservation
-(Definition~\ref{def:reservation}). Decided at acceptance, it can only fall afterwards:
-when a downward re-denomination rounds its arcs below one minor unit
-(Theorem~\ref{thm:redenominate}), or in the one place a hold is asked for afresh, the
-remainder a sale leaves with its seller, if the arcs cannot carry it. A partial payment
-shrinks the hold by exactly the share paid, on the arcs that held it, and never re-solves
-it. An obligation gains the community's backing only as a \emph{successor} row somebody
-signed for, never by the old one changing tier.
+No row is a bearer instrument: an IOU cannot be sold, endorsed or assigned, so a stake one
+creditor conferred is not resold to another.
 
-\subsection{Origination}
+\begin{invariant}[Negative debt conservation]
+\label{inv:negdebt}
+At every height the negative debts, with the reserve (\S\ref{sec:lapse}), sum to exactly what
+is owed to the community: the covered parts of live purchases and the legs. Every negative
+debt is the sum of its stamped parts. The parts are in stamp order, one per stamp and none
+empty, at most one per epoch of the longest window and one more. No member holds a negative
+debt beside a debt, and an exited member holds none.
+\end{invariant}
 
-Acceptance takes both parties' signatures and passes one gate: is the amount within the
-debtor's capacity, at a maturity inside the insured horizon of its acceptance
-(\S\ref{sec:recourse})? If so the obligation is insured: accepting computes an augmenting
-flow of exactly the amount into the debtor and holds it (Definition~\ref{def:reservation}),
-so the standing that justified this obligation cannot simultaneously justify another. If
-not, the creditor may still accept, and the obligation is uninsured: it holds no
-reservation and the recourse machinery of \S\ref{sec:recourse} does not stand behind it.
-The client says which at the point of decision; a creditor is never uninsured by
-accident.
+Negative debt is created by one act only: a buyer's debt to the community grows, as far as the
+community covers the purchase, and the seller is paid that cover whole, in negative debt. It is
+destroyed in two ways: by paying such a debt down, and by being lent to a leg. Nothing else
+moves the sum: there is no issuer and nothing is redeemed. Within one ledger a negative debt
+pays any member and holds its value at the community's risk (\S\ref{sec:lapse}). It earns
+nothing, and beyond the ledgers its corridors reach it pays nobody (\S\ref{sec:economics}). A
+negative debt is owed its holder in kind by the members who bought on its cover and have not
+yet sold as much back.
 
-\subsection{What a sale does, in order}
+An obligation has one creditor and one due date, and each changes in only two ways. A covered
+debt falling due unpaid is carried: the members holding negative debt past its stamp become its
+creditors, and its date moves a term on, with nobody signing (\S\ref{sec:lapse}). Otherwise the creditor changes only at a
+default, when the claim passes to the seed members whose seed carried the debt
+(\S\ref{sec:substitution}), and the due date only by an \emph{extension} that debtor and
+creditor both sign, on a row that owes the community nothing and is not carried: putting a
+debt off is a favour its creditor grants, a debt to the community has no creditor to grant it,
+and a carried piece's date is the one the seed stands behind.
+
+A purchase records its \emph{uncovered} part, what the seller lent past the buyer's capacity
+and bears alone; the rest is \emph{covered}, and the row holds a reservation of exactly that
+much (Definition~\ref{def:reservation}). \textbf{A payment in negative debt comes off the
+covered part first}, releasing the seed, so a seller risks exactly what it lent past capacity.
+A repayment in kind is the exception: when the seller buys from its debtor, what nets is the
+part owed to the seller (\S\ref{sec:sale}), and the covered part stays owed. The cover can only
+fall afterwards: by payment, giving back exactly what it paid, or when a downward
+re-denomination rounds its arcs below a minor unit (Theorem~\ref{thm:redenominate}).
+
+\subsection{What a purchase does, in order}
 \label{sec:sale}
 
-A sale is a discharge first and a claim second: it creates a claim only out of what it
-could not discharge, and the order is the substance of the medium.
+A purchase pays the seller at once, finding the means in this order:
 
 \begin{enumerate}[leftmargin=1.6em]
-  \item \textbf{Netting.} Whatever the seller already owes the \emph{buyer} extinguishes
-        first, oldest first --- settled, or cured if it had matured. Mutual obligations
-        cancel rather than route, and as an ordinary discharge by the debtor this applies
-        the stake rule of Definition~\ref{def:stake} exactly as any settlement does.
-  \item \textbf{The cascade.} What netting did not absorb clears the seller's own
-        obligations to third parties, and those of the beneficiaries they have listed, by
-        routing them onto the buyer: a debtor swap, which writes no stake in either
-        direction (Remark~\ref{rem:only-settlement}).
-  \item \textbf{The residue.} Only what neither step absorbed becomes a fresh obligation
-        from buyer to seller.
+  \item \textbf{Netting.} Whatever the seller owes the \emph{buyer}, by IOU or as a carried
+        piece (\S\ref{sec:lapse}), extinguishes first, earliest due first: the buyer is paid in
+        kind and, as for any payment, stakes the seller (Definition~\ref{def:stake}).
+  \item \textbf{The buyer's negative debt}, newest part first, so the part stamped first stays
+        with whoever has kept it longest (\S\ref{sec:lapse}).
+  \item \textbf{Cover}, as far as the buyer's capacity carries at a maturity inside the cover
+        horizon (\S\ref{sec:recourse}): a debt $c$ the buyer owes the community at the term
+        it signed, reserved (Definition~\ref{def:reservation}), and paid to the seller as
+        negative debt created now. \textbf{Cover is priced by nothing}: the buyer owes what
+        the parties agreed and the seller is paid it whole, whatever the term.
+  \item \textbf{An IOU} the seller holds on the buyer for the rest, due on the same date:
+        uncovered, the seller's own risk, and the one consent a purchase asks of a seller that
+        its client cannot carry for it.
 \end{enumerate}
 
-A member who owes is therefore paid by \emph{ceasing to owe}, and a debt is paid here in
-the usual course by selling to one's creditor: the debt is extinguished and the stake is
-written, so one act discharges the obligation and raises the seller's standing.
-\S\ref{sec:adoption} takes up what follows, which is most of the answer to why anybody
-accepts this medium.
+What the seller receives pays the seller's own obligations first, earliest due first. On each
+row the part owed to the community is paid before the IOU part, and the IOU's holder receives
+its part in turn. Only what is left becomes the seller's negative debt. Two receipts are
+directed elsewhere: what a subrogated piece is paid goes to its holder for the leg it answers
+(\S\ref{sec:substitution}), and a listing directs a share to what the beneficiaries owe
+(\S\ref{sec:support}).
 
-\subsection{The support cascade}
+The order of these steps fixes the cover. The seller's payment comes off the seller's own
+pooled draw first, and only then is the buyer's reservation searched. So a customer whose cover
+runs through the shop it pays is covered by the room its own payment frees: backed at $100$
+through a shop owing its whole $200$, it buys $100$ wholly covered (\texttt{tests/medium.rs}).
+The cover is the most the room carries once that payment has come off, the netting before it
+included. A payment gives back what the row it pays stops covering: on a purchase, what it
+pays the community; on a carried piece, owed whole to its holder and still covered, what it
+pays the holder (\texttt{tests/carry.rs}). The reservation is taken at that moment, before any
+share a listing directs is paid, so the seller is paid on cover exactly what the buyer
+reserves. The shares come after because paying down a beneficiary's draw can take away the
+route a cover was rerouted through.
 
-A member may list \emph{beneficiaries}: other members toward whom their own discharge is
-routed. When a supporter delivers value, the discharge waterfills across the beneficiaries
-they have listed, in proportion to declared weights, each edge capped at $\kConstNuDrain$
-times what that pair has staked in one another (Definition~\ref{def:stake}) and the
-recursion bounded at $\kConstMaxCascadeDepth$. The cap is a \emph{stake} and not a settled
-volume, for Remark~\ref{rem:not-volume}'s reason: volume is free to fabricate, so a
-counter of it would let two cooperating accounts open the drain as wide as they pleased.
-It has no floor, so a pair with no settled history drains nothing --- zero is absorbing
-here as everywhere else, and escaped the same way, by trading.
+A term matters only where the purchase books something. One paid wholly by netting and
+negative debt may name no term. Any other names at least the community's term,
+$\kConstMinMaturityEpochs$ epochs unless its founders chose another (\S\ref{sec:lapse}). A
+repayment in kind or a free payment down writes no row of its own, since such a row would be
+bounded per row paid, never per member.
 
-This is how a community carries a member through a bad season without anybody making a
-gift: the supporter's own production discharges the beneficiary's obligations. What the
-supporter gives up is exactly one thing --- the proceeds of their own sale, which would
-otherwise have cleared their own debts or become a fresh claim on the buyer --- and
-nothing else of theirs is touched, then or later. It carries a member without rebuilding
-one: a routed discharge writes no stake in either direction
-(Remark~\ref{rem:only-settlement}), so a member cleared this way ends the bad season no
-better backed than they entered it --- which is the whole content of the beneficiary's
-declaration below, and why it is theirs alone to make.
+\subsection{Paying a debt}
+\label{sec:settlement}
 
-The cascade records nothing about who contributed what. A co-signer map on each successor
-contract would be written, cleared on subrogation, rescaled at every re-denomination,
-checked and committed to the state root while no transition reads it, and ledger state
-carries what must be enforced; whose production cleared which debt is a question for a
-client and a social layer, not a field every node replicates forever.
+\textbf{Only negative debt retires a debt}, by conservation (Invariant~\ref{inv:negdebt}). A
+purchase nobody covers pays its seller an IOU, and an IOU pays no debt. So when a key nobody
+backs buys from a member who owes the community, that debt stays where it was and nobody is
+staked.
 
-\begin{property}[A routed claim is never downgraded]
-\label{prop:no-downgrade}
-Routing an obligation onto the buyer is a \emph{debtor swap}, so it owes the same consent
-rule a transfer does. The affected creditors are discovered inside the transition rather
-than named by it, and a creditor asked to consent to losing their own recourse would
-refuse every time, handing every creditor a veto over their debtor's ordinary sales. The
-rule is therefore enforced as a bound on the amount: \textbf{a claim moves only as far as
-the buyer can carry it insured}, whatever it was before; the part that does not move stays
-with its original debtor, and the budget it did not absorb falls through to the seller as
-ordinary new debt. The claim that moves keeps \textbf{the earlier of its own date and the
-sale's}: a debtor swap owes the maturity rule a transfer does, and a claim re-dated to the
-sale would let two members pass a debt back and forth and push it out of reach for ever,
-insured throughout, so that no default ever fires.
-\end{property}
+A debtor is paid down by \emph{whoever it sells to}, every receipt paying its receiver's debts
+first: a creditor need not buy from its own debtor to be repaid, and a debt to the community is
+paid by selling to anybody who pays in negative debt. A sale to the holder of the seller's own
+IOU repays that IOU first (\S\ref{sec:sale}) and reaches the community only with what is left
+of the price. A ring of purchases, $A$ from $B$, $B$ from $C$, $C$ from $A$, a hundred each and
+ten epochs apart, ends at zero with nothing due unpaid (\texttt{tests/medium.rs}). Buying
+before selling, inputs bought on cover and paid down by the harvest, is the ordinary shape
+mutual credit exists to finance.
 
-Both directions of the bound matter. A claim the buyer can insure is \emph{upgraded} if it
-was uninsured before, so no signature is owed for it; a claim the buyer cannot insure does
-not travel at all, which stops a member from shedding an obligation onto a freshly minted
-key --- two signatures and no delivery --- and walking away with their own standing
-restored.
+\begin{definition}[Payer]
+\label{def:payer}
+The \emph{payer} of a receipt is the member whose negative debt it was: the buyer, for what a
+purchase pays its seller; the supporter, for a share it directs or for what its listing runs
+down. An IOU payment reaching its holder, the levy that lends a default's legs and an award
+have none: nobody who signed the transaction that carried them paid them.
+\end{definition}
 
-\begin{property}[Beneficiary consent by moderation]
-\label{prop:benef}
-No member's production is ever routed toward a beneficiary they have not listed, and no
-member's obligations are ever cleared by a supporter they have not approved. The two
-declarations sit on opposite members --- listing beneficiaries is the supporter's,
-approving supporters the beneficiary's --- both are required, and either may be withdrawn.
-\end{property}
+\textbf{Whoever pays stakes.} A receipt that pays down a member's debts stakes that member
+from its payer by the amount paid down, capped by a fraction $\stakefrac$ of what the payer may
+confer once its own payment has settled (Definition~\ref{def:stake}). An accomplice thus passes
+on only what it holds. Take a third party with no standing that pays a debtor down, after which
+the debtor borrows again and defaults: the seed member loses exactly what a plain default
+costs. Staking the \emph{originator} of the retired debt instead would double the loss
+(\texttt{tests/medium.rs}).
 
-The two halves answer different questions.
+A row closes when its outstanding amount reaches zero, or when what is left is dust owed to its
+creditor alone --- \emph{settled}, or \emph{cured} if it had fallen due --- and gives back its
+reservation. A part owed to the community is never forgiven as dust: a cent of it is a cent of
+somebody's negative debt.
 
-\paragraph{Why the supporter must list.} Without their declaration, approval alone would
-be the attack: naming a wealthy member as one's \emph{supporter} would route their
-production toward one's own creditors unbidden. Production is directed by the member who
-produced it and by nobody else.
+Two payments are free, and the ledger says which. A \emph{repayment} is a purchase whose whole
+amount nets against what the seller owes the buyer, by IOU or as a carried piece. It moves no
+negative debt, books nothing and seats nobody. It needs the signature of the buyer, who is the creditor here: a
+discharge is authorised by the party who loses if it is wrong. A creditor who lost its keys has
+its guardians rotate the key first, through the veto window, and the new key signs. A debtor is
+never unable to pay a creditor without keys: every receipt pays its receiver's debts, the IOU
+to that creditor included, so the debtor pays it down by selling to anybody. A \emph{payment
+down} is a purchase that books nothing, made to a seller that directs nothing, so every unit
+pays down what the seller owes. Each of the two only shrinks a debt and what pays it, and so
+destroys its own precondition. A free partial payment is at least a
+$\kConstMaxInstallments$th of the row's original unless it closes the row
+(\S\ref{sec:implementation}).
 
-\paragraph{Why the beneficiary must approve.} What a drain costs them is the
-\emph{standing the obligation would have conferred}. It cannot cost them money, and it is
-not what keeps strangers out --- the cap above does that, at zero for a pair that has never
-traded whether they approved or not. Routing is a debtor swap the creditor never signs, so
-by Remark~\ref{rem:only-settlement} it writes no edge: the debt is discharged and the
-member is exactly as backed afterwards as before, while honouring the same obligation
-writes that creditor's stake in full. Measured, three loans of $60$ cleared by a supporter
-leave a member at the capacity they started with, where the same three honoured take them
-from $200$ to $380$. Capacity is a ceiling and what a drain moves is the room beneath it:
-the cleared obligation stops reserving what it drew, the release is exact
-(Remark~\ref{rem:charge-supply}), and the member ends with the room they had before they
-borrowed and the backing they had before the drain --- the $200$ above. The freed flow is
-neither awarded to anybody nor lost: the stake edges and the underwriter supply it
-occupied are available again, to the successor this sale creates on the buyer, to the
-member's own next purchase, or to any other account those arcs reach, first-come as all
-capacity is (Remark~\ref{rem:order}).
-
-The beneficiary's declaration is therefore the member choosing \textbf{relief now against
-standing later} --- a trade only they can weigh, and one no cap can bound, since the drain
-cap limits the amount and not the substitution. One smaller thing rides on it: a
-beneficiary's unused share recurses into their own listing, so accepting a supporter
-admits that supporter's production into relationships the beneficiary built for their own
-use.
-
-\subsection{Settlement, transfer, and conservation}
-
-A contract settles when its outstanding amount reaches zero, by delivery or by mutual
-discharge. Settlement releases the reservation the obligation held and applies the stake
-rule of Definition~\ref{def:stake}. A partial payment is at least a
-$\kConstMaxInstallments$th of the original unless it closes the row, so an obligation is
-discharged in at most that many payments and the closing one: a discharge is free, and
-free writes are bounded by what somebody paid for (\S\ref{sec:implementation}).
-
-\begin{remark}[Settlement is the only way the graph grows]
+\begin{remark}[Retirement is the only way the graph grows]
 \label{rem:only-settlement}
-No other transition writes a stake edge. This is what carries
-Assumption~\ref{ass:free-signatures}: every quantity that gates participation --- what a
-member may confer, their operation-bond headroom, the drain cap of the support cascade,
-the floor on proposing --- is read off this graph, so an edge written anywhere but at
-settlement is standing nobody earned.
+A stake edge is written by three transitions and no other: a payer's negative debt retiring a
+debt, a purchase's netting, and the first purchase of a newcomer a member stands behind
+(\S\ref{sec:standing}). This is what carries Assumption~\ref{ass:free-signatures}. Every
+quantity that gates participation is read off this graph: what a member may confer, its
+operation-bond headroom, the floor on proposing. So an edge written anywhere else is standing
+nobody earned.
 \end{remark}
-
-\emph{Transfer} moves the debtor of a claim: the obligation is assumed by another member,
-with their signature, subject to their own capacity gate exactly as at origination. The
-creditor does not change, which is why a claim is not a tradable instrument and a stake
-conferred by one creditor cannot be resold to another.
-
-A transfer is a discharge of the outgoing debtor, so it must be authorised by whoever
-loses if it is wrong --- the creditor, but only when the claim stops being one the
-community stands behind. Hence the consent rule: \textbf{the creditor signs a transfer
-exactly when the successor would be uninsured.} Where the successor can carry it insured,
-the community's recourse follows the claim to its new debtor, and who that debtor is has
-become the community's question rather than the creditor's --- in this model's terms not a
-change to consent to. Which case applies is a fact about the graph, not a choice anybody
-makes.
-
-A transfer also stakes \emph{nothing}: the outgoing debtor did not pay, so
-Definition~\ref{def:stake} does not fire, and the graph grows when the successor settles,
-against the debtor who actually delivered. Otherwise a ring of members passing one
-accepted claim between them would each collect a stake from a creditor who signed once,
-and Remark~\ref{rem:only-settlement} would be false.
 
 \begin{invariant}[Conservation]
 \label{inv:conservation}
-At every height, the sum of outstanding amounts over all active contracts equals the sum
-of cached outstanding debt over all accounts, and no transition creates or destroys
-obligation except origination (which creates exactly one) and discharge (which reduces
-exactly one).
+At every height, the sum of outstanding amounts over all live obligations --- active or in
+default --- equals the sum of cached outstanding debt over all accounts. Obligation is created
+only by booking --- a purchase, a substitution's legs and pieces, an award --- and reduced
+only by payment, and each moves the book and the caches together.
 \end{invariant}
 
 \begin{invariant}[Reservation conservation]
 \label{inv:res-conservation}
-At every height, $\sum \res(a,b)$ equals the total outstanding amount of insured
-contracts. A reservation exists if and only if there is a live insured obligation behind
-it.
+At every height, $\res$ and the committed seed are exactly the fixed holds plus the pool; the
+pool is a flow delivering each debtor exactly what its pooled claims draw, and draws nothing
+for a seed member; every live obligation holds exactly its covered part, its outstanding
+amount less its uncovered part; and the committed seed totals the covered parts. A reservation
+exists if and only if there is a live covered obligation behind it. What is owed to the
+community is a purchase's covered part, held, or a leg a seed member or an inviter keeps with
+the piece it answers (\S\ref{sec:substitution}), and nothing else.
 \end{invariant}
 
-Invariant~\ref{inv:res-conservation} is what makes Theorem~\ref{thm:cut} enforced rather
-than argued: if reservations could drift from obligations, the cut would bound a quantity
-nobody was tracking.
+Invariant~\ref{inv:res-conservation} makes Theorem~\ref{thm:cut} enforced rather than argued:
+were reservations to drift from obligations, the cut would bound a quantity nobody tracked.
+
+\subsection{Negative debt keeps its value}
+\label{sec:lapse}
+
+A negative debt is worth its face until it is spent. Each part is stamped at its creation,
+$\kConstFadeTerms$ terms ahead at genesis, and keeps the stamp when it changes hands, so
+passing it between keys renews nothing; time alone reaches nothing. Three things can: the
+carry, for a covered debt falling due, the levy, for a default's legs, and its holder's
+listing. \textbf{A balance bears, in proportion and for
+as long as it is held, the losses the guarantors have not yet covered, and is given back as
+they sell:} the guarantors are the seed members, inviters and first buyers that stepped in
+for a default.
+
+\textbf{A covered debt falling due unpaid is carried a term.} Before the sweep marks a
+default, the covered part of a purchase falling due unpaid is paid to the community by the
+members holding negative debt past its stamp, the largest holding first and the lower id among
+equals, each from its parts stamped first and as far as its holding reaches; each then holds
+its piece for one more term, owed to it alone. No piece is dust and neither is what they leave:
+a holder that would leave a rest at or below dust carries that much less, and the walk ends at
+the first piece that would be dust. Every piece but a debt's last takes its holder's whole
+reach, so a day's carry writes at most two rows for each debt falling due and one for each
+holder it empties. The corridor's row is neither holder nor debtor, and a debtor never carries
+itself. Only whom the debt is owed to moves. The hold is divided by route among the pieces and
+what no holder reached, each holding exactly what it covers, so the debtor's standing stays
+consumed and a member that never pays draws nothing by being carried, while its guarantors
+stand behind every piece. A piece is no default, and nobody is staked, since nobody signed.
+What no holder reached, and what the seller lent beyond the cover, stay on the debt's row and
+default at its date. What the debtor is paid pays its pieces, earliest due first, a holder
+buying from its debtor nets its piece whole, and no piece is extended, since the seed stands
+behind its date. A piece unpaid when the term ends goes back to the community before the sweep
+marks it, its holder is credited what it is still owed, stamped that day and so parked again,
+and the default runs as at the date: a piece is carried once (\texttt{tests/carry.rs}).
+
+\textbf{A default's legs are lent, in an order, a slice a day.} A leg
+(\S\ref{sec:substitution}) is written $\kConstLegTerms$ terms out, so its seed member has that
+long to pay it from what it sells before the levy touches a balance. A leg still owed at its
+date is lent over the next term, one slice at each boundary. A slice is what is still unlent
+over the boundaries left, rounded up, so the last slice lends the rest. Each slice is taken in
+this order:
+\begin{enumerate}[leftmargin=1.6em]
+  \item the reserve;
+  \item the seed members' balances, in proportion to what each holds: for the burden of
+        defaults the ledger gives seed members the vote and nothing else
+        (\S\ref{sec:adoption}), and the levy is how the community carries the burden they have
+        not yet paid;
+  \item every holder's parts \emph{past their stamp}, in proportion to that past amount: a
+        balance held beyond the window it was stamped for is \emph{parked}, not spent;
+  \item everyone, in proportion to what each still holds that day.
+\end{enumerate}
+Each step lends what it has before the next is asked, and there is always enough
+(Invariant~\ref{inv:negdebt}). There is no cap and no floor. The corridor's row is levied like
+any holder: its balance is the partner's claim on this community, and a claim on this
+community bears this community's losses whoever holds it. Nobody chose whom the levy takes
+from, so it stakes nobody. No other debt is paid by negative debt nobody spent on it. A
+boundary is a day the chain ran (\S\ref{sec:time}), so across a halt the levy lends one
+slice.
+
+The levy lends in slices because leg dates are public. If a leg were lent whole on one day, a
+holder could spend its balance the evening before, on a free payment down to a debtor who buys
+it back on cover the next day, and its whole share would fall on the others. Under the order
+above the same round trip pays more, and that is the cost the order names. What comes back is
+stamped a window ahead, so one round trip keeps a balance young and out of the parked tier;
+and while parked balances carry the leg, a young one lends nothing. On a leg of $1{,}500$ a
+hoarder holding twice a producer's parked balance lends $999.90$ of it. After one round trip
+before the first slice it lends nothing, and after one before the tenth it lends $299.97$; the
+producer, holding what it was paid, bears the rest (\texttt{tests/lapse.rs}). \textbf{Cover is
+priced by nothing, so that churn costs nothing} but the round trip itself: one a window,
+through a debtor whose own standing carries the balance on cover. The cost is named, not
+closed, and is visible as two purchases on the record. Weighting a share by the time held would
+close nothing, since the dodger holds nothing at the boundary.
+
+\textbf{The levy lends; the seed member pays it back.} What the levy lends stays the seed
+member's own debt, in default on its record until paid. While it stands, its allowance is
+withheld, it cannot exit, and its seed covers new credit only beyond what it owes, each default
+counted once (Definition~\ref{def:capacity}). From $\kConstLevyFranchiseTerms$ terms past the
+leg's date until it repays, it votes only with what that debt leaves of its seed
+(\S\ref{sec:governance}). What it sells pays the leg first: a debt past its date is paid before
+a live one, and within the leg what the levy lent is paid before what is owed to the community.
+What its defaulter pays on the claim, which stays the seed member's, pays the leg in the same
+way. Each payment on the leg clears the room the leg held. The levy's lend clears none: only a
+payment is a delivery (Remark~\ref{rem:seed-exposure}). Each holder levied keeps a tally of
+what it has not had back. Repayments go back by tally at the next boundary, as negative debt
+stamped a window ahead, and pay the holder's own debts first. A seed member that never sells,
+beside a defaulter that never pays, gives nothing back. An exit gives up the tally and any IOU
+owed to the member.
+
+\textbf{The reserve stands before the holders.} Repayments, what is paid to a member that has
+left, and the negative debt a suspended member gives up as it leaves or a closed corridor's
+row holds wait for the boundary in a \emph{reserve}: negative debt nobody holds, earning
+nobody anything. It has two uses: it repays the holders by tally, and what nobody is owed back
+lends the legs falling due before any holder is touched. Nothing else fills it, since cover is
+priced by nothing.
+
+\textbf{A listing runs its holder's negative debt down.} A member listing beneficiaries
+(\S\ref{sec:support}) sees each part run down a straight line to nothing by its stamp, paying
+the beneficiaries' debts to the community by their shares, earliest due first; what they do
+not owe stays with the holder, who chose, and so stakes whom it relieves at its next signed
+transaction. It pays only debts to the community: paying an IOU, or a beneficiary owing
+nothing, would pass the value to an accomplice. Parts past their stamp merge into one whenever
+the member is credited, since past its stamp a stamp orders nothing.
+
+\textbf{Why the carry and the legs, and nothing else.} Parking is the one failure negative
+debt adds: a unit parked is a sale not made to a debtor, and a member that sells and never
+buys ends up holding what the covered debts falling due would be paid with. Run down into the
+earliest debts, negative debt would relieve alike a debtor in a bad season and one that never
+means to sell. Carried, a debt is relieved of nothing and moved a term: a debtor whose buyers
+parked has the term they did not give it, and one that never means to pay defaults a term
+later, onto the same guarantors. Lent to legs, it bridges the one loss the community agreed to
+carry. The cost is that nothing shrinks a parked balance while no covered debt falls due, and
+a lent leg stands until its seed member sells: with seven of
+forty members never buying for a year (\texttt{just swarm-lapse}), trade falls from
+$\figLapseTradedControl$M to $\figLapseTradedRuleOff$M, and $\figLapseTradedLevy$M with the carry and the levy; the
+levy lent $\figLapseLevied$M from the parked balances and saw $\figLapseHandedBack$K come back within the year.
+
+That is a default's trace, and it clears from the seed as the leg is paid. The room the seed
+covered is held while the leg stands. A payment on the leg lifts it, whoever makes the payment,
+while the piece's hold keeps the defaulter's standing consumed. The levy's lend does not lift
+it: if it did, a seed member's fresh key could draw the seed again each term
+(\S\ref{sec:substitution}). More room than the declarations carry comes only from a seed
+amendment. The ledger cannot tell a debtor that never means to pay from one whose buyers
+parked, and does not try.
+
+\textbf{Four costs, named.} First, the covered tier must carry everybody's debt cycle: the
+sizing peak is everyone's debt before the harvest (\S\ref{sec:seedsizing}), and a seed too thin
+for it forces members to hold what they are paid, which the levy then reaches. Second, in a
+thin community a net producer holds and is levied; the listing (\S\ref{sec:support}) is its
+outlet. Third, the dodge of spending a balance on the eve of a slice is bounded by one's own
+standing. A holder that refreshes its balance every window keeps its parts young and escapes
+the third step of the order, and it still pays today's pro rata, never less. Fourth, a balance
+carrying a debt is a claim for that term, out of the levy's reach, and the guarantors of a
+debt carried and then defaulted learn of it a term late.
+
+The term is the community's minimum maturity, set at founding from $\kConstMinTermEpochs$
+epochs to the cover horizon, $\kConstMinMaturityEpochs$ if none is named; no parameter reaches
+it, since it dates every claim written. \textbf{How many terms ahead a part is stamped is
+governed}, from one to four (\S\ref{sec:governance}), read into the stamp at creation, so a
+vote reaches no negative debt already held. An active member spends its negative debt before
+it can exit; a suspended one, which may not spend it, gives it up to the reserve as it leaves
+(\S\ref{sec:model}).
+
+\subsection{Support: directed proceeds}
+\label{sec:support}
+
+A member may list \emph{beneficiaries}, each with a \emph{share} in $(0,1]$ of its proceeds,
+summing to at most one and never naming itself. Every sale it makes sends each beneficiary its
+share of what the sale brings in --- after the supporter's own debts falling due within a
+third of the term, ten epochs at genesis --- to pay down what the beneficiary owes, and
+\textbf{never more}: the rest stays with the supporter, who as payer stakes whom it pays down
+(\texttt{tests/support.rs}). A share handed over as negative debt would stake nobody and park
+the medium where nobody need spend it; so a member who stops takes nothing once it owes
+nothing, and handing negative debt over outright is a purchase, which the supporter signs.
+
+This carries a member through a bad season without a gift: with three of thirty members
+stopping for a season and six listing them for $30\%$ (\texttt{just swarm-support}), $\figSupportDefaultUnlisted$M
+left in default unlisted becomes nothing, every row that fell due cured and none of the
+supporters' in default. A listing also runs its supporter's negative debt down into what the
+beneficiaries owe the community (\S\ref{sec:lapse}): three net producers listing three who
+stop selling (\texttt{just swarm-producer}) leave none of the three's rows in default, against
+$\figProducerRowsUnlisted$ unlisted.
+
+\paragraph{A town hall.} The commonest such member is a municipality: it buys works and
+maintenance all year on the community's cover, sells little, and only the collectivity can
+drain its debt, by three means the ledger already has: a bill recorded as a purchase of
+services, which the law and not the ledger compels; a share of its residents' proceeds listed
+to it; and, through that listing, their negative debt. A town buying about a tenth of what
+thirty members trade (\texttt{just swarm-municipality}) buys $\figTownBoughtNone$M in a year undrained,
+$\figTownBoughtShare$M drained by a tenth of every resident's proceeds and $\figTownBoughtBill$M billed every thirty
+days, defaulting in neither; a share costs the residents' own debts nothing, while billed
+residents see $\figTownResidentsBill$ of their rows fall into default along the way. A work longer than
+the cover horizon is bought in tranches, financed as IOUs its builders hold at their own
+risk, or carried by the town as a seed member through a ceremony.
+
+\begin{property}[Proceeds are directed by the producer]
+\label{prop:benef}
+No member's proceeds are ever directed to a beneficiary it has not listed, nor beyond what
+that beneficiary owes, and a listing is the supporter's alone to make, change or withdraw. The
+beneficiary signs nothing: being paid cannot cost it anything, since a share only pays down
+its debts and writes a stake the supporter earned.
+\end{property}
+
+A listing is a durable write, pays its bond and is bounded in length.
 
 \subsection{Default and cure}
 
-An obligation past maturity with a positive outstanding amount is in \emph{default}, and
-the consequences are asymmetric. For an \textbf{insured} obligation the community's
-recourse machinery applies (\S\ref{sec:recourse}): \emph{substitution} always, and
-arbitration if the parties consented to it. For an \textbf{uninsured} one none of it
-applies: the debt stands, the claim stands, and the creditor bears the loss alone
-(Remark~\ref{rem:uninsured-alone}).
-
-\emph{Cure} is late discharge: a defaulted obligation may be settled afterwards, which
-clears the default and applies the stake rule as any settlement does. Default is a state,
-not a verdict; a member who repays late is not permanently marked, and what marks them is
-that their counterparties may stake less next time, which the community decides and the
-protocol does not impose.
+A row past maturity with more than dust outstanding ($\kConstDust$ at genesis) is in
+\emph{default}, a covered purchase once it is not carried (\S\ref{sec:lapse}). The part owed to the \textbf{community} goes to recourse
+(\S\ref{sec:recourse}): \emph{substitution} always, and arbitration if the parties consented to
+it. An \textbf{IOU} part has no substitution, and its holder bears the loss alone
+(Remark~\ref{rem:uncovered-alone}); a panel the parties consented to still applies, and every
+later receipt of the debtor still pays it. \emph{Cure} is late payment, by the debtor's
+receipts like any other. Default is a state, not a verdict.
 
 \subsection{The capacity gate}
 
 \begin{invariant}[Capacity]
 \label{inv:capacity}
-No transition leaves any account set $S$ holding insured obligations whose total exceeds
-$\Capa(S)$.
+No transition leaves any account set $S$ drawing, from seed members outside $S$, covered
+credit whose total exceeds $\Capa^{0}(S)$ --- the gross cut, since the residual $\Capa(S)$ has
+that credit subtracted already (Remark~\ref{rem:two-capacities}).
 \end{invariant}
 
-This is the only credit limit in the protocol: no per-relationship cap, no per-epoch
-volume ceiling, no channel with its own floor and no separate rule for newcomers, because
-Definition~\ref{def:capacity} already gives a newcomer zero and Corollary~\ref{cor:sybil}
-gives a thousand newcomers zero.
+This is the only credit limit in the protocol: no per-relationship cap, volume ceiling,
+channel floor or newcomer rule, because Definition~\ref{def:capacity} already gives a newcomer
+zero and Corollary~\ref{cor:sybil} a thousand newcomers zero.

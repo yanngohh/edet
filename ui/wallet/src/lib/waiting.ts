@@ -8,33 +8,36 @@
  * running on a till so it can answer while nobody is looking, which then says
  * nothing when it cannot answer, has kept the easy half of the promise.
  *
- * Two things can be waiting, and they reach the member from different places:
- *
- *   - **A signature request** the rule left in the hold band, or that is out
- *     of its lane entirely (a key rotation, a governance vote, a purchase
- *     carrying an arbitration panel). It is in the pending pool under
- *     Requests.
- *   - **A support-circle approval.** Listing somebody costs them nothing and
- *     raises no pending-pool entry, so this one appears under Requests NEVER —
- *     it lives on one page, which is exactly why it is easy to miss.
+ * What can be waiting is **a signature request** the rule left in the hold
+ * band, or one out of its lane entirely (a key rotation, a governance vote, a
+ * purchase carrying an arbitration panel). It is in the pending pool under
+ * Requests. The date a member must not miss — a debt falling due — is
+ * announced by its own module (`lib/due.ts`) through the same rule.
  *
  * **Announced once, and only after the rule has had its pass.** An entry is
- * notified when it is still awaiting on a SECOND consecutive poll: the sweep
- * runs on the same store update, so anything the rule takes is gone before
- * then, and a member is not told a purchase needs them and then told it was
- * signed for them a moment later. The cost is one poll of delay on a message
- * that is not urgent by construction — it is waiting for a human.
+ * notified when it is still awaiting on a SECOND consecutive poll and the
+ * rule did not take it (`autosign.ts::ruleTook`), so a member is not told a
+ * purchase needs them and then told it was signed for them a moment later.
+ * The pool is no witness to what the rule took: the poll a signature asks
+ * for reads the other nodes' copies from before it (`node.ts::
+ * pendingEverywhere`), and a slow dry run spans a poll. The cost is one poll
+ * of delay on a message that is not urgent by construction — it is waiting
+ * for a human.
  */
 
-import { get, writable } from 'svelte/store';
+import { get } from 'svelte/store';
 import { _ as _t } from 'svelte-i18n';
 
 import { formatNumber } from '../common/functions';
-import { currentActorId } from './actors';
+import { currentActorId, pendingIdentity } from './actors';
+import { ruleTook } from './autosign';
+import { derivePublicKey } from './crypto';
 import { memberName } from './display';
 import { epochDate } from './epoch';
-import { CHANNEL_WAITING, notifyIfAway } from './background';
-import { pendingView, supporterApprovals } from './node';
+import { CHANNEL_NEWCOMERS, CHANNEL_WAITING, notifyIfAway } from './background';
+import { contractsList, membersList, networkView, pendingView } from './node';
+import { netsEntirely, owedTo, toMinor } from './repay';
+import type { ContractView } from './api';
 import { txSummary } from './txSummary';
 import { lsGet, lsSet } from '../common/safeStorage';
 
@@ -44,8 +47,8 @@ import { lsGet, lsSet } from '../common/safeStorage';
  *
  * Persisted, and bounded: a restart must not re-announce a week's worth of
  * requests at once, which is the shape this failure would take on a device
- * that is restarted often. Keyed by actor for the same reason the decision
- * list is — another identity's inbox is not this one's.
+ * that is restarted often. Keyed by actor: another identity's inbox is not
+ * this one's.
  */
 const KEY = 'edet-announced';
 const MAX_ANNOUNCED = 200;
@@ -69,13 +72,16 @@ function save(actor: number | null, ids: Set<string>): void {
 }
 
 let announced = new Set<string>();
-/** False until the support count has been read once; see the subscriber. */
-let primed = false;
 /** Digests seen on the previous poll, which is what "the rule left it" means. */
 let seenLastPoll = new Set<string>();
 
-/** How many support approvals were owed at the last look. */
-export const supportOwed = writable<number>(0);
+/** The key this device holds with no account yet, read only where no member
+ *  is acting: a request naming it is said to it as "you", as on Requests. */
+function ownKeyWithoutAccount(): number[] | null {
+    if (get(currentActorId) !== null) return null;
+    const secret = get(pendingIdentity);
+    return secret ? derivePublicKey(secret) : null;
+}
 
 /**
  * One line for a waiting request: the same summary the Requests page shows.
@@ -83,14 +89,92 @@ export const supportOwed = writable<number>(0);
  */
 function describe(tx: Record<string, any>): string {
     try {
+        const dust = get(networkView)?.dust ?? 0;
+        // **Said to this member where they are a party**, as the Requests
+        // card says it: a notice about their own sale would otherwise name
+        // them by an address they do not read as their own.
         return txSummary(tx, {
             t: get(_t),
             nameOf: get(memberName),
             fmt: (n, d) => formatNumber(n, d ?? 2),
             dateOf: get(epochDate),
+            epoch: get(networkView)?.epoch,
+            coverHorizon: get(networkView)?.cover_horizon_epochs,
+            netsEntirely: (x) => netsEntirely(x, get(contractsList), dust),
+            me: get(currentActorId),
+            myKey: ownKeyWithoutAccount(),
         });
     } catch {
         return '';
+    }
+}
+
+/**
+ * **A repayment waiting on me that must be signed before the day closes.**
+ *
+ * A repayment in kind is the creditor buying, and it counts only once the
+ * creditor signs; the sweep at the boundary marks an IOU still unpaid past its
+ * date a default. So a repayment of an IOU due today or tomorrow is not
+ * "waiting for you" like any request: it has a deadline, and it is the
+ * creditor's signature that meets it. Read off the rows it nets, earliest due
+ * first, the way the ledger nets them (`lib/repay.ts`): the first live row it
+ * reaches is the one whose date binds — a defaulted row before it is marked
+ * already, and every row after it falls due later. `null` for anything else —
+ * a purchase that pays, a debt already marked, a date further out.
+ */
+export function repaymentDue(
+    tx: Record<string, any>,
+    contracts: ContractView[],
+    me: number | null,
+    epoch: number | undefined,
+    dust = 0,
+): 'today' | 'tomorrow' | null {
+    const b = tx?.Sale;
+    if (me === null || epoch === undefined || !b) return null;
+    const seller = b.seller && typeof b.seller === 'object' && 'Member' in b.seller ? b.seller.Member : null;
+    const buyer = b.buyer && typeof b.buyer === 'object' && 'Member' in b.buyer ? b.buyer.Member : null;
+    if (buyer !== me || seller === null) return null;
+    if (!netsEntirely(tx, contracts, dust)) return null;
+    let unpaid = toMinor(b.amount);
+    for (const c of owedTo(contracts, seller, me)) {
+        if (unpaid <= 0) break;
+        unpaid -= toMinor(c.creditor_part);
+        if (c.status !== 'active') continue;
+        const left = c.maturity_epoch - epoch;
+        if (left <= 0) return 'today';
+        if (left === 1) return 'tomorrow';
+        return null;
+    }
+    return null;
+}
+
+/**
+ * **A first purchase from a key with no account yet, naming this member as the
+ * seller**: the request an invitation opens. It is not like the rest of what
+ * waits: it seats a row on this member's standing, and whoever scanned the QR
+ * is standing there to be answered, so it has its own channel — one a member
+ * can keep loud while silencing the rest.
+ */
+export function newcomerPurchase(tx: Record<string, any>, me: number | null, knownKeys: Set<string>): boolean {
+    const sale = tx?.Sale;
+    if (me === null || !sale) return false;
+    const seller = sale.seller && typeof sale.seller === 'object' && 'Member' in sale.seller ? sale.seller.Member : null;
+    const buyer = sale.buyer && typeof sale.buyer === 'object' && 'Key' in sale.buyer ? (sale.buyer.Key as number[]) : null;
+    if (seller !== me || buyer === null) return false;
+    return !knownKeys.has(buyer.map((b) => b.toString(16).padStart(2, '0')).join(''));
+}
+
+/** The title a waiting request is announced under. */
+function requestTitle(tx: Record<string, any>): string {
+    const t = get(_t);
+    const net = get(networkView);
+    switch (repaymentDue(tx, get(contractsList), get(currentActorId), net?.epoch, net?.dust ?? 0)) {
+        case 'today':
+            return t('waiting.repayTodayTitle', { default: 'A sale paying down a debt due today needs your signature' });
+        case 'tomorrow':
+            return t('waiting.repayTomorrowTitle', { default: 'A sale paying down a debt due tomorrow needs your signature' });
+        default:
+            return t('waiting.requestTitle', { default: 'Waiting for you' });
     }
 }
 
@@ -113,16 +197,20 @@ export function startWaitingNotices(): void {
         const entries = p?.awaiting_me ?? [];
         const now = new Set(entries.map((e) => e.digest));
         for (const entry of entries) {
-            // Still here after a full poll, so the rule did not take it.
+            // Still here after a full poll, and not the rule's.
             if (!seenLastPoll.has(entry.digest)) continue;
+            if (ruleTook(entry.digest)) continue;
             if (announced.has(entry.digest)) continue;
             announced.add(entry.digest);
             const t = get(_t);
+            const newcomer = newcomerPurchase(entry.tx, get(currentActorId), new Set(get(membersList).flatMap((m) => m.keys ?? [])));
             void notifyIfAway(
-                t('waiting.requestTitle', { default: 'Waiting for you' }),
+                newcomer
+                    ? t('waiting.newcomerTitle', { default: 'A new account wants to buy from you' })
+                    : requestTitle(entry.tx),
                 describe(entry.tx) ||
                     t('waiting.requestBody', { default: 'A request needs your signature. Open edet to decide it.' }),
-                CHANNEL_WAITING,
+                newcomer ? CHANNEL_NEWCOMERS : CHANNEL_WAITING,
             );
         }
         seenLastPoll = now;
@@ -132,47 +220,17 @@ export function startWaitingNotices(): void {
         save(get(currentActorId), announced);
     });
 
-    // The support circle has no pool entry to key on: what changes is a count,
-    // so the RISE is the event. A fall is somebody withdrawing or this member
-    // approving, and neither is news.
-    const onSupport = supporterApprovals.subscribe((n) => {
-        const before = get(supportOwed);
-        supportOwed.set(n);
-        // **The first emission establishes the baseline and announces
-        // nothing.** A member opening the app is already looking at it, and a
-        // count that has been owed for a week is not news because this device
-        // has just started reading it.
-        if (!primed) {
-            primed = true;
-            return;
-        }
-        if (n > before) {
-            const t = get(_t);
-            void notifyIfAway(
-                t('waiting.supportTitle', { default: 'Waiting for your approval' }),
-                t('waiting.supportBody', {
-                    values: { count: n },
-                    default: `${n} waiting for your approval in your support circle. Open edet → Support Circle.`,
-                }),
-                CHANNEL_WAITING,
-            );
-        }
-    });
-
-    unsubscribers = [onActor, onPending, onSupport];
+    unsubscribers = [onActor, onPending];
 }
 
 export function stopWaitingNotices(): void {
     for (const u of unsubscribers) u();
     unsubscribers = [];
     seenLastPoll = new Set();
-    primed = false;
 }
 
 /** Test-only: forget what has been announced and what was seen. */
 export function resetWaitingForTests(): void {
     announced = new Set();
     seenLastPoll = new Set();
-    primed = false;
-    supportOwed.set(0);
 }

@@ -17,10 +17,14 @@
  * pinned to whatever was last pasted.
  */
 
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import { describe, expect, it } from 'vitest';
 
-import type { Tx } from '../api';
-import { toHex, txDigestLocal, TxEncodeError } from '../txdigest';
+import { tx as plans, type ContractView, type Tx } from '../api';
+import { encodeTx, PARAM_KEYS, toHex, txDigestLocal, TxEncodeError } from '../txdigest';
 
 // --------------------------------- fixtures from the Rust implementation ----
 
@@ -57,17 +61,17 @@ const RUST_TX_DIGESTS = [
     },
     {
         name: 'set_consensus_key',
-        tx: {"SetConsensusKey":{"member":7,"key":[199,199,199,199,199,199,199,199,199,199,199,199,199,199,199,199,199,199,199,199,199,199,199,199,199,199,199,199,199,199,199,199]}},
+        tx: {"SetConsensusKey":{"member":7,"key":[199,199,199,199,199,199,199,199,199,199,199,199,199,199,199,199,199,199,199,199,199,199,199,199,199,199,199,199,199,199,199,199],"proof":[1,4,7,10,13,16,19,22,25,28,31,34,37,40,43,46,49,52,55,58,61,64,67,70,73,76,79,82,85,88,91,94,97,100,103,106,109,112,115,118,121,124,127,130,133,136,139,142,145,148,151,154,157,160,163,166,169,172,175,178,181,184,187,190]}},
         nonce: [5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
         not_after_epoch: 20104,
-        digest: 'bdd974f801c4d076c6dd47d839ad09cb94cbfe4c701b6b847abb0684dbdc1be7',
+        digest: '8751644c010751cd69e56823dd60a2dca3269459cce014c03fd8fcbe7bdd6233',
     },
     {
         name: 'set_consensus_key_none',
-        tx: {"SetConsensusKey":{"member":7,"key":null}},
+        tx: {"SetConsensusKey":{"member":7,"key":null,"proof":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}},
         nonce: [6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
         not_after_epoch: 20105,
-        digest: '3701652efc48c0d521d489fcaa71038b18876425aaf6d0ebe233a2caad85e758',
+        digest: 'ecd0e79dcc06e611838729d239fe479ebe78f98fe3e98d3633c471acc58681bb',
     },
     {
         name: 'exit',
@@ -84,151 +88,249 @@ const RUST_TX_DIGESTS = [
         digest: '622aa08371d4db0f1ced60783d2885bdfbe920ca4742f8b332b4375d4ad1c6fd',
     },
     {
-        name: 'approve_supporter',
-        tx: {"ApproveSupporter":{"beneficiary":7,"supporter":3,"approved":true}},
+        name: 'sale_member',
+        tx: {"Sale":{"seller":{"Member":7},"buyer":{"Member":3},"amount":1234.56,"maturity_epochs":45,"arb":null}},
         nonce: [9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
         not_after_epoch: 20108,
-        digest: '3e64945fae560b538bf6a1ecb239aba55fc07e4c98f0d7be5c133d941a931e3c',
-    },
-    {
-        name: 'sale_member',
-        tx: {"Sale":{"seller":{"Member":7},"buyer":{"Member":3},"amount":1234.56,"maturity_epochs":45}},
-        nonce: [10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20109,
-        digest: '21f2efdedfbd4ec9b65d0e80e4f0968aff194ede699444f838ac6be8f26de993',
+        digest: '0cbe445d1a4e80a4ce35afeb7134a90bcfee6834ed881d98202625823cddcf64',
     },
     {
         name: 'sale_by_key',
-        tx: {"Sale":{"seller":{"Member":7},"buyer":{"Key":[179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179]},"amount":0.07,"maturity_epochs":30}},
+        tx: {"Sale":{"seller":{"Member":7},"buyer":{"Key":[179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179]},"amount":0.07,"maturity_epochs":30,"arb":null}},
+        nonce: [10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20109,
+        digest: '0fde89de55cc01f6ba11cf6c68628f89f3f231dd06d8396b07aa6030a889c5be',
+    },
+    {
+        name: 'sale_no_term',
+        tx: {"Sale":{"seller":{"Member":7},"buyer":{"Member":3},"amount":33.33,"maturity_epochs":0,"arb":null}},
         nonce: [11, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
         not_after_epoch: 20110,
-        digest: '85a83db3edb4bb650cfb9353c14fa99253118ffa7c217b9ccb90504deb99ecff',
+        digest: '3271ac7b7fd613d2ff75d8b6baef04e1d2d9475105d67041b61951c9dfd8f08a',
     },
     {
-        name: 'declare_supply',
-        tx: {"DeclareSupply":{"member":7,"supply":2499.99}},
+        name: 'declare_seed',
+        tx: {"DeclareSeed":{"member":7,"seed":2499.99}},
         nonce: [12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
         not_after_epoch: 20111,
-        digest: 'fb8deb90af440112209f67f0a39e0f338da924d0491324354bb2f74a3dd8db3e',
+        digest: 'bf47eb16fd5ba0f9d8558fbbf6346ebbdeeef01b755eaa76e4575ae05be0516c',
     },
     {
-        name: 'accept_no_arb',
-        tx: {"Accept":{"debtor":{"Member":3},"creditor":{"Member":7},"amount":987.65,"maturity_epochs":30,"arb":null}},
+        name: 'sale_with_arb',
+        tx: {"Sale":{"seller":{"Member":7},"buyer":{"Key":[212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212]},"amount":42.42,"maturity_epochs":90,"arb":{"arbiters":[2,5,9],"quorum":2,"window_epochs":60,"award_cap":500.5}}},
         nonce: [13, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
         not_after_epoch: 20112,
-        digest: 'b6198f85c8f6ccfc83a606a62c1735d0ed0ed30e4c4ac1e30e4bbb3804cd9ad2',
-    },
-    {
-        name: 'accept_with_arb',
-        tx: {"Accept":{"debtor":{"Key":[212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212]},"creditor":{"Member":7},"amount":42.42,"maturity_epochs":90,"arb":{"arbiters":[2,5,9],"quorum":2,"window_epochs":60,"award_cap":500.5}}},
-        nonce: [14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20113,
-        digest: 'f049d2b775413123229e8d8edbb4d5a053f6cd6b9d7013c0b81deb9023229374',
-    },
-    {
-        name: 'transfer',
-        tx: {"Transfer":{"contract":12,"new_debtor":3}},
-        nonce: [15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20114,
-        digest: 'ae0ea6b209b6e2300932740e38128f4852c68b5d00d3c799c8aea01f5c82d7d1',
-    },
-    {
-        name: 'settle',
-        tx: {"Settle":{"contract":12,"amount":33.33}},
-        nonce: [16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20115,
-        digest: '8eb6e15f2bd7b79ea8f70246f1350474a463c9b647025e7d0bd91644b6486b99',
+        digest: 'f57dd9dd9ce43aa29b7d221fe9d133a81046b408e0a227523e04c5bf848f4fac',
     },
     {
         name: 'extend',
         tx: {"Extend":{"contract":12,"new_maturity_epoch":20001}},
-        nonce: [17, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20116,
-        digest: '8a329f22080846b20aed262020707c8b7cba9b70c6ad294280cca948116ef322',
+        nonce: [14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20113,
+        digest: 'd0172e20ead4c34c664c8e82e4f77204da4c392643c6158090925ae4455303f8',
     },
     {
         name: 'mark_expired',
         tx: {"MarkExpired":{"contract":12}},
-        nonce: [18, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20117,
-        digest: 'b62f7bf7df33f950651862788e8c2002bf53de52450e3d00ef47a4ffe6d6fd5b',
-    },
-    {
-        name: 'cure',
-        tx: {"Cure":{"contract":12,"amount":7.77}},
-        nonce: [19, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20118,
-        digest: '9ae9a9ccd71b0d72563ba251fcc2b040657a70deb88e5afbaa95ecb6416092c9',
+        nonce: [15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20114,
+        digest: 'f204a74d3e1d472f1177ba148ae3256a2b521e8c449d956b92e71e5ed24d863f',
     },
     {
         name: 'arb_attest',
         tx: {"ArbAttest":{"contract":12,"arbiter":5,"amount":250.25}},
-        nonce: [20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20119,
-        digest: '085007072e973dbe6c128cddaee7506de7157544b00f34838a285e3d47ee09fb',
+        nonce: [16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20115,
+        digest: '1ba1c08687235d6109e31b9b618623ae17ecb2d69e050a497ad943668a6e79fd',
     },
     {
         name: 'propose_param_change',
         tx: {"Propose":{"author":7,"kind":{"ParamChange":{"key":"StakeDecay","value":980.0}}}},
-        nonce: [21, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20120,
-        digest: '1938ba7eda4f6a4c15a24e5054a909116b0f8b6caaea64751d4abda7a1b025f7',
+        nonce: [17, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20116,
+        digest: 'e198e92f84fac8c6ae977c5b337ece31d1ad07c60a40444104b10640cf639437',
     },
     {
         name: 'propose_param_change_horizon',
-        tx: {"Propose":{"author":7,"kind":{"ParamChange":{"key":"InsuredHorizon","value":180.0}}}},
-        nonce: [22, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20121,
-        digest: '78cff109a0ce4f4d95ed6924efdb64a18a8b5f663a16d06346624c4ef58a01c0',
+        tx: {"Propose":{"author":7,"kind":{"ParamChange":{"key":"CoverHorizon","value":180.0}}}},
+        nonce: [18, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20117,
+        digest: '6d7b948190c3a811b7ae4decaa2f3aa8bb0242698b8666856e8c306c2e7dab05',
+    },
+    {
+        name: 'propose_param_change_fade',
+        tx: {"Propose":{"author":7,"kind":{"ParamChange":{"key":"FadeTerms","value":3.0}}}},
+        nonce: [19, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20118,
+        digest: '11e7b67c561342d105c3b5aa9141cfea6b9972bf76f887b2176199d8f8fac5c4',
+    },
+    {
+        name: 'propose_param_change_seat_fraction',
+        tx: {"Propose":{"author":7,"kind":{"ParamChange":{"key":"SeatFraction","value":0.005}}}},
+        nonce: [20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20119,
+        digest: 'ee3f5ad7004e00c6f87f532aeaac719d0ce0a1e9155ad306812fa880c6c638b5',
+    },
+    {
+        name: 'propose_param_change_stake_fraction',
+        tx: {"Propose":{"author":7,"kind":{"ParamChange":{"key":"StakeFraction","value":0.25}}}},
+        nonce: [21, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20120,
+        digest: 'f44d11d976699a815186c992733a484924eb527ed9936321cc1bd61916c20232',
     },
     {
         name: 'propose_redenominate',
         tx: {"Propose":{"author":7,"kind":{"Redenominate":{"num":3,"den":2}}}},
-        nonce: [23, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20122,
-        digest: 'f97068dc4871314e50a3bc23cd90a8530279e45c1ef9f98e5b991a7972371724',
+        nonce: [22, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20121,
+        digest: '827e0c26318a322f310c22748bee8b84b54b1315a7597dd9142c0b49bbcfcddf',
     },
     {
         name: 'propose_suspend',
         tx: {"Propose":{"author":7,"kind":{"Suspend":{"member":3}}}},
-        nonce: [24, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20123,
-        digest: '79129ffa3e3d4796bb177bd88bac41bfc889d324a8ffafd079911db42035477b',
+        nonce: [23, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20122,
+        digest: 'e69c70134e58c9b1b21e9a59107757e968f371fe71f9c891a4980e92c296ac66',
     },
     {
         name: 'propose_unsuspend',
         tx: {"Propose":{"author":7,"kind":{"Unsuspend":{"member":3}}}},
-        nonce: [25, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20124,
-        digest: '0a25f4fc18e194397bdfce2a0ad7f2082f1cf533a50bf125b884612ce0c89319',
+        nonce: [24, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20123,
+        digest: '4b9c78e4bbbbf31633ab87534f52d020dabca3a7faecc7ea42afe153cfafd3b1',
     },
     {
         name: 'propose_validator_power',
         tx: {"Propose":{"author":7,"kind":{"ValidatorPower":{"member":3,"power":1}}}},
-        nonce: [26, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20125,
-        digest: '806c527c13d3a00d912954ac66c339a95beb8084cd11d19866421b3a138ec7d5',
+        nonce: [25, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20124,
+        digest: '75f752cccf4a619c4557c6ab318ff7f633ac57d0b2bd92dba54757da68478dde',
     },
     {
         name: 'propose_seed_amendment',
         tx: {"Propose":{"author":7,"kind":{"SeedAmendment":{"amount":100.0}}}},
-        nonce: [27, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20126,
-        digest: '6ae79c6dab21b615d77f7b0a6dff14b42a50cdf63c387d12b35ed5c71607d8cd',
+        nonce: [26, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20125,
+        digest: '0936af541424d4f5b1f59e9b45675b635746368208da006c18afcde47e520497',
     },
     {
         name: 'assent',
         tx: {"Assent":{"member":7,"proposal":4}},
-        nonce: [28, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20127,
-        digest: '1c914d71bc21df2285f9a60c3e87ad1fb5cff5504f47b0b2ff8f55c3d9830f12',
+        nonce: [27, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20126,
+        digest: 'a30dfcddae330a24cae2efa8d63c7df2a7369cd7444e10ead4fe562f2d545e5e',
     },
     {
         name: 'forfeit_bonds',
         tx: {"ForfeitBonds":{"member":3}},
+        nonce: [28, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20127,
+        digest: '5ab5110bf77c9cbcd4379c0e773e0df1536b9351d48f907c9f37ef33b0e5d2f9',
+    },
+    {
+        name: 'withdraw',
+        tx: {"Withdraw":{"author":7,"proposal":4}},
         nonce: [29, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
         not_after_epoch: 20128,
-        digest: '1e05500b7c160340a3e5ef765d8f72b25fb29f2ee8a0c303d7d2513b7e490176',
+        digest: 'aad4c483503fff88b62f5e0846a7d856c45c343847757b287d70bfdffe6c21a9',
+    },
+    {
+        name: 'corridor_send',
+        tx: {"CorridorSend":{"sender":7,"partner":"edet-partner-chain","beneficiary":[185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185],"amount":12.34,"maturity_epochs":45,"route":[]}},
+        nonce: [30, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20129,
+        digest: '79139d0e3dfab50f2df3b10bb788bd39a015c722232ff72d6f1b265da76e0829',
+    },
+    {
+        name: 'corridor_send_routed',
+        tx: {"CorridorSend":{"sender":7,"partner":"edet-partner-chain","beneficiary":[185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185],"amount":12.34,"maturity_epochs":45,"route":["edet-hub-chain","edet-far-chain"]}},
+        nonce: [31, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20130,
+        digest: '212b356508f01f4cd2c2fae24134ce24957a3952f7e8c089de5416283704563f',
+    },
+    {
+        name: 'corridor_mirror',
+        tx: {"CorridorMirror":{"partner":"edet-partner-chain","n":3,"evidence":{"path":"/corridor/edet-fixture-chain/send/3","body":[123,34,110,34,58,51,44,34,115,116,97,116,117,115,34,58,34,115,101,110,116,34,125],"nonce":[43,43,43,43,43,43,43,43,43,43,43,43,43,43,43,43],"attestations":[[[225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225],4242,[90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90]],[[226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226],4239,[165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165]]]},"seller":{"Key":[185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185]},"maturity_epochs":45,"rate_ppb":1250000000}},
+        nonce: [32, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20131,
+        digest: '1ceffa9bd2746bbe075173b32ed00d7852d9427fbcc96c4c92c2e084f5cbe214',
+    },
+    {
+        name: 'corridor_mirror_member',
+        tx: {"CorridorMirror":{"partner":"edet-partner-chain","n":3,"evidence":{"path":"/corridor/edet-fixture-chain/send/3","body":[123,34,110,34,58,51,44,34,115,116,97,116,117,115,34,58,34,115,101,110,116,34,125],"nonce":[43,43,43,43,43,43,43,43,43,43,43,43,43,43,43,43],"attestations":[[[225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225],4242,[90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90]],[[226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226],4239,[165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165]]]},"seller":{"Member":7},"maturity_epochs":45,"rate_ppb":1099511627776}},
+        nonce: [33, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20132,
+        digest: 'df70dc189a6e1ad70e26e0eab1bda5d15504362fe62202d518b7f301e4988f97',
+    },
+    {
+        name: 'corridor_refuse',
+        tx: {"CorridorRefuse":{"partner":"edet-partner-chain","evidence":{"path":"/corridor/edet-fixture-chain/send/3","body":[123,34,110,34,58,51,44,34,115,116,97,116,117,115,34,58,34,115,101,110,116,34,125],"nonce":[43,43,43,43,43,43,43,43,43,43,43,43,43,43,43,43],"attestations":[[[225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225],4242,[90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90]],[[226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226],4239,[165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165]]]}}},
+        nonce: [34, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20133,
+        digest: '9c05f32ab4befcc0d2bab7894139bf5e34bff7d5273d4c30f15607a25fbe4ceb',
+    },
+    {
+        name: 'corridor_settle',
+        tx: {"CorridorSettle":{"partner":"edet-partner-chain","evidence":{"path":"/corridor/edet-fixture-chain/send/3","body":[123,34,110,34,58,51,44,34,115,116,97,116,117,115,34,58,34,115,101,110,116,34,125],"nonce":[43,43,43,43,43,43,43,43,43,43,43,43,43,43,43,43],"attestations":[[[225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225],4242,[90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90]],[[226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226],4239,[165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165]]]}}},
+        nonce: [35, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20134,
+        digest: '133cec3a18b41ea3cba8eff0c6411daa42e9d85aec1ad147697600d7b32efda5',
+    },
+    {
+        name: 'corridor_set_update',
+        tx: {"CorridorSetUpdate":{"partner":"edet-partner-chain","evidence":{"path":"/corridor/edet-fixture-chain/send/3","body":[123,34,110,34,58,51,44,34,115,116,97,116,117,115,34,58,34,115,101,110,116,34,125],"nonce":[43,43,43,43,43,43,43,43,43,43,43,43,43,43,43,43],"attestations":[[[225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225],4242,[90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90]],[[226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226],4239,[165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165]]]}}},
+        nonce: [36, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20135,
+        digest: 'a067c336834e81c9cf42ac265d92bb033d06c1fe296e49a9d9dcbc05f8e7b48f',
+    },
+    {
+        name: 'corridor_partner_unit',
+        tx: {"CorridorPartnerUnit":{"partner":"edet-partner-chain","evidence":{"path":"/corridor/edet-fixture-chain/send/3","body":[123,34,110,34,58,51,44,34,115,116,97,116,117,115,34,58,34,115,101,110,116,34,125],"nonce":[43,43,43,43,43,43,43,43,43,43,43,43,43,43,43,43],"attestations":[[[225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225],4242,[90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90]],[[226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226],4239,[165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165]]]}}},
+        nonce: [37, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20136,
+        digest: '9587b0797177c11808069e70f8a283240dbd10f5b69d76f124db306aeb7e89db',
+    },
+    {
+        name: 'corridor_forward',
+        tx: {"CorridorForward":{"partner":"edet-partner-chain","n":3,"evidence":{"path":"/corridor/edet-fixture-chain/send/3","body":[123,34,110,34,58,51,44,34,115,116,97,116,117,115,34,58,34,115,101,110,116,34,125],"nonce":[43,43,43,43,43,43,43,43,43,43,43,43,43,43,43,43],"attestations":[[[225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225],4242,[90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90]],[[226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226],4239,[165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165]]]}}},
+        nonce: [38, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20137,
+        digest: 'b52227cd7f47b3467b0a06776f5f5e8b678dc0bda20ebed6c2b2365a914eaa12',
+    },
+    {
+        name: 'propose_open_corridor',
+        tx: {"Propose":{"author":7,"kind":{"OpenCorridor":{"partner_chain_id":"edet-partner-chain","partner_set":[[[225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225],3],[[226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226],5]],"partner_height":4242,"partner_unit":123457,"forwarding":true}}}},
+        nonce: [39, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20138,
+        digest: 'e7052cd811cc47d768a9bd7b6b5ecc93302a7e07b813b09e2615da47f8277939',
+    },
+    {
+        name: 'propose_close_corridor',
+        tx: {"Propose":{"author":7,"kind":{"CloseCorridor":{"partner_chain_id":"edet-partner-chain"}}}},
+        nonce: [40, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20139,
+        digest: '2e0a3413b7bc50ced5d200d2680e853fcc7cc3a3a81db48dfc033dce84008a22',
+    },
+    {
+        name: 'propose_repoint_corridor',
+        tx: {"Propose":{"author":7,"kind":{"RepointCorridor":{"partner_chain_id":"edet-partner-chain","new_chain_id":"edet-partner-chain-2","partner_set":[[[227,227,227,227,227,227,227,227,227,227,227,227,227,227,227,227,227,227,227,227,227,227,227,227,227,227,227,227,227,227,227,227],7]],"partner_height":4343,"partner_unit":98761,"forwarding":false}}}},
+        nonce: [41, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20140,
+        digest: '4f320a423cba571653c164293ea7224594c24d8fa62a65f1b7c34c419e4c3c99',
+    },
+    {
+        name: 'propose_corridor_rate',
+        tx: {"Propose":{"author":7,"kind":{"CorridorRate":{"partner_chain_id":"edet-partner-chain","rate_ppb":1234567891}}}},
+        nonce: [42, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20141,
+        digest: '9678d988f1561f8f4af0ec0633d6d362f8c861f04485c17bf5b59181b8b03c8c',
+    },
+    {
+        name: 'propose_corridor_forwards',
+        tx: {"Propose":{"author":7,"kind":{"CorridorForwards":{"partner_chain_id":"edet-partner-chain","forwarding":true}}}},
+        nonce: [43, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20142,
+        digest: 'c39652e651361e53a9c6269983d51358b8ed383520202ed73638530fe5cde780',
     },
 ];
 
@@ -253,7 +355,7 @@ describe('the digest this device signs', () => {
     /** Every variant, so a new transaction cannot arrive unpinned. */
     it('covers the whole alphabet', () => {
         const names = new Set((RUST_TX_DIGESTS as Vector[]).map((v) => Object.keys(v.tx)[0]));
-        expect(names.size).toBe(20);
+        expect(names.size).toBe(23);
     });
 
     /**
@@ -287,13 +389,48 @@ describe('the digest this device signs', () => {
      * is the probe that goes red for it.
      */
     it('orders an arbitration panel the way the ledger does, not the way it was typed', () => {
-        const v = (RUST_TX_DIGESTS as Vector[]).find((x) => x.name === 'accept_with_arb')!;
-        const accept = (v.tx as Extract<Tx, { Accept: unknown }>).Accept;
+        const v = (RUST_TX_DIGESTS as Vector[]).find((x) => x.name === 'sale_with_arb')!;
+        const sale = (v.tx as Extract<Tx, { Sale: unknown }>).Sale;
         const shuffled: Tx = {
-            Accept: { ...accept, arb: { ...accept.arb!, arbiters: [...accept.arb!.arbiters].reverse() } },
+            Sale: { ...sale, arb: { ...sale.arb!, arbiters: [...sale.arb!.arbiters].reverse() } },
         };
-        expect(accept.arb!.arbiters.length, 'the fixture needs a panel to reorder').toBeGreaterThan(1);
+        expect(sale.arb!.arbiters.length, 'the fixture needs a panel to reorder').toBeGreaterThan(1);
         expect(toHex(txDigestLocal(RUST_CHAIN_ID, shuffled, v.nonce, v.not_after_epoch))).toBe(v.digest);
+    });
+
+    /**
+     * **A panel that names one arbiter twice is the panel that names it once.**
+     * The ledger's `BTreeSet` drops the repeat as it decodes, so the digest it
+     * checks is over the distinct ids; a client that encoded the repeat would
+     * sign an envelope the node refuses as unverified.
+     */
+    it('encodes an arbitration panel without repeats, as the ledger decodes it', () => {
+        const v = (RUST_TX_DIGESTS as Vector[]).find((x) => x.name === 'sale_with_arb')!;
+        const sale = (v.tx as Extract<Tx, { Sale: unknown }>).Sale;
+        expect([...sale.arb!.arbiters]).toEqual([2, 5, 9]);
+        const repeated: Tx = { Sale: { ...sale, arb: { ...sale.arb!, arbiters: [9, 2, 5, 2] } } };
+        expect(toHex(txDigestLocal(RUST_CHAIN_ID, repeated, v.nonce, v.not_after_epoch))).toBe(v.digest);
+    });
+
+    /**
+     * **The proof is part of what the member signs.** A registration whose
+     * proof differs is another envelope, and a proof of the wrong length is
+     * not one this device encodes: the ledger decodes exactly 64 bytes there.
+     */
+    it('covers the consensus key\'s proof, exactly 64 bytes of it', () => {
+        const v = (RUST_TX_DIGESTS as Vector[]).find((x) => x.name === 'set_consensus_key')!;
+        const reg = (v.tx as Extract<Tx, { SetConsensusKey: unknown }>).SetConsensusKey;
+        expect(reg.proof.length).toBe(64);
+        const flipped = [...reg.proof];
+        flipped[63] ^= 1;
+        const other: Tx = { SetConsensusKey: { ...reg, proof: flipped } };
+        expect(toHex(txDigestLocal(RUST_CHAIN_ID, other, v.nonce, v.not_after_epoch))).not.toBe(v.digest);
+        for (const length of [0, 32, 63, 65]) {
+            const bad: Tx = { SetConsensusKey: { ...reg, proof: Array(length).fill(1) } };
+            expect(() => txDigestLocal(RUST_CHAIN_ID, bad, v.nonce, v.not_after_epoch), `${length} bytes`).toThrow(
+                TxEncodeError,
+            );
+        }
     });
 
     /**
@@ -309,5 +446,312 @@ describe('the digest this device signs', () => {
         expect(() => txDigestLocal('c', huge, new Array(16).fill(0), 1)).toThrow(TxEncodeError);
         const shortNonce = { Exit: { member: 1 } } as Tx;
         expect(() => txDigestLocal('c', shortNonce, [1, 2, 3], 1)).toThrow(TxEncodeError);
+    });
+});
+
+/**
+ * **Every governed key signs as the variant the ledger decodes.** The
+ * generated vectors name four keys, so a key the wallet listed out of order
+ * past them — `SealAmounts` swapped with `BondFraction` — would sign a vote on the
+ * other dial with every vector green. So the list is read against the Rust
+ * enum itself, and each key's encoding against its place in it: a cross-pin
+ * whose oracle is hand-copied is pinned to whatever was last pasted.
+ */
+describe('the governed keys a proposal names', () => {
+    const HERE = dirname(fileURLToPath(import.meta.url));
+    const TYPES_RS = join(HERE, '..', '..', '..', '..', '..', 'crates', 'state', 'src', 'types.rs');
+
+    /** `ParamKey`'s variants, in declaration order. */
+    function rustParamKeys(): string[] {
+        const src = readFileSync(TYPES_RS, 'utf8');
+        const start = src.indexOf('pub enum ParamKey {');
+        expect(start, 'ParamKey not found in types.rs').toBeGreaterThan(-1);
+        const body = src.slice(start, src.indexOf('\n}', start));
+        return [...body.matchAll(/^ {4}([A-Z]\w*),/gm)].map((m) => m[1]);
+    }
+
+    it('lists the keys in the order the ledger declares them', () => {
+        const rust = rustParamKeys();
+        expect(rust.length, 'the parse found the enum').toBeGreaterThanOrEqual(9);
+        expect([...PARAM_KEYS]).toEqual(rust);
+    });
+
+    it('encodes each key as its index in that order', () => {
+        const proposal = (key: string): Tx =>
+            ({ Propose: { author: 7, kind: { ParamChange: { key, value: 0.01 } } } }) as unknown as Tx;
+        const base = encodeTx(proposal('RiskK'));
+        rustParamKeys().forEach((key, index) => {
+            const bytes = encodeTx(proposal(key));
+            expect(bytes.length).toBe(base.length);
+            // The key is a little-endian u32 just before the f64 value.
+            const at = bytes.length - 8 - 4;
+            const variant = bytes[at] | (bytes[at + 1] << 8) | (bytes[at + 2] << 16) | (bytes[at + 3] << 24);
+            expect(variant, key).toBe(index);
+        });
+    });
+});
+
+/**
+ * **A corridor's transactions sign as the variants the ledger decodes.** The
+ * vectors pin each corridor transaction's bytes; this pins the tags to the Rust
+ * enums themselves, so a variant appended past them (or one listed out of
+ * order) goes red without a vector having to name it. The evidence is the
+ * subtle part: `attestations` is a list of a 32-byte key, the partner height
+ * that validator's node answered at (a `u64`) and a 64-byte signature, none
+ * prefixed, and the evidence carries no height of its own (protocol 12); a
+ * client that prefixed any of them, or kept the old top-level height, would
+ * disagree on the two-attestation vectors above.
+ */
+describe('the corridor variants', () => {
+    const HERE = dirname(fileURLToPath(import.meta.url));
+    const CRATE = join(HERE, '..', '..', '..', '..', '..', 'crates', 'state', 'src');
+
+    /** An enum's variants in declaration order, read off its Rust source. */
+    function variants(file: string, name: string): string[] {
+        const src = readFileSync(join(CRATE, file), 'utf8');
+        const start = src.indexOf(`pub enum ${name} {`);
+        expect(start, `${name} not found in ${file}`).toBeGreaterThan(-1);
+        const body = src.slice(start, src.indexOf('\n}', start));
+        return [...body.matchAll(/^ {4}([A-Z]\w*)\b/gm)].map((m) => m[1]);
+    }
+
+    const vectors = RUST_TX_DIGESTS as Vector[];
+    const tag = (bytes: Uint8Array, at = 0) => bytes[at] | (bytes[at + 1] << 8) | (bytes[at + 2] << 16) | (bytes[at + 3] << 24);
+
+    it('tags every transaction with its place in the Rust enum', () => {
+        const rust = variants('tx.rs', 'Tx');
+        expect(rust.slice(-7)).toEqual([
+            'CorridorSend',
+            'CorridorMirror',
+            'CorridorRefuse',
+            'CorridorSettle',
+            'CorridorSetUpdate',
+            'CorridorPartnerUnit',
+            'CorridorForward',
+        ]);
+        rust.forEach((name, index) => {
+            const v = vectors.find((x) => Object.keys(x.tx)[0] === name);
+            expect(v, `a vector for ${name}`).toBeDefined();
+            expect(tag(encodeTx(v!.tx)), name).toBe(index);
+        });
+    });
+
+    it('tags every proposal kind with its place in the Rust enum', () => {
+        const rust = variants('types.rs', 'ProposalKind');
+        expect(rust.slice(-5)).toEqual(['OpenCorridor', 'CloseCorridor', 'RepointCorridor', 'CorridorRate', 'CorridorForwards']);
+        rust.forEach((name, index) => {
+            const v = vectors.find((x) => {
+                const propose = (x.tx as unknown as { Propose?: { kind: Record<string, unknown> } }).Propose;
+                return propose !== undefined && Object.keys(propose.kind)[0] === name;
+            });
+            expect(v, `a vector for ${name}`).toBeDefined();
+            // Propose: the variant (u32), the author (u64), then the kind (u32).
+            expect(tag(encodeTx(v!.tx), 12), name).toBe(index);
+        });
+    });
+
+    it('covers the evidence bytes, each field of them', () => {
+        const v = vectors.find((x) => x.name === 'corridor_refuse')!;
+        const refuse = (v.tx as unknown as { CorridorRefuse: { evidence: Record<string, unknown> } }).CorridorRefuse;
+        const change = (field: string, value: unknown): string => {
+            const tx = { CorridorRefuse: { ...refuse, evidence: { ...refuse.evidence, [field]: value } } } as unknown as Tx;
+            return toHex(txDigestLocal(RUST_CHAIN_ID, tx, v.nonce, v.not_after_epoch));
+        };
+        const ev = refuse.evidence as { path: string; body: number[]; nonce: number[]; attestations: [number[], number, number[]][] };
+        const [first, second] = ev.attestations;
+        const changed = [
+            change('path', ev.path + 'x'),
+            change('body', [...ev.body.slice(0, -1), ev.body[ev.body.length - 1] ^ 1]),
+            change('nonce', [ev.nonce[0] ^ 1, ...ev.nonce.slice(1)]),
+            change('attestations', ev.attestations.slice(0, 1)),
+            // Each attestation's own height (protocol 12: the evidence has none).
+            change('attestations', [[first[0], first[1] + 1, first[2]], second]),
+            change('attestations', [[first[0], first[1], [first[2][0] ^ 1, ...first[2].slice(1)]], second]),
+        ];
+        for (const digest of changed) expect(digest).not.toBe(v.digest);
+        expect(new Set(changed).size).toBe(changed.length);
+    });
+
+    it('refuses evidence with a key or a signature of the wrong length', () => {
+        const v = vectors.find((x) => x.name === 'corridor_settle')!;
+        const settle = (v.tx as unknown as { CorridorSettle: { evidence: { attestations: [number[], number, number[]][] } } }).CorridorSettle;
+        const [key, height, sig] = settle.evidence.attestations[0];
+        const with_ = (attestation: unknown[]) =>
+            ({ CorridorSettle: { ...settle, evidence: { ...settle.evidence, attestations: [attestation] } } }) as unknown as Tx;
+        expect(() => txDigestLocal(RUST_CHAIN_ID, with_([[1, 2, 3], height, sig]), v.nonce, v.not_after_epoch)).toThrow(TxEncodeError);
+        expect(() => txDigestLocal(RUST_CHAIN_ID, with_([key, height, sig.slice(1)]), v.nonce, v.not_after_epoch)).toThrow(TxEncodeError);
+        // A height is a u64 the encoder writes exactly, or refuses.
+        expect(() => txDigestLocal(RUST_CHAIN_ID, with_([key, -1, sig]), v.nonce, v.not_after_epoch)).toThrow(TxEncodeError);
+    });
+});
+
+/**
+ * **Protocol 13's fields, byte for byte, from the rules alone.** The vectors
+ * above are the node's word once regenerated; these are the encoding's own
+ * rules written out by hand (bincode 1.x, fixed-width little-endian): a
+ * `Vec<String>` is a `u64` count then each string as a `u64` byte count and
+ * its UTF-8, a `bool` one byte 0 or 1, each field in its declaration order in
+ * `tx.rs` and `types.rs`. A client that put the route before the term, wrote
+ * a dial as a word, or kept the number a refusal no longer names would
+ * disagree here before any fixture is regenerated.
+ */
+describe('the stamp-13 fields, from the encoding rules', () => {
+    const u32 = (n: number) => [n & 0xff, (n >>> 8) & 0xff, (n >>> 16) & 0xff, (n >>> 24) & 0xff];
+    const u64 = (n: number) => {
+        const b = new Uint8Array(8);
+        new DataView(b.buffer).setBigUint64(0, BigInt(n), true);
+        return [...b];
+    };
+    const f64 = (x: number) => {
+        const b = new Uint8Array(8);
+        new DataView(b.buffer).setFloat64(0, x, true);
+        return [...b];
+    };
+    const str = (s: string) => {
+        const b = [...new TextEncoder().encode(s)];
+        return [...u64(b.length), ...b];
+    };
+    const KEY = Array(32).fill(0xb9);
+    const EVIDENCE = {
+        path: '/corridor/edet-hub/sends?from=3&limit=1',
+        body: [123, 125],
+        nonce: Array(16).fill(0x2b),
+        attestations: [[Array(32).fill(0xe1), 4242, Array(64).fill(0x5a)]] as [number[], number, number[]][],
+    };
+    const evidenceBytes = [
+        ...str(EVIDENCE.path),
+        ...u64(2),
+        123,
+        125,
+        ...Array(16).fill(0x2b),
+        ...u64(1),
+        ...Array(32).fill(0xe1),
+        ...u64(4242),
+        ...Array(64).fill(0x5a),
+    ];
+    const bytes = (tx: unknown) => [...encodeTx(tx as Tx)];
+
+    it('writes a send’s route last, a count and then each chain id in order', () => {
+        const send = (route: string[]) => ({
+            CorridorSend: { sender: 7, partner: 'edet-hub', beneficiary: KEY, amount: 12.34, maturity_epochs: 45, route },
+        });
+        const head = [...u32(16), ...u64(7), ...str('edet-hub'), ...KEY, ...f64(12.34), ...u64(45)];
+        expect(bytes(send([]))).toEqual([...head, ...u64(0)]);
+        expect(bytes(send(['edet-far', 'edet-end']))).toEqual([...head, ...u64(2), ...str('edet-far'), ...str('edet-end')]);
+        // The order IS the route.
+        expect(bytes(send(['edet-end', 'edet-far']))).not.toEqual(bytes(send(['edet-far', 'edet-end'])));
+        // A send with no route is no send this encoder writes: a missing field is not an empty one.
+        const { route: _route, ...unrouted } = send([]).CorridorSend;
+        expect(() => encodeTx({ CorridorSend: unrouted } as unknown as Tx)).toThrow(TxEncodeError);
+        expect(() => encodeTx(send([7 as unknown as string]) as unknown as Tx)).toThrow(TxEncodeError);
+    });
+
+    it('writes a refusal and a settlement as a partner and a page, no number', () => {
+        const body = [...str('edet-hub'), ...evidenceBytes];
+        expect(bytes({ CorridorRefuse: { partner: 'edet-hub', evidence: EVIDENCE } })).toEqual([...u32(18), ...body]);
+        expect(bytes({ CorridorSettle: { partner: 'edet-hub', evidence: EVIDENCE } })).toEqual([...u32(19), ...body]);
+        // A number left on either is not part of what it signs.
+        expect(bytes({ CorridorRefuse: { partner: 'edet-hub', n: 3, evidence: EVIDENCE } })).toEqual([...u32(18), ...body]);
+    });
+
+    it('writes a forward as variant 22: the partner, the number, the page', () => {
+        expect(bytes({ CorridorForward: { partner: 'edet-hub', n: 3, evidence: EVIDENCE } })).toEqual([
+            ...u32(22),
+            ...str('edet-hub'),
+            ...u64(3),
+            ...evidenceBytes,
+        ]);
+    });
+
+    it('writes the forwarding dial as one byte after the unit, and the switch as kind 10', () => {
+        const set: [number[], number][] = [[Array(32).fill(0xe1), 3]];
+        const setBytes = [...u64(1), ...Array(32).fill(0xe1), ...u64(3)];
+        const open = (forwarding: unknown) => ({
+            Propose: {
+                author: 7,
+                kind: { OpenCorridor: { partner_chain_id: 'edet-hub', partner_set: set, partner_height: 4242, partner_unit: 123_457, forwarding } },
+            },
+        });
+        const openHead = [...u32(12), ...u64(7), ...u32(6), ...str('edet-hub'), ...setBytes, ...u64(4242), ...u64(123_457)];
+        expect(bytes(open(true))).toEqual([...openHead, 1]);
+        expect(bytes(open(false))).toEqual([...openHead, 0]);
+        // A dial that is not a bool is never read as off.
+        expect(() => encodeTx(open(undefined) as unknown as Tx)).toThrow(TxEncodeError);
+        expect(() => encodeTx(open(1) as unknown as Tx)).toThrow(TxEncodeError);
+        const repoint = {
+            Propose: {
+                author: 7,
+                kind: {
+                    RepointCorridor: {
+                        partner_chain_id: 'edet-hub',
+                        new_chain_id: 'edet-hub-2',
+                        partner_set: set,
+                        partner_height: 4343,
+                        partner_unit: 98_761,
+                        forwarding: true,
+                    },
+                },
+            },
+        };
+        expect(bytes(repoint)).toEqual([
+            ...u32(12),
+            ...u64(7),
+            ...u32(8),
+            ...str('edet-hub'),
+            ...str('edet-hub-2'),
+            ...setBytes,
+            ...u64(4343),
+            ...u64(98_761),
+            1,
+        ]);
+        const forwards = (forwarding: boolean) => ({
+            Propose: { author: 7, kind: { CorridorForwards: { partner_chain_id: 'edet-hub', forwarding } } },
+        });
+        expect(bytes(forwards(true))).toEqual([...u32(12), ...u64(7), ...u32(10), ...str('edet-hub'), 1]);
+        expect(bytes(forwards(false))).toEqual([...u32(12), ...u64(7), ...u32(10), ...str('edet-hub'), 0]);
+    });
+});
+
+/**
+ * **The extension a member starts is the transaction the node's fixture
+ * pins.** The builder's output is the `extend` vector's own JSON, and the
+ * digest this device signs over it, at the vector's chain, nonce and window, is
+ * the digest the Rust side emitted: so the plan the wallet signs and parks in
+ * the pool is byte for byte what the co-signer's device recomputes
+ * (`submit.ts::digestOfPending`) and the ledger verifies.
+ *
+ * Mutations that bite: rename `new_maturity_epoch` or `contract` in
+ * `tx.extend` (the shape and the digest); swap them (the bytes).
+ */
+describe('the Extend a member starts', () => {
+    const vector = (RUST_TX_DIGESTS as Vector[]).find((v) => Object.keys(v.tx)[0] === 'Extend')!;
+    const body = (vector.tx as { Extend: { contract: number; new_maturity_epoch: number } }).Extend;
+    const row = { id: body.contract, debtor: 3, creditor: 8 } as ContractView;
+
+    it('builds the vector’s own transaction', () => {
+        expect(plans.extend(row, body.new_maturity_epoch).tx).toEqual(vector.tx);
+    });
+
+    it('is signed over the digest the node computes for it', () => {
+        const plan = plans.extend(row, body.new_maturity_epoch);
+        expect(toHex(txDigestLocal(RUST_CHAIN_ID, plan.tx, vector.nonce, vector.not_after_epoch))).toBe(vector.digest);
+    });
+
+    it('writes the variant, the contract and the new date, each a u64 after a u32 tag', () => {
+        const u64 = (n: number) => {
+            const b = new Uint8Array(8);
+            new DataView(b.buffer).setBigUint64(0, BigInt(n), true);
+            return [...b];
+        };
+        expect([...encodeTx(plans.extend(row, body.new_maturity_epoch).tx)]).toEqual([
+            9, 0, 0, 0,
+            ...u64(body.contract),
+            ...u64(body.new_maturity_epoch),
+        ]);
+    });
+
+    it('moves the digest with the date', () => {
+        const later = plans.extend(row, body.new_maturity_epoch + 1);
+        expect(toHex(txDigestLocal(RUST_CHAIN_ID, later.tx, vector.nonce, vector.not_after_epoch))).not.toBe(vector.digest);
     });
 });

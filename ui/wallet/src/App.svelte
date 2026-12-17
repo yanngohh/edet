@@ -9,29 +9,41 @@
     import 'material-icons/iconfont/material-icons.css';
 
     import ErrorSnackBar from './common/ErrorSnackBar.svelte';
+    import ProtocolStamp from './components/ProtocolStamp.svelte';
     import { localizationSettings, hasUserConfiguredLocale } from './common/localizationSettings';
     import { lsGet, lsSet } from './common/safeStorage';
     import {
         beginOnboarding,
         completeOnboarding,
+        requestRestore,
         markTourSeen,
         advance,
         onboardingActive,
+        onboardingState,
         onboardingStep,
         onboardingIsReplay,
         resumeActorChoice,
     } from './common/onboardingStore';
 
     import { get } from 'svelte/store';
-    import { startPolling, stopPolling, nodeUp, firstLoadDone, pendingCount, supporterApprovals, activeBase, nodeUrlLocked } from './lib/node';
+    import { startPolling, stopPolling, nodeUp, firstLoadDone, pendingCount, activeBase, nodeUrlLocked, primeViewerChain, myMember, networkView } from './lib/node';
+    import { drawerSections, roleOf, sectionRequest } from './lib/nav';
     import { startAcceptance, stopAcceptance } from './lib/autosign';
+    import { onContradiction } from './lib/confirm';
+    import { actorHolds, answerFault, distrust } from './lib/node';
+    import { errorStore } from './common/errorStore';
     import { applySystemInsets, startBackground, stopBackground } from './lib/background';
+    import { startObscuredNotice } from './lib/obscured';
+    import { syncSecureWindow } from './lib/secureWindow';
+    import { startRelock } from './lib/relock';
     import { startWaitingNotices, stopWaitingNotices } from './lib/waiting';
     import { startDueNotices, stopDueNotices } from './lib/due';
-    import { startAutopay, stopAutopay } from './lib/autopay';
-    import { ensureSession, keyProof } from './lib/session';
-    import { clearActor, currentActorId, heldSeed, initActors, pendingIdentity } from './lib/actors';
+    import { startSilenceNotices, stopSilenceNotices } from './lib/silence';
+    import { keyProof } from './lib/viewer';
+    import { clearActor, currentActorId, heldSecret, initActors, pendingIdentity } from './lib/actors';
     import * as api from './lib/api';
+    import { memberName } from './lib/display';
+    import { settleOpenOffers } from './lib/submit';
     import { bytesToHex, derivePublicKey } from './lib/crypto';
     import { runTour } from './edet/tour';
 
@@ -43,11 +55,13 @@
     import Community from './edet/community/Community.svelte';
     import Support from './edet/support/Support.svelte';
     import Governance from './edet/governance/Governance.svelte';
-    import NetworkStatus from './edet/network/NetworkStatus.svelte';
     import Settings from './edet/Settings.svelte';
+    import Network from './edet/network/Network.svelte';
+    import Help from './edet/help/Help.svelte';
     import Onboarding from './edet/onboarding/Onboarding.svelte';
     import UnlockVault from './edet/UnlockVault.svelte';
-    import { isLocked, lock, lockState } from './common/vault';
+    import { custodyUnavailable, custodyUnreadable, isLocked, lock, lockState, passphraseUnverified, resetUnreadableVault } from './common/vault';
+    import BootFailure from './components/BootFailure.svelte';
 
     /**
      * Where the drawer stops overlaying the page and starts sitting beside it.
@@ -98,36 +112,86 @@
         });
     }
 
-    let viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 0;
-    $: narrowNav = viewportWidth > 0 && viewportWidth < DRAWER_BREAKPOINT;
+    /**
+     * Whether the drawer is covering the page, asked of the SAME media query
+     * the stylesheet uses, so the two cannot disagree. A `resize` listener
+     * reading `innerWidth` fires before a rotation has settled and can keep
+     * the old width: the drawer was then an overlay in the CSS and docked for
+     * the script, and a section neither closed it nor showed the scrim. The
+     * query's `change` event fires after layout.
+     */
+    const narrowQuery =
+        typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+            ? window.matchMedia(`(max-width: ${DRAWER_BREAKPOINT - 1}px)`)
+            : null;
+    let narrowNav = narrowQuery?.matches ?? false;
+    const onNarrowChange = () => {
+        narrowNav = narrowQuery?.matches ?? false;
+    };
+    narrowQuery?.addEventListener('change', onNarrowChange);
 
     // Open where there is room for it, shut where there is not. Read once, at
     // the width the app started in: after that it is the member's, and a
     // rotation must not reopen a drawer they closed.
-    let openDrawer = typeof window !== 'undefined' && window.innerWidth >= DRAWER_BREAKPOINT;
+    let openDrawer = !narrowNav && typeof window !== 'undefined';
     let openSection = 0;
     let topAppBar: TopAppBar;
 
     /**
-     * The number a drawer item carries, or 0.
-     *
-     * Requests counts signatures owed BY you. Support Circle counts approvals
-     * owed by you to somebody else — a decision that raises no pending-pool
-     * entry (listing you asks nothing of you; only draining does), so it lives
-     * on one page and was reachable from nowhere else. A member had no way to
-     * learn that somebody was waiting on them short of opening the page on a
-     * hunch.
+     * **What the drawer is told, kept apart from what the member asked.**
+     * MDC's foundation ignores a close that arrives while the drawer is still
+     * animating open (and the reverse), and the prop it is handed only acts
+     * when it CHANGES, so a section tapped just after the menu left the
+     * drawer open with the app believing it shut: no scrim, a tap that did
+     * nothing, and the menu button one press behind. After the animation
+     * has had its time, what MDC did is read off its class and, where it
+     * differs from what was asked, the prop is stepped through the value
+     * MDC holds and back so the request is made again.
      */
-    $: drawerCount = (section: number): number =>
-        section === 11 ? $pendingCount : section === 5 ? $supporterApprovals : 0;
+    let drawerProp = openDrawer;
+    $: drawerProp = openDrawer;
+    let settleToken = 0;
+    const DRAWER_SETTLE_MS = 400;
+
+    async function settleDrawer(want: boolean): Promise<void> {
+        const token = ++settleToken;
+        await new Promise((r) => setTimeout(r, DRAWER_SETTLE_MS));
+        if (token !== settleToken || want !== openDrawer) return;
+        const el = document.getElementById('app-drawer');
+        if (!el) return;
+        // A transition that never reports its end leaves MDC in "animating",
+        // where it ignores every request: end it.
+        if (/\bmdc-drawer--(animate|opening|closing)\b/.test(el.className)) {
+            el.dispatchEvent(new Event('transitionend', { bubbles: true }));
+            await tick();
+        }
+        const isOpen = el.classList.contains('mdc-drawer--open');
+        if (isOpen !== want) {
+            drawerProp = isOpen;
+            await tick();
+            if (token === settleToken) drawerProp = want;
+        }
+    }
+    $: if (typeof document !== 'undefined') void settleDrawer(openDrawer);
+
+    /**
+     * The number a drawer item carries, or 0: Requests counts signatures owed
+     * BY you. Nothing else on the ledger waits on a member's decision without
+     * an entry there — a support listing asks nothing of whoever it names.
+     */
+    $: drawerCount = (section: number): number => (section === 11 ? $pendingCount : 0);
     // The identity vault must decrypt before anything can render or sign.
     let booted = false;
     let bootFailed = false;
-    // Render order; ids are stable (11 = Requests, listed after Transactions
-    // without renumbering the others). 6 is retired: the gap is deliberate,
-    // because these ids key the locale strings and the tour, and renumbering
-    // would silently re-label every screen below it in six languages.
-    const SECTIONS = [0, 1, 11, 2, 3, 4, 5, 8, 9, 10] as const;
+    // Render order, and which sections are listed at all, from `lib/nav.ts`:
+    // Governance for the members who act in it, and a read-only section of
+    // Community for everybody else; Network and Help for every member. Ids
+    // are stable (11 = Requests, listed after Transactions without renumbering
+    // the others; 12 = Network and 13 = Help, listed around Settings). 6 and 9
+    // are retired: the gaps are deliberate, because these ids key the locale
+    // strings and the tour, and renumbering would silently re-label every
+    // screen below them in six languages.
+    $: sections = drawerSections(roleOf($myMember, $networkView?.dust ?? 0.01));
     const SECTION_ICONS: Record<number, string> = {
         0: 'account_balance_wallet',
         1: 'swap_horiz',
@@ -138,8 +202,9 @@
         5: 'diversity_3',
         7: 'savings',
         8: 'how_to_vote',
-        9: 'hub',
         10: 'settings',
+        12: 'lan',
+        13: 'menu_book',
     };
     const SECTION_TOUR: Record<number, string | undefined> = {
         0: 'drawer-wallet',
@@ -149,6 +214,8 @@
         4: 'drawer-community',
         5: 'drawer-support',
         10: 'drawer-settings',
+        12: 'drawer-network',
+        13: 'drawer-help',
     };
 
     $: if ($localizationSettings.locale) {
@@ -163,7 +230,7 @@
     // Shepherd tour host. `runTour` calls these two hooks before each step to
     // open the drawer and switch to the target section — otherwise the
     // popovers would anchor to invisible elements. The same host powers the
-    // first-run flow and Settings' "Replay tour".
+    // first-run flow and Help's "Replay tour".
     const tourHost = {
         setDrawerOpen: (o: boolean) => { openDrawer = o; },
         setSection:    (idx: number) => { openSection = idx; },
@@ -181,7 +248,7 @@
             markTourSeen();
             lsSet('edet-tour-seen', '1');
             if ($onboardingIsReplay) {
-                // Settings' "Replay tour" — onboarding already completed
+                // Help's "Replay tour" — onboarding already completed
                 // once, so `advance()`'s wizard sequencing would misfire.
                 // Just return to the app.
                 completeOnboarding();
@@ -208,35 +275,74 @@
      * longer match the ledger (a dev cluster that re-ran genesis, or a key
      * rotated away elsewhere). If the held key does not resolve to the
      * stored member id, drop the acting identity and let onboarding run —
-     * never destroy the seed. Unreachable node → keep the identity.
+     * never destroy the secret. Unreachable node → keep the identity, and
+     * **ask again** (`ACTOR_RECHECK_MS`) until an answer decides it: a boot
+     * while nothing could be confirmed kept a stale id for the whole session,
+     * and on a chain founded again that id was a stranger's, whose debts the
+     * wallet showed as the member's own (walk 3 on the handset, 2026-10-07).
      */
+    const ACTOR_RECHECK_MS = 30_000;
+    let actorRecheck: ReturnType<typeof setTimeout> | null = null;
     async function validateActor(): Promise<void> {
+        if (actorRecheck !== null) {
+            clearTimeout(actorRecheck);
+            actorRecheck = null;
+        }
         const id = get(currentActorId);
         if (id === null) return;
-        const seed = heldSeed(id);
-        if (!seed) {
-            clearActor();
-            return;
+        const decided = await checkActorOnce(id);
+        if (!decided && get(currentActorId) === id) {
+            actorRecheck = setTimeout(() => void validateActor(), ACTOR_RECHECK_MS);
         }
-        const keyHex = bytesToHex(derivePublicKey(seed));
+    }
+
+    /** One pass of the check: true once an answer decided it (the key holds
+     *  the member, or the validators signed that it does not), false while
+     *  nothing could decide. */
+    async function checkActorOnce(id: number): Promise<boolean> {
+        const secret = heldSecret(id);
+        if (!secret) {
+            clearActor();
+            return true;
+        }
+        const keyHex = bytesToHex(derivePublicKey(secret));
         for (let attempt = 0; attempt < 10; attempt++) {
             try {
-                // Runs right after vault unlock, when a session may not be
-                // minted yet — so it carries its own key proof rather than
-                // relying on a bearer token that might not exist. It holds
-                // the seed for this very key, so proving it costs nothing.
-                const who = await api.whois(
-                    get(activeBase),
-                    keyHex,
-                    keyProof(derivePublicKey(seed), seed, 'GET', `/whois/${keyHex}`),
-                );
-                if (who.member !== id) clearActor();
-                return;
+                // Runs right after vault unlock, before the actor is
+                // confirmed — so it carries a proof over this very key rather
+                // than the acting member's id. It holds the secret for this
+                // key, so proving it costs nothing.
+                // The proof binds the DECLARED chain, and before the first
+                // poll nothing has confirmed this node serves it: ask once.
+                // No confirmed chain is "cannot check", which keeps the
+                // identity like an unreachable node does.
+                const proof =
+                    keyProof(derivePublicKey(secret), secret, 'GET', `/whois/${keyHex}`, undefined, get(activeBase)) ??
+                    ((await primeViewerChain())
+                        ? keyProof(derivePublicKey(secret), secret, 'GET', `/whois/${keyHex}`, undefined, get(activeBase))
+                        : undefined);
+                if (!proof) return false;
+                const who = await api.whois(get(activeBase), keyHex, proof);
+                // A refusal is not an answer about this key.
+                if (who.error !== undefined) return false;
+                if (who.member === id) return true;
+                // **Dropped only on what the validators signed**
+                // (`node.ts::actorHolds`): the reading node's word is
+                // anybody's on a plain-HTTP path, and a forged answer here
+                // sends a member back to onboarding for a key they hold.
+                const holds = await actorHolds(derivePublicKey(secret), secret, id, who.member ?? null);
+                if (holds === 'not') clearActor();
+                return holds !== 'unknown';
             } catch {
                 await new Promise((r) => setTimeout(r, 500));
             }
         }
+        return false;
     }
+
+    // A tap the Android shell dropped under another app's window is said,
+    // from the first screen on (`lib/obscured.ts`).
+    const stopObscuredNotice = startObscuredNotice();
 
     onMount(async () => {
         // **Before anything renders a control.** The room the system bars take
@@ -244,6 +350,9 @@
         // or the unlock screen and the first frame of every page are drawn
         // under the navigation bar and only straighten out later.
         void applySystemInsets();
+        // The window starts refusing screenshots and stays so until the page
+        // says the screen is an ordinary one (`lib/secureWindow.ts`).
+        void syncSecureWindow();
         // The passphrase gate comes FIRST, because the vault cannot be opened
         // without it: `loadVault` throws `vault-locked` rather than returning
         // an empty ring, so asking afterwards would present a boot failure to
@@ -255,10 +364,24 @@
         await boot();
     });
 
-    /** Everything that needs the vault open. Re-entered after an unlock. */
+    /**
+     * A vault that shut while the app ran (`lib/relock.ts`) is only reopened:
+     * everything `boot` started is still running, and the ring is what it
+     * needs back.
+     */
+    async function reopen(): Promise<void> {
+        try {
+            await initActors();
+        } catch (e) {
+            console.error('vault reopen failed', e);
+            bootFailed = true;
+        }
+    }
+
+    /** Everything that needs the vault open. Entered after the first unlock. */
     async function boot(): Promise<void> {
         // Open the encrypted identity vault before anything renders: every
-        // write path signs with seeds that live in it.
+        // write path signs with secrets that live in it.
         try {
             await initActors();
         } catch (e) {
@@ -267,16 +390,53 @@
             return;
         }
         await validateActor();
-        // Authenticated reads: mint one read-session token now that
-        // the vault has actually loaded the acting identity's seed — the
-        // read-side analogue of the vault "unlock" this device just did.
-        // The `currentActorId` value hasn't necessarily CHANGED across the
-        // vault load (it was read from localStorage before the seed was
-        // available), so node.ts's actor-change subscription alone would
-        // miss this case; this call is what actually covers it.
-        void ensureSession(get(activeBase), get(currentActorId));
         booted = true;
         startPolling();
+        // The codes this device showed are asked after every poll whether
+        // the seller completed them (`settleOpenOffers` asks the nodes every
+        // ten seconds at most), and retired once the ledger has decided.
+        networkView.subscribe((v) => {
+            if (v) void settleOpenOffers((p) => (api.partyMember(p) !== null ? get(memberName)(api.partyMember(p)!) : `${(api.partyKeyHex(p) ?? '').slice(0, 8)}…`));
+        });
+        // A reading node caught showing figures the validators did not sign,
+        // round after round (`lib/confirm.ts`), is read from no more, and the
+        // member is told which one.
+        onContradiction((url, path) => {
+            if (!distrust(url, path)) return;
+            errorStore.pushError(
+                get(_)('network.distrusted', {
+                    values: { url },
+                    default: `Stopped reading from ${url}: it showed figures the validators did not sign. This app now reads from another node of your network.`,
+                }),
+                'warning',
+            );
+        });
+        // A node that answers a signed read in a form no honest node sends —
+        // an envelope this device cannot open, or one in the clear
+        // (`api/transport.ts::answerBody`) — takes a strike each time, and after
+        // `STRIKES` of them is read from no more, the same way. **Only where
+        // a key of the known set attested that answer**: otherwise it is
+        // anybody's on the path, a transport fault, and the node is only
+        // sidelined for the session (`node.ts::sideline`), never struck.
+        api.onSealedFault((url, path, fault, attested) => {
+            console.warn(`[sealed] ${url}${path}: ${fault}${attested ? '' : ' (unattested: sidelined, not struck)'}`);
+            if (answerFault(url, path, attested) !== 'distrusted') return;
+            // Said for what was seen: an answer in the clear to a read that
+            // carried the member's signature is a downgrade, not something
+            // this device "could not open".
+            errorStore.pushError(
+                fault === 'unsealed'
+                    ? get(_)('network.unsealedAnswer', {
+                          values: { url },
+                          default: `Stopped reading from ${url}: it answered a read that carried your signature in the clear, which an honest node never does. This app now reads from another node of your network.`,
+                      })
+                    : get(_)('network.unopenable', {
+                          values: { url },
+                          default: `Stopped reading from ${url}: it sent answers this device could not open, which an honest node never does. This app now reads from another node of your network.`,
+                      }),
+                'warning',
+            );
+        });
         // The wallet's acceptance rule, applied to the pending pool for as
         // long as this app is running and the vault unlocked.
         startAcceptance();
@@ -285,14 +445,19 @@
         // Android. After `startPolling`, because its visibility handler only
         // ever re-paces a poll that has already started.
         startBackground();
+        // And what shuts a vault left open with the rule off: a passphrase
+        // asked again once the page has been away for a while.
+        startRelock();
         // And the half the rule cannot decide: a request left in the hold
-        // band, or an approval that raises no pool entry at all.
+        // band, or one out of its lane.
         startWaitingNotices();
         // A debt of this member's falling due or past due, said once per
-        // contract per state; and the one standing instruction the wallet
-        // carries, which opens the payment request the day before.
+        // contract per state.
         startDueNotices();
-        startAutopay();
+        // And a proposal the live roll carries only because seed members are
+        // silent: said to a seed member once per proposal, with the day it
+        // takes effect unless one of them signs.
+        startSilenceNotices();
 
         // First-run wizard gate: any outstanding step launches the wizard at
         // the earliest one.
@@ -321,13 +486,50 @@
         }
     }
 
+    /**
+     * The two ways out of a vault this device cannot open, and both are the
+     * member's to take. Trying again costs nothing and is the right answer to
+     * a fault that has cleared. Starting over destroys the sealed vault and
+     * the key blob that protected it, so it asks twice: once to show what it
+     * does, once to do it (`BootFailure.svelte`).
+     */
+    let resetting = false;
+
+    async function retryBoot(): Promise<void> {
+        bootFailed = false;
+        custodyUnreadable.set(false);
+        custodyUnavailable.set(false);
+        // A passphrase taken while the device key was not there to check it
+        // (`vault.ts::unlock`) is asked again, now that the key may be back:
+        // retried unchecked, a wrong one would read as a vault that will not open.
+        if (passphraseUnverified()) {
+            lock();
+            return;
+        }
+        await boot();
+    }
+
+    async function startOverFromPhrase(): Promise<void> {
+        resetting = true;
+        try {
+            await resetUnreadableVault();
+            requestRestore();
+            bootFailed = false;
+            await boot();
+        } finally {
+            resetting = false;
+        }
+    }
+
     onDestroy(() => {
+        narrowQuery?.removeEventListener('change', onNarrowChange);
         stopPolling();
         stopAcceptance();
         stopBackground();
+        stopObscuredNotice();
         stopWaitingNotices();
         stopDueNotices();
-        stopAutopay();
+        stopSilenceNotices();
     });
 
     function toggleDrawer() {
@@ -339,8 +541,15 @@
 
     function toggleSection(section: number) {
         openSection = section;
-        // Only where it is covering what the member just chose.
-        if (narrowNav) openDrawer = false;
+        // Only where it is covering what the member just chose. Asked again
+        // here, at the tap, so a stale flag cannot leave it open.
+        if (narrowQuery?.matches ?? narrowNav) openDrawer = false;
+    }
+
+    // A page that points at another section asks for it here (`sectionRequest`).
+    $: if ($sectionRequest !== null) {
+        toggleSection($sectionRequest);
+        sectionRequest.set(null);
     }
 
     // Automatically reset scroll positions whenever the active section changes
@@ -374,21 +583,26 @@
     }
 </script>
 
-<svelte:window bind:innerWidth={viewportWidth} on:resize={relayout} on:orientationchange={relayout} />
+<svelte:window on:resize={relayout} on:orientationchange={relayout} />
 
 <ErrorSnackBar />
 
 <!-- Skip-to-content link: only visible on keyboard focus. -->
 <a href="#main-content" class="skip-to-content">{$_('app.skipToContent', {default: 'Skip to content'})}</a>
 
-{#if !$nodeUp}
+<!-- **Not before a network is chosen**: with none, the read has no node to ask
+     and reports it unreachable, which says the wrong thing to somebody who has
+     not been asked yet. -->
+{#if !$nodeUp && !($onboardingActive && !$onboardingState.networkChosen)}
     <div class="connection-banner" role="alert" aria-live="assertive">
         <i class="material-icons" aria-hidden="true">wifi_off</i>
         <span>{$_('app.connectionLost', { default: 'Cannot reach the node. Retrying…' })}</span>
     </div>
 {/if}
 
-{#if booted && !bootFailed && $currentActorId === null && $pendingIdentity === null && !$onboardingActive}
+<!-- Not while the vault is shut: a lock drops the ring, so a held identity
+     with no account yet reads as nobody until the passphrase is entered. -->
+{#if booted && !bootFailed && $lockState !== 'locked' && $currentActorId === null && $pendingIdentity === null && !$onboardingActive}
     <div class="browsing-banner">
         <i class="material-icons" aria-hidden="true">visibility</i>
         <span>{$_('app.browsing.note', { default: 'You are looking around. Trading needs an identity on this device.' })}</span>
@@ -399,40 +613,30 @@
 {/if}
 
 {#if $lockState === 'locked'}
-    <UnlockVault onUnlocked={boot} />
+    <UnlockVault onUnlocked={booted ? reopen : boot} />
 {:else if bootFailed}
-    <div class="full-page-center">
-        <div class="flex-column" style="align-items: center; gap: 12px; max-width: 480px; text-align: center;">
-            <i class="material-icons" style="font-size: 40px; color: var(--mdc-theme-error, #d32f2f);" aria-hidden="true">lock</i>
-            <p>
-                {$_('app.vaultError', {
-                    default:
-                        'The identity vault on this device could not be opened. Your seeds are intact but unreadable (corrupt browser storage?). Restore from your recovery phrase or an exported backup on a fresh profile.',
-                })}
-            </p>
-        </div>
-    </div>
+    <BootFailure {resetting} onRetry={retryBoot} onStartOver={startOverFromPhrase} />
 {:else if $isLoading || !booted}
     <div class="full-page-center">
         <CircularProgress class="circular-progress" indeterminate/>
     </div>
 {:else}
     <div class="drawer-frame">
-    <Drawer id="app-drawer" open={openDrawer} variant="dismissible" aria-label={$_('app.navigation', {default: 'Navigation'})}>
+    <Drawer id="app-drawer" open={drawerProp} variant="dismissible" aria-label={$_('app.navigation', {default: 'Navigation'})}>
         <Header class="drawer-header">
             <div class="drawer-brand-container">
                 <img src="/icon.svg" alt="edet logo" class="drawer-logo" />
                 <div class="drawer-brand-text">
                     <Title class="drawer-title">{$_('app.name', { default: 'edet' })}</Title>
                     <!-- svelte-ignore missing-declaration -->
-                    <Subtitle class="drawer-subtitle">{__APP_VERSION__}</Subtitle>
+                    <Subtitle class="drawer-subtitle"><ProtocolStamp version={__APP_VERSION__} /></Subtitle>
                 </div>
             </div>
         </Header>
         <Content>
             <List>
-                {#each SECTIONS as section}
-                    <Item on:click={() => toggleSection(section)}
+                {#each sections as section}
+                    <Item onclick={() => toggleSection(section)}
                         activated={openSection === section}
                         data-tour={SECTION_TOUR[section]}>
                         <Graphic class="material-icons">{SECTION_ICONS[section]}</Graphic>
@@ -466,7 +670,7 @@
                         aria-label={$_('app.toggleNav', {default: 'Toggle navigation'})}
                         aria-expanded={openDrawer}
                         aria-controls="app-drawer"
-                        on:click={() => toggleDrawer()}>menu</IconButton>
+                        onclick={() => toggleDrawer()}>menu</IconButton>
                     <Title>{$_('app.sections.' + openSection)}</Title>
                 </Section>
             </Row>
@@ -490,10 +694,12 @@
                         <Support></Support>
                     {:else if openSection === 8}
                         <Governance></Governance>
-                    {:else if openSection === 9}
-                        <NetworkStatus></NetworkStatus>
                     {:else if openSection === 10}
                         <Settings></Settings>
+                    {:else if openSection === 12}
+                        <Network></Network>
+                    {:else if openSection === 13}
+                        <Help></Help>
                     {/if}
                 </div>
             </main>
@@ -536,7 +742,9 @@
         align-items: center;
         justify-content: center;
         gap: 8px;
-        padding: 8px 12px;
+        padding: 8px calc(12px + max(env(safe-area-inset-right, 0px), var(--edet-inset-right, 0px)))
+            calc(8px + max(env(safe-area-inset-bottom, 0px), var(--edet-inset-bottom, 0px)))
+            calc(12px + max(env(safe-area-inset-left, 0px), var(--edet-inset-left, 0px)));
         background: var(--mdc-theme-secondary, #018786);
         color: #fff;
         font-size: 0.85rem;
@@ -555,6 +763,9 @@
         cursor: pointer;
     }
 
+    /* The two ribbons sit outside `.drawer-frame`, so they take the system
+       bars' room themselves (the frame's comment says why `env()` alone is
+       not enough), or they land under the camera and the on-screen buttons. */
     .connection-banner {
         position: fixed;
         top: 0;
@@ -565,7 +776,9 @@
         align-items: center;
         justify-content: center;
         gap: 8px;
-        padding: 6px 12px;
+        padding: calc(6px + max(env(safe-area-inset-top, 0px), var(--edet-inset-top, 0px)))
+            calc(12px + max(env(safe-area-inset-right, 0px), var(--edet-inset-right, 0px))) 6px
+            calc(12px + max(env(safe-area-inset-left, 0px), var(--edet-inset-left, 0px)));
         background: #d32f2f;
         color: #fff;
         font-size: 0.85rem;
@@ -675,8 +888,8 @@
      * breakpoint there is room for both and it steals space as before, and
      * nothing but that button opens or closes it.
      *
-     * 840 px is Material's expanded breakpoint, and the JS reads the same
-     * number (`DRAWER_BREAKPOINT`) to decide whether picking a section closes
+     * 840 px is Material's expanded breakpoint, and the JS asks the same
+     * query (`DRAWER_BREAKPOINT`) to decide whether picking a section closes
      * the drawer.
      */
     @media (max-width: 839px) {
@@ -783,5 +996,16 @@
     :global(.drawer-subtitle) {
         margin: 0 !important;
         line-height: 1.2 !important;
+    }
+
+    /* MDC spaces the title and the subtitle with invisible strut
+       pseudo-elements sized for a one-line drawer header; the brand block
+       sets its own line heights, so the struts only push the stamp away from
+       the name. */
+    :global(.drawer-title::before),
+    :global(.drawer-title::after),
+    :global(.drawer-subtitle::before),
+    :global(.drawer-subtitle::after) {
+        display: none !important;
     }
 </style>

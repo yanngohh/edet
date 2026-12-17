@@ -29,16 +29,26 @@ import { describe, expect, it } from 'vitest';
 import en from '../../locales/en.json';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const ERRORS_RS = join(HERE, '..', '..', '..', '..', '..', 'crates', 'state', 'src', 'errors.rs');
+const CRATES = join(HERE, '..', '..', '..', '..', '..', 'crates');
+const ERRORS_RS = join(CRATES, 'state', 'src', 'errors.rs');
+/** The node's ingress refusals: the screens no transition runs, which `/tx`
+ *  names beside `queued` (`serve::refusal`). */
+const REFUSAL_RS = join(CRATES, 'node', 'src', 'serve', 'refusal.rs');
 
-/** Every `ET-…` code the ledger declares. */
-function ledgerCodes(): Set<string> {
-    const src = readFileSync(ERRORS_RS, 'utf8');
+/** Every `ET-…` code a file declares. */
+function declared(path: string): Set<string> {
+    const src = readFileSync(path, 'utf8');
     // Only `pub const … = "ET-…"` declarations, so a code merely MENTIONED in a
     // comment — `ET-ADM-004` is deliberately retired and named in one, so that
     // a stale client asserting on it finds nothing rather than something else —
     // is not counted as live.
     return new Set([...src.matchAll(/pub const \w+: Code = "(ET-[A-Z]+-\d+)"/g)].map((m) => m[1]));
+}
+
+/** Every `ET-…` code a member can be answered with: the ledger's, and the
+ *  node's ingress refusals beside them. */
+function ledgerCodes(): Set<string> {
+    return new Set([...declared(ERRORS_RS), ...declared(REFUSAL_RS)]);
 }
 
 const clientCodes = new Set(Object.keys((en as { errors: Record<string, string> }).errors).filter((k) => k.startsWith('ET-')));
@@ -59,5 +69,9 @@ describe('refusal codes, both ways', () => {
         // assertions above pass vacuously and this suite becomes decoration.
         expect(ledgerCodes().size).toBeGreaterThan(30);
         expect(ledgerCodes().has('ET-BND-004')).toBe(true);
+        // And the node's list is read too, or a refusal at the ingress would
+        // degrade to "Rejected by the ledger" with nothing to say so.
+        expect(declared(REFUSAL_RS).has('ET-SIG-001')).toBe(true);
+        expect(declared(REFUSAL_RS).size).toBeGreaterThanOrEqual(6);
     });
 });

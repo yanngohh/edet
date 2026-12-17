@@ -5,65 +5,78 @@
 
 \begin{property}[Absence of monetary rent]
 \label{prop:no-rent}
-No party earns income from the operation of the medium. There is no fee token, no gas,
-no seigniorage, no interest on capacity, no treasury and no protocol revenue. Validators
-are community institutions bearing a cost, not intermediaries extracting one.
+No party earns income from the operation of the medium: there is no fee, fee token, gas,
+seigniorage, interest on capacity, treasury anybody spends or protocol revenue, and the
+seed's cover is priced by nothing. What seed members pay back on lent legs, what would reach
+an exited row and what a suspended member gives up as it leaves wait in a reserve that
+belongs to nobody, earns nobody anything and is
+drawn only to repay the holders a levy took from and to lend the legs that fall due before
+any holder is touched (\S\ref{sec:lapse}). Validators are community institutions bearing a
+cost, not intermediaries extracting one.
 \end{property}
 
-A structural commitment rather than a policy setting, and it constrains the rest of the
-design: spam cannot be priced by fees, so it is priced by refundable bonds
-(\S\ref{sec:recourse}); capacity cannot be sold, so it must be earned; loss cannot be
-absorbed by a treasury that does not exist, so mutualization rests on a standing, signed
-liability somebody accepted in advance --- a supply declaration, the only thing in the
-model that can carry a loss.
+A corridor earns no rent either. Its row is levied as any holder is: its balance is the
+partner's claim on this community, which bears this community's losses whoever holds it.
+Nobody is paid for carrying a payment between ledgers, a hub that forwards one on included
+(\S\ref{sec:corridors}). Spam is priced by refundable bonds (\S\ref{sec:recourse}). Capacity
+cannot be sold, so it is earned. And with no treasury to absorb a loss, mutualisation rests on
+a seed declaration: a standing, signed liability accepted in advance.
 
-\subsection{Bounded standing, and nothing to hoard}
+\subsection{Bounded standing, and a parked balance that bears its share}
 
-\begin{property}[No hoardable store of value]
+\begin{property}[A parked balance bears its share]
 \label{prop:no-hoard}
-The protocol has no balance. What a member accumulates is capacity, which is
-non-transferable, non-purchasable, bounded by a cut, decaying unless renewed, and held
-in other members' stakes rather than in the member's own account.
+A negative debt keeps its value until it is spent, with one exception: a balance bears, in
+proportion and for as long as it is held, the losses the guarantors have not yet covered, and
+is given back as they sell. The legs seed members leave unpaid when they fall due on covered
+defaults are lent, beyond what the reserve pays, by the seed members' balances, then by the
+parts held past their stamp, then by every holder in proportion to what it holds. They are
+paid back as those seed members sell (\S\ref{sec:lapse}). Held past its stamp, a balance also
+carries pieces of the covered debts falling due unpaid, each for a term, and has back what it
+is still owed. What a member accumulates beyond
+that is capacity: non-transferable, non-purchasable, bounded by a cut, decaying unless renewed,
+and held in other members' stakes rather than its own account.
 \end{property}
 
-A member cannot accumulate the medium, corner it, lend it at interest or exit into it. A
-large claim is a large expectation of future delivery, and it decays into nothing if the
-community around it stops trading: what one accumulates is a relationship, and
-relationships lapse. Capacity concentrates only to the extent that many members
-individually choose to stake on the same account, and even then
-Corollary~\ref{cor:uw-bound} bounds the result; no mechanism lets holding capacity
-generate more.
+Nothing bounds how much negative debt one member holds. A member that sells and never buys can
+come to hold nearly all of it. A member cannot exit into it: it is
+redeemed for nothing, and nothing pays it interest. A negative debt is worth its face while
+held, and an IOU the face its two parties agreed (\S\ref{sec:provision}). What a member holds
+past its stamp carries the covered debts falling due unpaid, a term each, before what is still
+unpaid lands on the guarantors. The cost of holding is the levy's order, with no cap and no
+floor, and the three costs named in \S\ref{sec:lapse}. A holder that stores nothing lends
+nothing. Capacity concentrates only as far as many members individually pay down one account's
+debts, bounded by Corollary~\ref{cor:seed-bound}.
 
-\subsection{Loss, mutualized but bounded}
+\subsection{Loss, mutualised but bounded}
 
-Where a loss falls is decided by the tier, not by an ordering between remedies. An
-\textbf{insured} loss falls on the underwriters whose supply carried it, split by exactly
-what each arc carried and bounded by Corollary~\ref{cor:uw-bound}; if one of them defaults
-in turn, on the creditor, visibly. An \textbf{uninsured} loss falls on the creditor who
-chose it, alone (Remark~\ref{rem:uninsured-alone}). There is nothing after that, because
-there is nothing else to draw on: no lender of last resort. A community that could
-socialize unbounded loss would have created an unfunded liability on its members, the
-failure mode this design most wants to avoid, since it converts a credit system into a
-claim on people who never agreed to underwrite it.
+A \textbf{covered} loss falls on the seed members whose seed carried it, or on a newcomer's
+inviter or first buyer (\S\ref{sec:standing}, \S\ref{sec:substitution}). An
+\textbf{uncovered} one falls on the seller alone (Remark~\ref{rem:uncovered-alone};
+\S\ref{sec:loss-lands}). There is no lender of last resort. The levy is a term of the medium,
+known to whoever accepts negative debt, and reaches no loss the seed did not cover.
 
-\subsection{Autonomy and regulatory scope}
+\subsection{Nothing paid in, nothing redeemed}
 
-Obligations here are commercial trade credit between counterparties who have transacted,
-denominated in a community unit, non-transferable to third parties as an instrument, and
-not redeemable for currency. The medium is not a deposit, not a security and not a payment
-token; it is the bookkeeping of mutual trade credit, made explicit. That describes the
-mechanism, is not legal advice, and varies by jurisdiction. What the design provides for is
-auditability: a community can publish its state root, prove any member's position, and
-export a signed history.
+Obligations are trade credit in the community's unit, owed to the community as far as its
+cover carried them and to the seller as an IOU beyond. Neither can be sold on or redeemed for
+currency. No funds are paid in for a negative debt. It is created by a purchase on the
+community's cover. It ends in one of three ways: spent on a debt to the community, run down by
+a listing into one, or lent to a leg until the seed member pays it back. It is redeemable for
+nothing. A community can prove any member's position against its state root, export its state
+with the certificate committing to it, and re-found itself from that state
+(\S\ref{sec:governance}). Cover is the bootstrap and clearing on balances the steady state: in
+the swarm's purchases town $\figBootPaidOne\%$ of the first year's trade and
+$\figBootPaidTwo\%$ of the second's was paid from negative debt already in circulation
+(\S\ref{sec:seedsizing}).
 
 \subsection{What conventional money still does better}
 
-Money is accepted by strangers; capacity here is worth nothing to a community one has not
-traded with. Money stores value across decades; capacity decays within epochs. Money is
-anonymous at the point of sale; obligations here are between identified counterparties
-within a community. Money can be saved by an individual acting alone; provision here runs
-through named counterparties, and at long horizons through institutions
-(\S\ref{sec:provision}). This design does not replace money. The claim is narrower: for
-the subset of economic life that consists of regular mutual trade among producers who know
-one another, a clearing medium fits better than a scarce asset, and that subset is larger
-than it is usually taken to be.
+Money is accepted by strangers; a negative debt only within one ledger and the ledgers its
+corridors and hubs reach, and capacity is worth nothing where one has not traded. Money
+stores value across decades; a negative debt bears its share of the legs left unpaid, and
+capacity decays within epochs. Money is anonymous and can be saved alone; obligations here
+are between identified counterparties, and provision at long horizons runs through
+institutions (\S\ref{sec:provision}). This design does not replace money: for regular mutual
+trade among producers who know one another, a clearing medium fits better than a scarce
+asset, and that part of economic life is larger than it is usually taken to be.

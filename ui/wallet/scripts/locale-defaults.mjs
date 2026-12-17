@@ -20,9 +20,15 @@
  * that string as removed. `tour.walletMetrics.text` still promised "settled
  * history, and trust", and the trust term went with the fixed point.
  *
- * What it checks: for every `$_('key', { ..., default: '...' })` and every
- * `xKey`/`xDefault` pair, the inline text must equal `en.json`'s value for that
- * key.
+ * What it checks: for every `$_('key', { ..., default: '...' })`, every
+ * `t('key', ...)` of the same shape, and every `xKey`/`xDefault` pair, the
+ * inline text must equal `en.json`'s value for that key.
+ *
+ * **`t(` too**, because a module handed the translator names it `t`
+ * (`txSummary`, `waiting`, `background`, `submit`, `policy`), and reading
+ * `$_(` alone left 69 defaults unread. The first run over them found
+ * `requests.noViewerProof`, a refusal in no locale at all since v0.6.0, so it
+ * read English in all six.
  *
  * **Template literals are compared too.** Counting them as uncheckable — 52
  * of them — on the reasoning that `${formatNumber(x)}` cannot be compared
@@ -159,8 +165,9 @@ function readConcat(src, i) {
 export function pairsIn(src, file) {
     /** @type {Pair[]} */
     const found = [];
-    // $_('key', { ... default: <literal|template> ... })
-    const call = /\$_\(\s*(['"])([^'"]+)\1\s*,/g;
+    // $_('key', { ... default: <literal|template> ... }), or the same call
+    // through a translator a module was handed as `t`
+    const call = /(?:\$_|\bt)\(\s*(['"])([^'"]+)\1\s*,/g;
     for (let m; (m = call.exec(src)); ) {
         const key = m[2];
         const rest = src.slice(m.index, m.index + 4000);

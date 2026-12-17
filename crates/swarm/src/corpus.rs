@@ -92,11 +92,15 @@ pub fn scenes() -> Vec<Scene> {
         s("exit-under-suspension", 9, 30),
         s("late-defaulter", 10, 150),
         s("hoarders", 11, 120),
-        s("everything", 12, 200),
+        s("everything", 13, 200),
+        // **Trading as the wallet trades** — every trade a purchase — on the
+        // seed where a partial netting of a hold carrying a circulation halted
+        // the chain.
+        s("purchases", 62, 90),
     ];
     for (i, e) in [30u64, 90, 180, 365].iter().enumerate() {
         v.push(s(&format!("sleeper-debtor-{e}"), 20 + i as u64, e + 60));
-        v.push(s(&format!("sleeper-underwriter-{e}"), 30 + i as u64, e + 60));
+        v.push(s(&format!("sleeper-seed-member-{e}"), 30 + i as u64, e + 60));
     }
     v
 }

@@ -9,7 +9,7 @@
 
 mod common;
 
-use common::{key, stranger_key, Chain, MATURITY, SUPPLY};
+use common::{key, repay_tx, stranger_key, Chain, MATURITY, SEED};
 use edet_kernel::constants as k;
 use edet_state::errors::*;
 use edet_state::state::State;
@@ -23,13 +23,14 @@ use edet_state::types::*;
 ///
 /// It proves nothing but key control, which is the honest content of an
 /// account nobody has vouched for — the same proof `OpenAccount` took, arriving
-/// through the signature `Accept` already required from both sides. What has
+/// through the signature `Sale` already required from both sides. What has
 /// changed is who pays for the row: the established counterparty, out of the
 /// same allowance that carries every other write they make, rather than nobody.
 ///
 /// The newcomer is worth exactly zero the moment they exist, by arithmetic
-/// rather than by rule, and the obligation that seated them is uninsured —
-/// which is the first risk §Recourse already named.
+/// rather than by rule: the obligation that seated them is covered by the
+/// founder's own standing, the guarantee an invitation carries
+/// (`sale::guarantee`), and draws the whole of what that standing lends them.
 #[test]
 fn a_first_trade_is_what_seats_an_account() {
     let mut c = Chain::founded(1, 0);
@@ -38,9 +39,9 @@ fn a_first_trade_is_what_seats_an_account() {
 
     let cid = c.st.next_contract;
     c.ok(
-        Tx::Accept {
-            debtor: Party::Key(newcomer),
-            creditor: Party::Member(0),
+        Tx::Sale {
+            seller: Party::Member(0),
+            buyer: Party::Key(newcomer),
             amount: 400.0,
             maturity_epochs: MATURITY,
             arb: None,
@@ -50,15 +51,16 @@ fn a_first_trade_is_what_seats_an_account() {
     assert_eq!(c.st.member_of_key(&newcomer), Some(id), "the key resolves to the account its trade seated");
     assert_eq!(c.st.members[&id].keys, vec![newcomer], "holding exactly the key that signed");
     assert_eq!(c.cap(id), 0.0, "and it is worth exactly zero");
-    assert!(!c.st.contracts[&cid].insured, "nothing backs a newcomer, so the founder bears it alone");
+    let seated = &c.st.contracts[&cid];
+    assert!(seated.covered && seated.guarantor == Some(0), "the founder stands behind the purchase that seated them");
 
     // Named by key a second time, the same account answers — naming a key is
     // never a way to displace or duplicate an account that already exists.
     let again = c.st.next_contract;
     c.ok(
-        Tx::Accept {
-            debtor: Party::Key(newcomer),
-            creditor: Party::Member(0),
+        Tx::Sale {
+            seller: Party::Member(0),
+            buyer: Party::Key(newcomer),
             amount: 10.0,
             maturity_epochs: MATURITY,
             arb: None,
@@ -71,9 +73,9 @@ fn a_first_trade_is_what_seats_an_account() {
     // A key nobody holds and nobody signed for cannot be seated at all, which
     // is the key-control proof.
     c.err(
-        Tx::Accept {
-            debtor: Party::Key(stranger_key(2)),
-            creditor: Party::Member(0),
+        Tx::Sale {
+            seller: Party::Member(0),
+            buyer: Party::Key(stranger_key(2)),
             amount: 10.0,
             maturity_epochs: MATURITY,
             arb: None,
@@ -95,15 +97,15 @@ fn a_first_trade_is_what_seats_an_account() {
 #[test]
 fn a_refused_trade_seats_nobody() {
     let mut c = Chain::founded(1, 1);
-    c.back(0, 1, SUPPLY);
+    c.back(0, 1, SEED);
     let before = c.st.members.len();
     let fresh = stranger_key(3);
 
     let refusals: Vec<(Tx, Code)> = vec![
         (
-            Tx::Accept {
-                debtor: Party::Key(fresh),
-                creditor: Party::Member(1),
+            Tx::Sale {
+                seller: Party::Member(1),
+                buyer: Party::Key(fresh),
                 amount: 0.0,
                 maturity_epochs: MATURITY,
                 arb: None,
@@ -111,19 +113,19 @@ fn a_refused_trade_seats_nobody() {
             ET_CTR_BAD_AMOUNT,
         ),
         (
-            Tx::Accept {
-                debtor: Party::Key(fresh),
-                creditor: Party::Member(1),
+            Tx::Sale {
+                seller: Party::Member(1),
+                buyer: Party::Key(fresh),
                 amount: 10.0,
                 maturity_epochs: 0,
                 arb: None,
             },
-            ET_CTR_MATURITY_TOO_SHORT,
+            ET_CTR_NO_TERM_BOOKS,
         ),
         (
-            Tx::Accept {
-                debtor: Party::Key(fresh),
-                creditor: Party::Member(1),
+            Tx::Sale {
+                seller: Party::Member(1),
+                buyer: Party::Key(fresh),
                 amount: 10.0,
                 maturity_epochs: k::MAX_HORIZON_EPOCHS + 1,
                 arb: None,
@@ -131,9 +133,9 @@ fn a_refused_trade_seats_nobody() {
             ET_CTR_MATURITY_TOO_LONG,
         ),
         (
-            Tx::Accept {
-                debtor: Party::Key(fresh),
-                creditor: Party::Member(1),
+            Tx::Sale {
+                seller: Party::Member(1),
+                buyer: Party::Key(fresh),
                 amount: 10.0,
                 maturity_epochs: MATURITY,
                 arb: Some(ArbTermsWire { arbiters: [1].into(), quorum: 3, window_epochs: 10, award_cap: 1.0 }),
@@ -141,12 +143,24 @@ fn a_refused_trade_seats_nobody() {
             ET_ARB_BAD_TERMS,
         ),
         (
-            Tx::Sale { seller: Party::Member(1), buyer: Party::Key(fresh), amount: 0.0, maturity_epochs: MATURITY },
+            Tx::Sale {
+                seller: Party::Member(1),
+                buyer: Party::Key(fresh),
+                amount: 0.0,
+                maturity_epochs: MATURITY,
+                arb: None,
+            },
             ET_CTR_BAD_AMOUNT,
         ),
         (
-            Tx::Sale { seller: Party::Member(1), buyer: Party::Key(fresh), amount: 10.0, maturity_epochs: 0 },
-            ET_CTR_MATURITY_TOO_SHORT,
+            Tx::Sale {
+                seller: Party::Member(1),
+                buyer: Party::Key(fresh),
+                amount: 10.0,
+                maturity_epochs: 0,
+                arb: None,
+            },
+            ET_CTR_NO_TERM_BOOKS,
         ),
     ];
     for (tx, code) in refusals {
@@ -169,7 +183,13 @@ fn a_refused_trade_seats_nobody() {
     c.ok(Tx::Assent { member: 0, proposal: pid }, &[key(0)]);
     assert_eq!(c.status(1), MemberStatus::Suspended);
     c.err(
-        Tx::Sale { seller: Party::Member(1), buyer: Party::Key(fresh), amount: 10.0, maturity_epochs: MATURITY },
+        Tx::Sale {
+            seller: Party::Member(1),
+            buyer: Party::Key(fresh),
+            amount: 10.0,
+            maturity_epochs: MATURITY,
+            arb: None,
+        },
         &[fresh, key(1), key(0)],
         ET_MEM_SUSPENDED_NO_ORIGINATION,
     );
@@ -180,7 +200,7 @@ fn a_refused_trade_seats_nobody() {
 ///
 /// Naming a party twice under two encodings is the shape a self-deal would take
 /// if `resolve` compared the NAMES instead of what they resolve to: an obligation
-/// to oneself is not free money, but it puts a diagonal entry in the contagion
+/// to oneself is not free credit, but it puts a diagonal entry in the contagion
 /// operator and tightens the community brake for everyone, which is why the
 /// entry path refuses it. Both directions are checked, and so is the case where
 /// the key belongs to somebody who may no longer originate — an exited account
@@ -188,8 +208,8 @@ fn a_refused_trade_seats_nobody() {
 #[test]
 fn naming_a_key_is_never_a_second_identity_for_its_holder() {
     let mut c = Chain::founded(1, 2);
-    c.back(0, 1, SUPPLY);
-    c.back(0, 2, SUPPLY);
+    c.back(0, 1, SEED);
+    c.back(0, 2, SEED);
     let fresh = stranger_key(4);
 
     // The same member, named both ways, on either side.
@@ -200,7 +220,7 @@ fn naming_a_key_is_never_a_second_identity_for_its_holder() {
         (Party::Key(fresh), Party::Key(fresh)),
     ] {
         c.err(
-            Tx::Accept { debtor, creditor, amount: 10.0, maturity_epochs: MATURITY, arb: None },
+            Tx::Sale { seller: creditor, buyer: debtor, amount: 10.0, maturity_epochs: MATURITY, arb: None },
             &[key(1), fresh, key(0)],
             ET_CTR_SELF_DEAL,
         );
@@ -213,9 +233,9 @@ fn naming_a_key_is_never_a_second_identity_for_its_holder() {
     assert_eq!(c.status(2), MemberStatus::Exited);
     let rows = c.st.members.len();
     c.err(
-        Tx::Accept {
-            debtor: Party::Key(key(2)),
-            creditor: Party::Member(1),
+        Tx::Sale {
+            seller: Party::Member(1),
+            buyer: Party::Key(key(2)),
             amount: 10.0,
             maturity_epochs: MATURITY,
             arb: None,
@@ -249,9 +269,9 @@ fn a_ring_of_free_keys_seats_no_accounts_and_censors_nobody() {
         let mut b = [0x22u8; 32];
         b[0..4].copy_from_slice(&n.to_be_bytes());
         c.err(
-            Tx::Accept {
-                debtor: Party::Key(a),
-                creditor: Party::Key(b),
+            Tx::Sale {
+                seller: Party::Key(b),
+                buyer: Party::Key(a),
                 amount: 10.0,
                 maturity_epochs: MATURITY,
                 arb: None,
@@ -266,9 +286,9 @@ fn a_ring_of_free_keys_seats_no_accounts_and_censors_nobody() {
     // in the same epoch, with no counter anywhere to have been filled.
     let honest = stranger_key(7);
     c.ok(
-        Tx::Accept {
-            debtor: Party::Key(honest),
-            creditor: Party::Member(0),
+        Tx::Sale {
+            seller: Party::Member(0),
+            buyer: Party::Key(honest),
             amount: 400.0,
             maturity_epochs: MATURITY,
             arb: None,
@@ -291,7 +311,7 @@ fn a_ring_of_free_keys_seats_no_accounts_and_censors_nobody() {
 ///
 /// **The write floor's lesson, applied to the seating channel.** That defect was a
 /// write channel that DOUBLED per accomplice because `bond_headroom` read a
-/// declared supply, and the entry had measured it at one length. So the question
+/// declared seed, and the entry had measured it at one length. So the question
 /// here is not "how many rows can one member seat" but "can the rows they seat
 /// seat more" — and the answer is no, by construction rather than by cap:
 /// `bond_headroom` reads `seed_reach`, a seated row has no incident stakes, so
@@ -301,8 +321,13 @@ fn a_ring_of_free_keys_seats_no_accounts_and_censors_nobody() {
 #[test]
 fn seating_an_account_is_bounded_by_what_the_seater_can_pay_for() {
     let mut c = Chain::founded(1, 1);
-    c.back(0, 1, SUPPLY);
+    c.back(0, 1, SEED);
     c.tighten(); // free allowance 0, so every seat is a real bond
+                 // And the seat unit at the bond's, so the wave the bond admits spends
+                 // member 1's whole reach on seats: with reach left, a trade naming a
+                 // seated row would be seated on member 1's reach as the buyer that owes
+                 // it (`State::drawn_sponsor`), which is the draw and not this channel.
+    c.st.params.seat_fraction = c.st.params.bond_fraction;
     let rows_before = c.st.members.len();
 
     let mut seated: Vec<Key> = Vec::new();
@@ -310,9 +335,9 @@ fn seating_an_account_is_bounded_by_what_the_seater_can_pay_for() {
         let mut fresh = [0x33u8; 32];
         fresh[0..4].copy_from_slice(&n.to_be_bytes());
         match c.apply(
-            Tx::Accept {
-                debtor: Party::Member(1),
-                creditor: Party::Key(fresh),
+            Tx::Sale {
+                seller: Party::Key(fresh),
+                buyer: Party::Member(1),
                 amount: 1.0,
                 maturity_epochs: MATURITY,
                 arb: None,
@@ -339,9 +364,9 @@ fn seating_an_account_is_bounded_by_what_the_seater_can_pay_for() {
         let mut next = [0x44u8; 32];
         next[0..4].copy_from_slice(&(i as u32).to_be_bytes());
         c.err(
-            Tx::Accept {
-                debtor: Party::Key(*s),
-                creditor: Party::Key(next),
+            Tx::Sale {
+                seller: Party::Key(next),
+                buyer: Party::Key(*s),
                 amount: 1.0,
                 maturity_epochs: MATURITY,
                 arb: None,
@@ -366,7 +391,7 @@ fn seating_an_account_is_bounded_by_what_the_seater_can_pay_for() {
 fn a_rotation_cannot_write_an_unbounded_key_list() {
     let mut c = Chain::founded(1, 3);
     for m in 1..=3 {
-        c.back(0, m, SUPPLY);
+        c.back(0, m, SEED);
     }
     c.ok(Tx::RegisterGuardians { member: 1, guardians: vec![2, 3], threshold: 2, veto_window_epochs: 30 }, &[key(1)]);
 
@@ -376,7 +401,8 @@ fn a_rotation_cannot_write_an_unbounded_key_list() {
     assert!(c.st.members[&1].pending_rotation.is_none(), "and nothing was parked on the way to the refusal");
 
     let at_the_bound: Vec<Key> = (0..8u8).map(|n| [0xB0 | n; 32]).collect();
-    c.ok(Tx::RotateRequest { member: 1, new_keys: at_the_bound }, &[key(2), key(3)]);
+    let signers: Vec<Key> = [key(2), key(3)].into_iter().chain(at_the_bound.iter().copied()).collect();
+    c.ok(Tx::RotateRequest { member: 1, new_keys: at_the_bound }, &signers);
     assert_eq!(c.st.members[&1].pending_rotation.as_ref().expect("parked").new_keys.len(), 8);
 }
 
@@ -387,9 +413,9 @@ fn a_rotation_cannot_write_an_unbounded_key_list() {
 fn a_transition_naming_an_unknown_account_is_refused() {
     let mut c = Chain::founded(1, 0);
     c.err(
-        Tx::Accept {
-            debtor: Party::Member(999),
-            creditor: Party::Member(0),
+        Tx::Sale {
+            seller: Party::Member(0),
+            buyer: Party::Member(999),
             amount: 10.0,
             maturity_epochs: MATURITY,
             arb: None,
@@ -401,17 +427,17 @@ fn a_transition_naming_an_unknown_account_is_refused() {
 
 // ------------------------------------------------------------ contracts --
 
-/// Nobody may owe themselves. It is not free money, but it puts a diagonal
+/// Nobody may owe themselves. It is not free credit, but it puts a diagonal
 /// entry in the contagion operator and tightens the community brake for
 /// everyone, so the entry path refuses it and the audit re-checks the book.
 #[test]
 fn nobody_may_owe_themselves() {
     let mut c = Chain::founded(1, 1);
-    c.back(0, 1, SUPPLY);
+    c.back(0, 1, SEED);
     c.err(
-        Tx::Accept {
-            debtor: Party::Member(1),
-            creditor: Party::Member(1),
+        Tx::Sale {
+            seller: Party::Member(1),
+            buyer: Party::Member(1),
             amount: 10.0,
             maturity_epochs: MATURITY,
             arb: None,
@@ -426,13 +452,13 @@ fn nobody_may_owe_themselves() {
 #[test]
 fn a_discharge_is_bounded_by_what_is_owed() {
     let mut c = Chain::founded(1, 2);
-    c.back(0, 1, SUPPLY);
-    c.back(0, 2, SUPPLY);
+    c.back(0, 1, SEED);
+    c.back(0, 2, SEED);
     for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
         c.err(
-            Tx::Accept {
-                debtor: Party::Member(1),
-                creditor: Party::Member(2),
+            Tx::Sale {
+                seller: Party::Member(2),
+                buyer: Party::Member(1),
                 amount: bad,
                 maturity_epochs: MATURITY,
                 arb: None,
@@ -442,9 +468,83 @@ fn a_discharge_is_bounded_by_what_is_owed() {
         );
     }
     let cid = c.lend(2, 1, 100.0);
-    c.err(Tx::Settle { contract: cid, amount: 100.01 }, &[key(1), key(2)], ET_CTR_BAD_AMOUNT);
-    c.err(Tx::Settle { contract: cid, amount: -1.0 }, &[key(1), key(2)], ET_CTR_BAD_AMOUNT);
-    c.settle(cid, 100.0);
+    // More than is owed is an ordinary sale, which books the rest and so needs
+    // a term.
+    c.err(repay_tx(&c.st, cid, 100.02), &[key(1), key(2)], ET_CTR_NO_TERM_BOOKS);
+    c.err(repay_tx(&c.st, cid, -1.0), &[key(1), key(2)], ET_CTR_BAD_AMOUNT);
+    c.repay(cid, 100.0);
+}
+
+/// **A sale whose whole amount nets is a repayment, and the ledger decides
+/// which.** Nobody marks it: a sale that nets everything it carries is free and
+/// books nothing, whatever term it names, and one that carries more is an
+/// ordinary sale — it nets everything owed, books the rest, needs a term and
+/// pays its bond. The row a repayment pays is the one due earliest, booked
+/// later or not, since that is the one a creditor is waiting on and the sweep
+/// will expire.
+///
+/// Mutation that bites: drop the sort in `sale::nettable_rows`; answer
+/// `None` from `sale::repays` (the quote goes to a bond).
+#[test]
+fn a_sale_that_nets_entirely_is_a_repayment_and_pays_what_falls_due_first() {
+    let mut c = Chain::founded(1, 2);
+    c.back(0, 1, SEED);
+    c.back(0, 2, SEED);
+    let late = c.st.next_contract;
+    c.ok(
+        Tx::Sale {
+            seller: Party::Member(2),
+            buyer: Party::Member(1),
+            amount: 100.0,
+            maturity_epochs: MATURITY + 20,
+            arb: None,
+        },
+        &[key(1), key(2)],
+    );
+    let soon = c.lend(2, 1, 60.0);
+    let owing = |c: &Chain| c.st.contracts.values().filter(|r| r.owed != Owed::Paid).count();
+    let booked = owing(&c);
+    let signers = [key(1), key(2)];
+    let quote = |c: &Chain, tx: &Tx| edet_state::bond::bond_multiple(&c.st, tx);
+
+    assert_eq!(quote(&c, &Tx::repayment(1, 2, 40.0)), 0.0, "a sale that nets entirely is free");
+    assert_eq!(quote(&c, &Tx::repayment(1, 2, 160.01)), 1.0, "one that carries more is bonded");
+    c.ok(Tx::repayment(1, 2, 40.0), &signers);
+    assert_eq!(c.outstanding(soon), 20.0, "the row due first is paid, though booked second");
+    assert_eq!(c.outstanding(late), 100.0, "and the later one is untouched");
+
+    // A term on a repayment reaches nobody.
+    let mut dated = Tx::repayment(1, 2, 10.0);
+    if let Tx::Sale { maturity_epochs, .. } = &mut dated {
+        *maturity_epochs = MATURITY;
+    }
+    c.ok(dated, &signers);
+    assert_eq!(c.outstanding(soon), 10.0);
+    assert_eq!(owing(&c), booked, "a payment books nothing owed");
+    assert_eq!(
+        c.st.contracts.values().filter(|r| r.owed == Owed::Paid).count(),
+        0,
+        "and neither writes a row of its own: a free payment down is on the row it paid"
+    );
+
+    // More than is owed, or a sale the other way, is an ordinary sale: it books
+    // what it does not net, so it needs a term.
+    c.err(Tx::repayment(1, 2, 110.02), &signers, ET_CTR_NO_TERM_BOOKS);
+    c.err(Tx::repayment(2, 1, 10.0), &signers, ET_CTR_NO_TERM_BOOKS);
+    let stranger = stranger_key(1);
+    let to_a_stranger =
+        Tx::Sale { seller: Party::Member(1), buyer: Party::Key(stranger), amount: 10.0, maturity_epochs: 0, arb: None };
+    assert_eq!(quote(&c, &to_a_stranger), 1.0, "a party with no account makes it an ordinary sale");
+    assert!(c.apply(to_a_stranger, &[key(1), stranger]).is_err());
+    assert_eq!(owing(&c), booked, "and nothing was booked");
+    assert!(!c.st.key_index.contains_key(&stranger), "or seated");
+
+    // Closing the row due first and leaving a cent for the next is not a clean
+    // netting: an ordinary sale, bonded.
+    assert_eq!(quote(&c, &Tx::repayment(1, 2, 10.01)), 1.0);
+    c.ok(Tx::repayment(1, 2, 110.0), &signers);
+    assert_eq!(c.st.contracts[&soon].status, ContractStatus::Settled);
+    assert_eq!(c.st.contracts[&late].status, ContractStatus::Settled);
 }
 
 /// A discharge is authorised by the party who LOSES if it is wrong, which is
@@ -454,10 +554,10 @@ fn a_discharge_is_bounded_by_what_is_owed() {
 #[test]
 fn a_debtor_cannot_declare_their_own_payment() {
     let mut c = Chain::founded(1, 2);
-    c.back(0, 1, SUPPLY);
-    c.back(0, 2, SUPPLY);
+    c.back(0, 1, SEED);
+    c.back(0, 2, SEED);
     let cid = c.lend(2, 1, 100.0);
-    c.err(Tx::Settle { contract: cid, amount: 100.0 }, &[key(1)], ET_MEM_NOT_SIGNER);
+    c.err(repay_tx(&c.st, cid, 100.0), &[key(1)], ET_MEM_NOT_SIGNER);
     assert_eq!(c.outstanding(cid), 100.0, "and nothing moved");
 }
 
@@ -467,19 +567,21 @@ fn a_debtor_cannot_declare_their_own_payment() {
 /// **And nobody has to call it.** The epoch sweep runs it at every boundary
 /// (`apply::sweep_cranks`), so an uncranked default is no longer a thing that
 /// can exist — which removes the discretion that would otherwise sit with whoever
-/// noticed one first. Calling the transition by hand is still legal and is now
-/// a way to be early rather than the only way it happens at all.
+/// noticed one first. The transition stays in the alphabet and is refused for
+/// every row the sweep has marked.
 #[test]
 fn the_default_crank_fires_only_on_a_live_overdue_claim() {
     let mut c = Chain::founded(1, 2);
-    c.back(0, 1, SUPPLY);
-    c.back(0, 2, SUPPLY);
-    let overdue = c.lend(2, 1, 100.0);
+    c.back(0, 1, SEED);
+    c.back(0, 2, SEED);
+    // A repayment nets the row due earliest, the id breaking a tie, so the
+    // one to be paid is booked first.
     let paid = c.lend(2, 1, 50.0);
+    let overdue = c.lend(2, 1, 100.0);
 
     c.err(Tx::MarkExpired { contract: overdue }, &[], ET_CTR_NOT_DUE);
     c.err(Tx::MarkExpired { contract: 12_345 }, &[], ET_CTR_UNKNOWN);
-    c.settle(paid, 50.0);
+    c.repay(paid, 50.0);
 
     c.goto(MATURITY + 2);
     assert_eq!(c.st.contracts[&overdue].status, ContractStatus::Expired, "the sweep fired it at the boundary");
@@ -498,16 +600,16 @@ fn the_default_crank_fires_only_on_a_live_overdue_claim() {
 fn no_epoch_passes_with_a_default_left_uncranked() {
     let mut c = Chain::founded(1, 3);
     for m in 1..=3 {
-        c.back(0, m, SUPPLY);
+        c.back(0, m, SEED);
     }
     // Three claims falling due in three different epochs.
     let mut ids = Vec::new();
     for (i, d) in [1u64, 2, 3].into_iter().enumerate() {
         let id = c.st.next_contract;
         c.ok(
-            Tx::Accept {
-                debtor: Party::Member(d),
-                creditor: Party::Member(0),
+            Tx::Sale {
+                seller: Party::Member(0),
+                buyer: Party::Member(d),
                 amount: 100.0,
                 maturity_epochs: MATURITY + i as u64,
                 arb: None,
@@ -537,18 +639,21 @@ fn no_epoch_passes_with_a_default_left_uncranked() {
     }
 }
 
-/// `Extend` moves a maturity and needs both signatures, because moving it is
-/// the creditor's concession. It only ever moves forward, and never past the
-/// horizon.
+/// `Extend` moves an IOU's date and needs both signatures, because moving it is
+/// its holder's concession. It only ever moves forward, never past the
+/// horizon, and never a debt owed to the community.
 #[test]
 fn extending_a_maturity_is_the_creditors_concession() {
     let mut c = Chain::founded(1, 2);
-    c.back(0, 1, SUPPLY);
-    c.back(0, 2, SUPPLY);
+    c.back(0, 2, SEED);
+    // Member 1 has no standing: what it buys is member 2's IOU.
     let cid = c.lend(2, 1, 100.0);
+    assert_eq!(c.st.contracts[&cid].community_part(), 0);
     let due = c.st.contracts[&cid].maturity_epoch;
 
-    c.err(Tx::Extend { contract: cid, new_maturity_epoch: due + 10 }, &[key(1)], ET_MEM_NOT_SIGNER);
+    // Signed by the debtor and a payer who is not the holder: refused for want
+    // of the holder, not for want of a bond.
+    c.err(Tx::Extend { contract: cid, new_maturity_epoch: due + 10 }, &[key(1), key(0)], ET_MEM_NOT_SIGNER);
     c.err(Tx::Extend { contract: cid, new_maturity_epoch: due }, &[key(1), key(2)], ET_CTR_BAD_AMOUNT);
     c.err(
         Tx::Extend { contract: cid, new_maturity_epoch: c.st.epoch + k::MAX_HORIZON_EPOCHS + 1 },
@@ -557,43 +662,6 @@ fn extending_a_maturity_is_the_creditors_concession() {
     );
     c.ok(Tx::Extend { contract: cid, new_maturity_epoch: due + 10 }, &[key(1), key(2)]);
     assert_eq!(c.st.contracts[&cid].maturity_epoch, due + 10);
-}
-
-/// A transfer conserves total debt exactly, records the realized transfer
-/// edge — and **writes no stake**.
-///
-/// The opposite reading — "the outgoing debtor's
-/// discharge is real discharge". It is not. §Standing grows the graph only at
-/// settlement, and an insured→insured `Transfer` asks the creditor for no
-/// signature at all, so a stake written here is an edge no creditor placed.
-/// The test had pinned the defect as intended behaviour, which is the reason
-/// it went unseen for so long — and is worth remembering the next time a
-/// green suite is offered as evidence.
-#[test]
-fn a_transfer_conserves_debt_and_writes_no_stake() {
-    let mut c = Chain::founded(1, 3);
-    for m in 1..=3 {
-        c.back(0, m, SUPPLY);
-    }
-    let cid = c.lend(3, 1, 400.0);
-    let before = c.total_debt();
-
-    let successor = c.st.next_contract;
-    c.ok(Tx::Transfer { contract: cid, new_debtor: 2 }, &[key(1), key(2)]);
-
-    assert!((c.total_debt() - before).abs() < 1e-9, "a transfer moves who owes, not how much is owed");
-    assert_eq!(c.st.contracts[&cid].status, ContractStatus::Transferred, "the row closes as a transfer");
-    assert_eq!(c.st.contracts[&successor].debtor, 2);
-    assert!(c.st.members[&2].debt_out == State::to_minor(400.0));
-    assert!(!c.st.edges.contains_key(&(3, 1)), "PROVEN: a swap is not a settlement, so it stakes nothing");
-    assert!(!c.st.edges.contains_key(&(3, 2)), "and the successor earns nothing by receiving it either");
-
-    // The successor's own settlement is what writes the edge — the one the
-    // creditor did accept, against the debtor who actually paid.
-    c.settle(successor, 400.0);
-    assert!(c.st.edges.contains_key(&(3, 2)), "settlement, and only settlement, grows the graph");
-
-    c.err(Tx::Transfer { contract: cid, new_debtor: 2 }, &[key(1), key(2)], ET_CTR_BAD_STATE);
 }
 
 // ----------------------------------------------------------- key custody --
@@ -605,11 +673,11 @@ fn a_transfer_conserves_debt_and_writes_no_stake() {
 fn the_guardian_rotation_flow_end_to_end() {
     let mut c = Chain::founded(1, 3);
     for m in 1..=3 {
-        c.back(0, m, SUPPLY);
+        c.back(0, m, SEED);
     }
     let fresh = stranger_key(9);
 
-    c.err(Tx::RotateRequest { member: 1, new_keys: vec![fresh] }, &[key(2), key(3)], ET_ROT_NO_GUARDIANS);
+    c.err(Tx::RotateRequest { member: 1, new_keys: vec![fresh] }, &[key(2), key(3)], ET_ROT_THRESHOLD);
     c.err(
         Tx::RegisterGuardians { member: 1, guardians: vec![2], threshold: 2, veto_window_epochs: 30 },
         &[key(1)],
@@ -622,15 +690,50 @@ fn the_guardian_rotation_flow_end_to_end() {
     );
     c.ok(Tx::RegisterGuardians { member: 1, guardians: vec![2, 3], threshold: 2, veto_window_epochs: 30 }, &[key(1)]);
 
-    c.err(Tx::RotateFinalize { member: 1 }, &[], ET_ROT_NO_REQUEST);
+    c.err(Tx::RotateFinalize { member: 1 }, &[], ET_ROT_NOT_DUE);
     c.err(Tx::RotateRequest { member: 1, new_keys: vec![fresh] }, &[key(2)], ET_ROT_THRESHOLD);
-    c.ok(Tx::RotateRequest { member: 1, new_keys: vec![fresh] }, &[key(2), key(3)]);
-    c.err(Tx::RotateFinalize { member: 1 }, &[], ET_ROT_WINDOW_OPEN);
+    c.ok(Tx::RotateRequest { member: 1, new_keys: vec![fresh] }, &[key(2), key(3), fresh]);
+    c.err(Tx::RotateFinalize { member: 1 }, &[], ET_ROT_NOT_DUE);
 
     c.goto(31);
     c.ok(Tx::RotateFinalize { member: 1 }, &[]);
     assert_eq!(c.st.member_of_key(&fresh), Some(1), "the new key resolves");
-    assert_eq!(c.st.member_of_key(&key(1)), None, "and the old one is retired");
+    // **The old key is retired, and still the account's**: it names it for
+    // good, so nobody can seat it again, and it signs nothing.
+    assert_eq!(c.st.member_of_key(&key(1)), Some(1), "the old one still names the account it left");
+    assert_eq!(c.st.members[&1].retired_keys, vec![key(1)]);
+    assert!(!c.st.members[&1].has_key(&key(1)), "and signs nothing");
+}
+
+/// **A rotation's refusals read nothing of the member's guardian set** to a
+/// signer who is not its guardian: a finalize, the crank anybody may post,
+/// answers `ET-ROT-004` alike for a member with no guardians, with guardians
+/// and no request, and with a request whose window is still open; a request
+/// signed by a stranger is `ET-ROT-002` alike whether the member has
+/// guardians or none, the signatures counted before the set is answered.
+///
+/// Mutation that bites: answer a member with no guardians first
+/// (`ET-ROT-001`) in either transition, or a request before its window
+/// (`ET-ROT-004` beside `ET-ROT-003`); the answers differ.
+#[test]
+fn a_rotations_refusal_reads_nothing_of_the_guardian_set() {
+    let mut c = Chain::founded(1, 5);
+    for m in 1..=5 {
+        c.back(0, m, SEED);
+    }
+    let fresh = stranger_key(9);
+    c.ok(Tx::RegisterGuardians { member: 1, guardians: vec![2, 3], threshold: 2, veto_window_epochs: 30 }, &[key(1)]);
+    c.ok(Tx::RegisterGuardians { member: 4, guardians: vec![2, 3], threshold: 2, veto_window_epochs: 30 }, &[key(4)]);
+    c.ok(Tx::RotateRequest { member: 4, new_keys: vec![fresh] }, &[key(2), key(3), fresh]);
+    // Member 5 has no guardians; member 1 has guardians and no request;
+    // member 4's request waits out its window.
+    for member in [5, 1, 4] {
+        c.err(Tx::RotateFinalize { member }, &[], ET_ROT_NOT_DUE);
+    }
+    let other = stranger_key(10);
+    for member in [5, 1] {
+        c.err(Tx::RotateRequest { member, new_keys: vec![other] }, &[key(4), other], ET_ROT_THRESHOLD);
+    }
 }
 
 /// The veto is the defence, and it must survive the window it was cast in.
@@ -645,11 +748,11 @@ fn the_guardian_rotation_flow_end_to_end() {
 fn a_vetoed_rotation_can_never_be_finalized_and_a_veto_consumes_its_request() {
     let mut c = Chain::founded(1, 3);
     for m in 1..=3 {
-        c.back(0, m, SUPPLY);
+        c.back(0, m, SEED);
     }
     c.ok(Tx::RegisterGuardians { member: 1, guardians: vec![2, 3], threshold: 2, veto_window_epochs: 30 }, &[key(1)]);
     c.err(Tx::RotateVeto { member: 1 }, &[key(1)], ET_ROT_NO_REQUEST);
-    c.ok(Tx::RotateRequest { member: 1, new_keys: vec![stranger_key(9)] }, &[key(2), key(3)]);
+    c.ok(Tx::RotateRequest { member: 1, new_keys: vec![stranger_key(9)] }, &[key(2), key(3), stranger_key(9)]);
     c.err(Tx::RotateVeto { member: 1 }, &[key(2)], ET_MEM_NOT_SIGNER);
     c.ok(Tx::RotateVeto { member: 1 }, &[key(1)]);
     assert!(c.st.members[&1].pending_rotation.is_none(), "the veto consumed the request");
@@ -660,11 +763,11 @@ fn a_vetoed_rotation_can_never_be_finalized_and_a_veto_consumes_its_request() {
     assert!(c.st.applied_count() <= ids + 8, "a refused veto is priced from the allowance or forgotten");
 
     c.goto(31);
-    c.err(Tx::RotateFinalize { member: 1 }, &[], ET_ROT_NO_REQUEST);
+    c.err(Tx::RotateFinalize { member: 1 }, &[], ET_ROT_NOT_DUE);
     assert_eq!(c.st.member_of_key(&key(1)), Some(1), "the victim keeps their key");
 
     // The guardians may ask again, and this time nobody vetoes.
-    c.ok(Tx::RotateRequest { member: 1, new_keys: vec![stranger_key(9)] }, &[key(2), key(3)]);
+    c.ok(Tx::RotateRequest { member: 1, new_keys: vec![stranger_key(9)] }, &[key(2), key(3), stranger_key(9)]);
     c.goto(62);
     c.ok(Tx::RotateFinalize { member: 1 }, &[]);
     assert_eq!(c.st.member_of_key(&stranger_key(9)), Some(1));
@@ -675,7 +778,7 @@ fn a_vetoed_rotation_can_never_be_finalized_and_a_veto_consumes_its_request() {
 /// A panel whose window closes BEFORE the obligation falls due, which is the
 /// ordinary shape: a dispute about delivery is settled before the payment is
 /// owed. It no longer has to be — the panel's terms name the parties they
-/// bind, so a row that becomes an underwriter's claim at a default keeps its
+/// bind, so a row that becomes a seed member's claim at a default keeps its
 /// panel and a window that outlives the default still reaches the remedy
 /// (`loss.rs`'s probes) — but it is the shape a buyer who means to pay on time
 /// wants.
@@ -686,20 +789,21 @@ fn panel_terms(arbiters: Vec<MemberId>, cap: f64) -> ArbTermsWire {
 /// An award is authorised by a panel BOTH parties named, capped and time-boxed
 /// before the obligation existed — which is what makes it an authorisation by
 /// the party who loses rather than by a third party who does not. The award is
-/// the median over every attestation the WINDOW received, capped, minted once
-/// at the window's close, as an ordinary restitution debt.
+/// the median over every attestation the WINDOW received, capped, paid once at
+/// the window's close: from the seller's balance first — the sale paid it —
+/// and as an IOU for whatever that does not cover.
 #[test]
 fn an_arbitration_award_is_the_capped_median_minted_once() {
     let mut c = Chain::founded(1, 5);
     for m in 1..=5 {
-        c.back(0, m, SUPPLY);
+        c.back(0, m, SEED);
     }
     let terms = panel_terms(vec![3, 4, 5], 500.0);
     let cid = c.st.next_contract;
     c.ok(
-        Tx::Accept {
-            debtor: Party::Member(1),
-            creditor: Party::Member(2),
+        Tx::Sale {
+            seller: Party::Member(2),
+            buyer: Party::Member(1),
             amount: 400.0,
             maturity_epochs: MATURITY,
             arb: Some(terms),
@@ -712,18 +816,23 @@ fn an_arbitration_award_is_the_capped_median_minted_once() {
     c.err(Tx::ArbAttest { contract: cid, arbiter: 3, amount: 120.0 }, &[key(3)], ET_ARB_ALREADY_ATTESTED);
     c.ok(Tx::ArbAttest { contract: cid, arbiter: 4, amount: 300.0 }, &[key(4)]);
 
-    // Reaching the quorum mints nothing: the window is still open, and every
+    // Reaching the quorum pays nothing: the window is still open, and every
     // attestation it receives is in the median.
-    let minted = c.st.next_contract;
+    let held = c.st.members[&2].pos;
     c.ok(Tx::ArbAttest { contract: cid, arbiter: 5, amount: 200.0 }, &[key(5)]);
-    assert!(!c.st.contracts.contains_key(&minted), "a quorum is a floor, not a trigger");
+    assert_eq!(c.st.members[&2].pos, held, "a quorum is a floor, not a trigger");
     assert!(!c.st.contracts[&cid].arb_awarded);
 
-    // The sweep mints it when the window closes.
+    // The sweep pays it when the window closes, from the seller's balance, and
+    // the buyer's receipt pays down what the buyer owes for the purchase.
     c.goto(MATURITY - 9);
-    let award = &c.st.contracts[&minted];
-    assert!(award.original == State::to_minor(200.0), "the median of 100, 300, 200 is 200");
-    assert_eq!((award.debtor, award.creditor), (2, 1), "the creditor who failed to deliver owes the debtor");
+    assert!(c.st.contracts[&cid].arb_awarded);
+    assert_eq!(held - c.st.members[&2].pos, State::to_minor(200.0), "the median of 100, 300, 200 is 200");
+    assert_eq!(
+        c.st.contracts[&cid].outstanding,
+        State::to_minor(200.0),
+        "the seller who failed to deliver paid the buyer, whose debt the payment paid down"
+    );
 
     // And a late arbiter is told the accurate thing — the window closed — not
     // that an award already exists.
@@ -737,18 +846,18 @@ fn an_arbitration_award_is_the_capped_median_minted_once() {
 fn arbitration_is_shut_without_terms_and_after_the_window() {
     let mut c = Chain::founded(1, 5);
     for m in 1..=5 {
-        c.back(0, m, SUPPLY);
+        c.back(0, m, SEED);
     }
     let plain = c.lend(2, 1, 100.0);
-    c.err(Tx::ArbAttest { contract: plain, arbiter: 3, amount: 10.0 }, &[key(3)], ET_ARB_NO_TERMS);
+    c.err(Tx::ArbAttest { contract: plain, arbiter: 3, amount: 10.0 }, &[key(3)], ET_ARB_NOT_PANEL);
 
     let mut terms = panel_terms(vec![3, 4, 5], 500.0);
     terms.window_epochs = 10;
     let cid = c.st.next_contract;
     c.ok(
-        Tx::Accept {
-            debtor: Party::Member(1),
-            creditor: Party::Member(2),
+        Tx::Sale {
+            seller: Party::Member(2),
+            buyer: Party::Member(1),
             amount: 400.0,
             maturity_epochs: MATURITY,
             arb: Some(terms),
@@ -759,6 +868,36 @@ fn arbitration_is_shut_without_terms_and_after_the_window() {
     c.err(Tx::ArbAttest { contract: cid, arbiter: 3, amount: 10.0 }, &[key(3)], ET_ARB_WINDOW_CLOSED);
 }
 
+/// **An attestation's refusal reads nothing of which rows carry a panel**: a
+/// signer on no panel of a contract is refused `ET-ARB-002` alike on a row
+/// with a panel and on one with none, since a contract's panel is its
+/// parties', its arbiters' and the validators' to read.
+///
+/// Mutation that bites: answer a row with no terms first (`ET-ARB-001`); the
+/// two refusals differ.
+#[test]
+fn an_attestation_off_the_panel_reads_nothing_of_the_row() {
+    let mut c = Chain::founded(1, 6);
+    for m in 1..=6 {
+        c.back(0, m, SEED);
+    }
+    let plain = c.lend(2, 1, 100.0);
+    let cid = c.st.next_contract;
+    c.ok(
+        Tx::Sale {
+            seller: Party::Member(2),
+            buyer: Party::Member(1),
+            amount: 400.0,
+            maturity_epochs: MATURITY,
+            arb: Some(panel_terms(vec![3, 4, 5], 500.0)),
+        },
+        &[key(1), key(2)],
+    );
+    for contract in [plain, cid] {
+        c.err(Tx::ArbAttest { contract, arbiter: 6, amount: 10.0 }, &[key(6)], ET_ARB_NOT_PANEL);
+    }
+}
+
 /// Terms are validated at acceptance, when both parties are still signing
 /// them: a panel containing a party, an impossible quorum, an unbounded window
 /// or a negative cap are all refused before the obligation exists.
@@ -766,7 +905,7 @@ fn arbitration_is_shut_without_terms_and_after_the_window() {
 fn arbitration_terms_are_validated_where_both_parties_consent_to_them() {
     let mut c = Chain::founded(1, 5);
     for m in 1..=5 {
-        c.back(0, m, SUPPLY);
+        c.back(0, m, SEED);
     }
     let bad = [
         ArbTermsWire { arbiters: [3, 4, 5].into(), quorum: 0, window_epochs: 10, award_cap: 1.0 },
@@ -777,9 +916,9 @@ fn arbitration_terms_are_validated_where_both_parties_consent_to_them() {
     ];
     for terms in bad {
         c.err(
-            Tx::Accept {
-                debtor: Party::Member(1),
-                creditor: Party::Member(2),
+            Tx::Sale {
+                seller: Party::Member(2),
+                buyer: Party::Member(1),
                 amount: 100.0,
                 maturity_epochs: MATURITY,
                 arb: Some(terms),
@@ -792,41 +931,23 @@ fn arbitration_terms_are_validated_where_both_parties_consent_to_them() {
 
 /// **What an award IS.**
 ///
-/// The paper described a remedy "on a disputed default", "from debtor to
-/// creditor", "subject to the debtor's capacity gate". All three were wrong and
-/// the code is the coherent half: an award runs from the original CREDITOR to
-/// the original DEBTOR, so it is the **buyer's remedy for non-delivery** — and
-/// the case that most needs it is the one the audit called a defect, a buyer
-/// who has PAID IN FULL and received nothing. Gating on the row still being open
-/// would shut the remedy at the moment it falls due, so there is deliberately no
-/// status check.
+/// An award runs from the original CREDITOR to the original DEBTOR, so it is
+/// the **buyer's remedy for non-delivery** — and the case that most needs it is
+/// a buyer who has PAID IN FULL and received nothing. Gating on the row still
+/// being open would shut the remedy at the moment it falls due, so there is
+/// deliberately no status check.
 ///
-/// Three things measured here, none of them gated before: the award fires against
-/// a SETTLED row, it is capped by the ORIGINAL amount as well as by the agreed
-/// ceiling, and what it costs the loser is the WRITE channel and not capacity —
-/// an uninsured obligation reserves nothing, so "it consumes the loser's
-/// capacity, which is the sanction" describes no rule this ledger has.
+/// Measured here: the award fires against a SETTLED row, it is capped by the
+/// ORIGINAL amount as well as by the agreed ceiling, and it is paid as a
+/// purchase is, with the loser buying back — covered by the loser's capacity,
+/// so the buyer is paid at once in negative debt and the loser owes the
+/// community, its capacity drawn by exactly the award.
+///
+/// Mutation that bites: book the remainder with no reservation
+/// (`apply::arb_award`) — the award is uncovered and the buyer holds nothing.
 #[test]
-fn an_award_is_the_buyers_remedy_and_bites_only_the_write_channel() {
-    let mut c = Chain::founded(1, 4);
-    c.back(0, 1, SUPPLY);
-    c.back(0, 2, SUPPLY);
-    let terms = ArbTermsWire { arbiters: [3, 4].into(), quorum: 2, window_epochs: MATURITY - 10, award_cap: 5000.0 };
-    let cid = c.st.next_contract;
-    c.ok(
-        Tx::Accept {
-            debtor: Party::Member(1),
-            creditor: Party::Member(2),
-            amount: 100.0,
-            maturity_epochs: MATURITY,
-            arb: Some(terms),
-        },
-        &[key(1), key(2)],
-    );
-    // Paid in full. No default anywhere in the scene.
-    c.settle(cid, 100.0);
-    assert_eq!(c.st.contracts[&cid].status, ContractStatus::Settled);
-
+fn an_award_is_the_buyers_remedy_and_is_covered_like_a_purchase() {
+    let (mut c, cid) = awarded_scene(SEED);
     // **Measured against a control, not against a before.** The award mints
     // when the window closes, and closing it means advancing the clock, which
     // decays every stake — so a before/after comparison would credit the
@@ -836,26 +957,96 @@ fn an_award_is_the_buyers_remedy_and_bites_only_the_write_channel() {
     control.goto(MATURITY - 9);
 
     let minted = c.st.next_contract;
-    c.ok(Tx::ArbAttest { contract: cid, arbiter: 3, amount: 9999.0 }, &[key(3)]);
-    c.ok(Tx::ArbAttest { contract: cid, arbiter: 4, amount: 9999.0 }, &[key(4)]);
-    c.goto(MATURITY - 9);
+    attest_and_close(&mut c, cid);
     let (cap_before, head_before) = (control.cap(2), control.st.bond_headroom(2));
 
     let award = &c.st.contracts[&minted];
     assert_eq!((award.debtor, award.creditor), (2, 1), "the seller who did not deliver owes the buyer");
-    assert!(!award.insured, "uninsured, so it reserves nothing and substitutes nothing");
     assert!(
         award.original == State::to_minor(100.0),
         "capped by the ORIGINAL amount, not just the agreed ceiling of 5000: {}",
         award.original
     );
-    assert_eq!(c.cap(2), cap_before, "an uninsured award does not touch the capacity path");
+    assert!(award.covered && award.uncovered == 0, "covered in full: the loser's capacity carries it");
+    assert_eq!(award.community_part(), State::to_minor(100.0), "and owed to the community");
+    assert_eq!(c.cap(2), cap_before - 100.0, "the loser's capacity is drawn by exactly the award");
+    assert_eq!(
+        c.st.members[&1].pos,
+        control.st.members[&1].pos + State::to_minor(100.0),
+        "the buyer is paid at once, in negative debt"
+    );
     assert!(
         (c.st.bond_headroom(2) - (head_before - 100.0)).abs() < 1e-9,
-        "what it does bite is the write channel, by exactly the award: {} against {}",
+        "and the write channel is bitten by exactly the award: {} against {}",
         c.st.bond_headroom(2),
         head_before - 100.0
     );
+
+    // Unpaid, it defaults like any covered debt: the seed member steps in and
+    // holds the loser's debt.
+    c.default_on(minted);
+    assert_eq!(c.st.contracts[&minted].creditor, 0, "the seed member that covered it holds the claim");
+    let leg = c.st.contracts.values().any(|x| x.debtor == 0 && x.owed == Owed::Community);
+    assert!(leg, "and owes the community its share");
+}
+
+/// **Covered as far as the loser's capacity reaches, an IOU above it**, in one
+/// row, as a purchase is; and against a loser who may not originate, an IOU.
+///
+/// Mutation that bites: take the reservation whatever the loser's status —
+/// the suspended loser's award is covered.
+#[test]
+fn an_award_is_covered_up_to_the_losers_capacity_and_owed_above_it() {
+    let (mut c, cid) = awarded_scene(30.0);
+    let mut control = c.clone_for_control();
+    control.goto(MATURITY - 9);
+    let minted = c.st.next_contract;
+    attest_and_close(&mut c, cid);
+    let covered = State::to_minor(control.cap(2));
+    let award = &c.st.contracts[&minted];
+    assert!(covered > 0 && covered < State::to_minor(100.0), "the scene leaves the loser part of the award");
+    assert_eq!(award.covered_part(), covered, "covered up to the loser's capacity");
+    assert_eq!(award.uncovered, State::to_minor(100.0) - covered, "and the rest an IOU in the same row");
+    assert_eq!(c.cap(2), 0.0);
+
+    let (mut s, cid) = awarded_scene(SEED);
+    s.st.members.get_mut(&2).unwrap().status = MemberStatus::Suspended;
+    let minted = s.st.next_contract;
+    attest_and_close(&mut s, cid);
+    let award = &s.st.contracts[&minted];
+    assert!(!award.covered && award.owed == Owed::Creditor, "a loser who may not originate draws nothing");
+    assert_eq!(award.outstanding, State::to_minor(100.0));
+}
+
+/// A purchase of 100 from 2 to 1 under a panel of 3 and 4, paid in full; the
+/// seller backed by `seller_backing` of the seed.
+fn awarded_scene(seller_backing: f64) -> (Chain, ContractId) {
+    let mut c = Chain::founded(1, 4);
+    c.back(0, 1, SEED);
+    c.back(0, 2, seller_backing);
+    let terms = ArbTermsWire { arbiters: [3, 4].into(), quorum: 2, window_epochs: MATURITY - 10, award_cap: 5000.0 };
+    let cid = c.st.next_contract;
+    c.ok(
+        Tx::Sale {
+            seller: Party::Member(2),
+            buyer: Party::Member(1),
+            amount: 100.0,
+            maturity_epochs: MATURITY,
+            arb: Some(terms),
+        },
+        &[key(1), key(2)],
+    );
+    // Paid in full. No default anywhere in the scene.
+    c.repay(cid, 100.0);
+    assert_eq!(c.st.contracts[&cid].status, ContractStatus::Settled);
+    (c, cid)
+}
+
+/// Both arbiters attest far above the cap, and the window closes.
+fn attest_and_close(c: &mut Chain, cid: ContractId) {
+    c.ok(Tx::ArbAttest { contract: cid, arbiter: 3, amount: 9999.0 }, &[key(3)]);
+    c.ok(Tx::ArbAttest { contract: cid, arbiter: 4, amount: 9999.0 }, &[key(4)]);
+    c.goto(MATURITY - 9);
 }
 
 // ------------------------------------------------------------- lifecycle --
@@ -866,26 +1057,26 @@ fn an_award_is_the_buyers_remedy_and_bites_only_the_write_channel() {
 #[test]
 fn leaving_requires_clean_books() {
     let mut c = Chain::founded(1, 2);
-    c.back(0, 1, SUPPLY);
-    c.back(0, 2, SUPPLY);
+    c.back(0, 1, SEED);
+    c.back(0, 2, SEED);
     let cid = c.lend(2, 1, 100.0);
 
     c.err(Tx::Exit { member: 1 }, &[key(1)], ET_LIF_OUTSTANDING_DEBT);
     c.err(Tx::Exit { member: 1 }, &[key(2)], ET_MEM_NOT_SIGNER);
-    c.settle(cid, 100.0);
+    c.repay(cid, 100.0);
 
     c.st.members.get_mut(&1).unwrap().bonds.insert(9_999, State::to_minor(10.0));
     c.err(Tx::Exit { member: 1 }, &[key(1)], ET_LIF_OUTSTANDING_BONDS);
     c.st.members.get_mut(&1).unwrap().bonds.clear();
 
-    // A supply is seated by a ceremony and by nothing else, so this
+    // A seed is seated by a ceremony and by nothing else, so this
     // is how a member comes to be holding one at all.
     let pid = c.st.next_proposal;
     c.ok(Tx::Propose { author: 1, kind: ProposalKind::SeedAmendment { amount: 20.0 } }, &[key(1), key(0)]);
     c.ok(Tx::Assent { member: 0, proposal: pid }, &[key(0)]);
-    assert!(c.st.proposals[&pid].enacted, "the ceremony seats the underwriter");
-    c.err(Tx::Exit { member: 1 }, &[key(1)], ET_UWR_STILL_DECLARED);
-    c.ok(Tx::DeclareSupply { member: 1, supply: 0.0 }, &[key(1)]);
+    assert!(c.st.proposals[&pid].enacted, "the ceremony seats the seed member");
+    c.err(Tx::Exit { member: 1 }, &[key(1)], ET_SED_STILL_DECLARED);
+    c.ok(Tx::DeclareSeed { member: 1, seed: 0.0 }, &[key(1)]);
 
     c.ok(Tx::Exit { member: 1 }, &[key(1)]);
     assert_eq!(c.status(1), MemberStatus::Exited);
@@ -896,13 +1087,13 @@ fn leaving_requires_clean_books() {
 #[test]
 fn an_exited_account_can_no_longer_originate() {
     let mut c = Chain::founded(1, 2);
-    c.back(0, 1, SUPPLY);
-    c.back(0, 2, SUPPLY);
+    c.back(0, 1, SEED);
+    c.back(0, 2, SEED);
     c.ok(Tx::Exit { member: 1 }, &[key(1)]);
     c.err(
-        Tx::Accept {
-            debtor: Party::Member(1),
-            creditor: Party::Member(2),
+        Tx::Sale {
+            seller: Party::Member(2),
+            buyer: Party::Member(1),
             amount: 10.0,
             maturity_epochs: MATURITY,
             arb: None,
@@ -921,16 +1112,18 @@ fn an_exited_account_can_no_longer_originate() {
 fn governance_suspends_and_seats_by_coalition_weight() {
     let mut c = Chain::founded(4, 1);
     c.validator(0);
-    c.back(0, 4, SUPPLY);
+    c.back(0, 4, SEED);
     c.err(Tx::Assent { member: 0, proposal: 77 }, &[key(0)], ET_GOV_UNKNOWN_PROPOSAL);
 
     let pid = c.st.next_proposal;
     c.ok(Tx::Propose { author: 0, kind: ProposalKind::Suspend { member: 4 } }, &[key(0)]);
     c.ok(Tx::Assent { member: 0, proposal: pid }, &[key(0)]);
-    assert_eq!(c.status(4), MemberStatus::Active, "one of four underwriters is below the bar");
+    assert_eq!(c.status(4), MemberStatus::Active, "one of four seed members is below the bar");
     c.ok(Tx::Assent { member: 1, proposal: pid }, &[key(1)]);
-    assert_eq!(c.status(4), MemberStatus::Suspended, "two carry it");
-    c.err(Tx::Assent { member: 2, proposal: pid }, &[key(2)], ET_GOV_UNKNOWN_PROPOSAL);
+    assert_eq!(c.status(4), MemberStatus::Active, "two of four are exactly half, and a tie fails");
+    c.ok(Tx::Assent { member: 2, proposal: pid }, &[key(2)]);
+    assert_eq!(c.status(4), MemberStatus::Suspended, "three carry it");
+    c.err(Tx::Assent { member: 3, proposal: pid }, &[key(3)], ET_GOV_UNKNOWN_PROPOSAL);
 
     // A suspended member is not eligible to be seated as a validator.
     let pid = c.st.next_proposal;
@@ -942,13 +1135,14 @@ fn governance_suspends_and_seats_by_coalition_weight() {
     c.ok(Tx::Propose { author: 0, kind: ProposalKind::Unsuspend { member: 4 } }, &[key(0)]);
     c.ok(Tx::Assent { member: 0, proposal: pid }, &[key(0)]);
     c.ok(Tx::Assent { member: 1, proposal: pid }, &[key(1)]);
+    c.ok(Tx::Assent { member: 2, proposal: pid }, &[key(2)]);
     assert_eq!(c.status(4), MemberStatus::Active);
 
-    // Seating a validator takes THREE of four, not two: a change to who
-    // orders the ledger answers to `theta_adopt_validator`. The member
+    // Seating a validator takes more than two thirds, three of four: a change
+    // to who orders the ledger answers to `theta_adopt_validator`. The member
     // registers the key their validator will sign with first — the ledger
     // will not seat one whose signing key it cannot name.
-    c.ok(Tx::SetConsensusKey { member: 4, key: Some(common::consensus_key(4)) }, &[key(4)]);
+    c.ok(c.set_key(4, 4), &[key(4)]);
     let pid = c.st.next_proposal;
     c.ok(Tx::Propose { author: 0, kind: ProposalKind::ValidatorPower { member: 4, power: 3 } }, &[key(0)]);
     c.ok(Tx::Assent { member: 0, proposal: pid }, &[key(0)]);
@@ -968,14 +1162,33 @@ fn a_redenomination_outside_the_band_is_refused() {
     }
 }
 
+/// **The band is compared as a factor, at both its edges.** `e^-0.5` is
+/// 0.606530..., so 0.6065 is just outside and 0.6066 just inside; `e^0.5` is
+/// 1.648721..., so 1.6487 is just inside and 1.6488 just outside. The
+/// comparison is one IEEE division against the two factors the kernel writes
+/// down, and no `log` runs on the commit path.
+///
+/// Mutation that bites: swap `REDENOM_BAND_LO` and `REDENOM_BAND_HI` in
+/// `apply::propose`, or widen either edge by a part in ten thousand.
+#[test]
+fn a_redenomination_is_admitted_inside_the_band_and_refused_just_past_either_edge() {
+    let mut c = Chain::founded(2, 0);
+    for (num, den) in [(6_065u64, 10_000u64), (16_488, 10_000)] {
+        c.err(Tx::Propose { author: 0, kind: ProposalKind::Redenominate { num, den } }, &[key(0)], ET_GOV_BAND);
+    }
+    for (num, den) in [(6_066u64, 10_000u64), (16_487, 10_000)] {
+        c.ok(Tx::Propose { author: 0, kind: ProposalKind::Redenominate { num, den } }, &[key(0)]);
+    }
+}
+
 /// A re-denomination is exact: every denomination-valued quantity moves by π
 /// together, so every comparison of an amount against a capacity has both
 /// sides scaled alike and each member's real position is unchanged.
 #[test]
 fn a_redenomination_preserves_every_real_position() {
     let mut c = Chain::founded(2, 2);
-    c.back(0, 2, SUPPLY);
-    c.back(0, 3, SUPPLY);
+    c.back(0, 2, SEED);
+    c.back(0, 3, SEED);
     c.lend(3, 2, 300.0);
 
     let members: Vec<MemberId> = vec![0, 1, 2, 3];
@@ -987,7 +1200,9 @@ fn a_redenomination_preserves_every_real_position() {
     let pid = c.st.next_proposal;
     c.ok(Tx::Propose { author: 0, kind: ProposalKind::Redenominate { num: 3, den: 2 } }, &[key(0)]);
     c.ok(Tx::Assent { member: 0, proposal: pid }, &[key(0)]);
-    assert!(c.st.proposals[&pid].enacted, "one of two underwriters is exactly the bar");
+    assert!(!c.st.proposals[&pid].enacted, "one of two seed members is exactly the bar, and a tie fails");
+    c.ok(Tx::Assent { member: 1, proposal: pid }, &[key(1)]);
+    assert!(c.st.proposals[&pid].enacted, "both carry it");
 
     let pi = 1.5;
     for (&m, before) in members.iter().zip(&caps_before) {
@@ -1007,23 +1222,28 @@ fn the_cooldown_binds_per_parameter() {
     let pid = c.st.next_proposal;
     c.ok(Tx::Propose { author: 0, kind: ProposalKind::ParamChange { key: ParamKey::RiskK, value: 1.0 } }, &[key(0)]);
     c.ok(Tx::Assent { member: 0, proposal: pid }, &[key(0)]);
+    c.ok(Tx::Assent { member: 1, proposal: pid }, &[key(1)]);
     assert_eq!(c.st.params.risk_k, 1.0);
 
-    // A DIFFERENT parameter is untouched by the first one's cooldown.
+    // A DIFFERENT parameter is untouched by the first one's cooldown. The
+    // visibility policy takes two thirds, so both founders carry it.
     let pid = c.st.next_proposal;
     c.ok(
         Tx::Propose { author: 0, kind: ProposalKind::ParamChange { key: ParamKey::SealAmounts, value: 1.0 } },
         &[key(0)],
     );
     c.ok(Tx::Assent { member: 0, proposal: pid }, &[key(0)]);
+    c.ok(Tx::Assent { member: 1, proposal: pid }, &[key(1)]);
     assert_eq!(c.st.params.seal_amounts, 1.0);
 
-    // The same one is not, until the cooldown elapses.
+    // The same one is not, until the cooldown elapses: an assent below the
+    // bar is banked, and the one that would enact is refused.
     let pid = c.st.next_proposal;
     c.ok(Tx::Propose { author: 0, kind: ProposalKind::ParamChange { key: ParamKey::RiskK, value: 2.0 } }, &[key(0)]);
-    c.err(Tx::Assent { member: 0, proposal: pid }, &[key(0)], ET_GOV_COOLDOWN);
-    c.goto(c.st.params.gov_cooldown_epochs + 1);
     c.ok(Tx::Assent { member: 0, proposal: pid }, &[key(0)]);
+    c.err(Tx::Assent { member: 1, proposal: pid }, &[key(1)], ET_GOV_COOLDOWN);
+    c.goto(c.st.params.gov_cooldown_epochs + 1);
+    c.ok(Tx::Assent { member: 1, proposal: pid }, &[key(1)]);
     assert_eq!(c.st.params.risk_k, 2.0);
 }
 
@@ -1035,22 +1255,22 @@ fn the_cooldown_binds_per_parameter() {
 #[test]
 fn the_envelope_rules_bind_before_anything_is_dispatched() {
     let mut c = Chain::founded(1, 1);
-    c.back(0, 1, SUPPLY);
+    c.back(0, 1, SEED);
     c.goto(10);
 
-    let tx = Tx::Settle { contract: 0, amount: 1.0 };
+    let tx = Tx::repayment(1, 0, 1.0);
     let id = c.tx_id();
-    assert_eq!(c.apply_raw(tx.clone(), id, 5, &[key(0)]), Err(Error(ET_TX_EXPIRED)));
+    assert_eq!(c.apply_raw(tx.clone(), id, 5, &[key(0), key(1)]), Err(Error(ET_TX_EXPIRED)));
     assert_eq!(
-        c.apply_raw(tx.clone(), id, 10 + k::MAX_TX_LIFETIME_EPOCHS + 1, &[key(0)]),
+        c.apply_raw(tx.clone(), id, 10 + k::MAX_TX_LIFETIME_EPOCHS + 1, &[key(0), key(1)]),
         Err(Error(ET_TX_WINDOW_TOO_LONG))
     );
     assert!(!c.st.is_applied(&id, 10 + k::MAX_TX_LIFETIME_EPOCHS + 1), "a refused envelope is not recorded at all");
 
     // Exactly at the ceiling is legal, and spends the id.
-    let _ = c.apply_raw(tx.clone(), id, 10 + k::MAX_TX_LIFETIME_EPOCHS, &[key(0)]);
+    let _ = c.apply_raw(tx.clone(), id, 10 + k::MAX_TX_LIFETIME_EPOCHS, &[key(0), key(1)]);
     assert!(c.st.is_applied(&id, 10 + k::MAX_TX_LIFETIME_EPOCHS));
-    assert_eq!(c.apply_raw(tx, id, 10 + k::MAX_TX_LIFETIME_EPOCHS, &[key(0)]), Err(Error(ET_TX_REPLAY)));
+    assert_eq!(c.apply_raw(tx, id, 10 + k::MAX_TX_LIFETIME_EPOCHS, &[key(0), key(1)]), Err(Error(ET_TX_REPLAY)));
 }
 
 /// The replay cache is bounded by the buckets it is kept in: an id can never
@@ -1060,10 +1280,10 @@ fn the_envelope_rules_bind_before_anything_is_dispatched() {
 #[test]
 fn the_replay_cache_is_pruned_and_expiry_takes_over() {
     let mut c = Chain::founded(1, 1);
-    c.back(0, 1, SUPPLY);
+    c.back(0, 1, SEED);
 
     let id = c.tx_id();
-    let _ = c.apply_raw(Tx::Settle { contract: 0, amount: 1.0 }, id, 2, &[key(0)]);
+    let _ = c.apply_raw(Tx::repayment(1, 0, 1.0), id, 2, &[key(0), key(1)]);
     assert!(c.st.is_applied(&id, 2));
 
     c.goto(5);
@@ -1073,7 +1293,7 @@ fn the_replay_cache_is_pruned_and_expiry_takes_over() {
         "and the bucket goes with it — an emptied bucket left behind is a row nothing reads"
     );
     assert_eq!(
-        c.apply_raw(Tx::Settle { contract: 0, amount: 1.0 }, id, 2, &[key(0)]),
+        c.apply_raw(Tx::repayment(1, 0, 1.0), id, 2, &[key(0), key(1)]),
         Err(Error(ET_TX_EXPIRED)),
         "forgetting it reopens nothing: the window check refuses it regardless"
     );
@@ -1084,12 +1304,12 @@ fn the_replay_cache_is_pruned_and_expiry_takes_over() {
 #[test]
 fn identical_content_under_distinct_ids_applies_twice() {
     let mut c = Chain::founded(1, 2);
-    c.back(0, 1, SUPPLY);
-    c.back(0, 2, SUPPLY);
+    c.back(0, 1, SEED);
+    c.back(0, 2, SEED);
     let before = c.st.contracts.len();
-    let tx = Tx::Accept {
-        debtor: Party::Member(1),
-        creditor: Party::Member(2),
+    let tx = Tx::Sale {
+        seller: Party::Member(2),
+        buyer: Party::Member(1),
         amount: 10.0,
         maturity_epochs: MATURITY,
         arb: None,
@@ -1120,8 +1340,10 @@ impl XorShift {
     }
 }
 
-/// Three hundred transitions chosen at random over the whole alphabet, most of
-/// them refused, every one of them audited.
+/// Three hundred transitions drawn at random from nine arms over five
+/// transitions (a sale, which is also how a repayment is made, a listing, a
+/// default crank, a seed declaration and an extension), most of them refused,
+/// every one of them audited.
 ///
 /// The point is not the transitions, it is the audit inside `Chain::apply`:
 /// §Verification's invariants must hold after a REFUSED transition exactly as after an
@@ -1133,7 +1355,7 @@ impl XorShift {
 fn a_random_soup_of_transitions_never_breaks_an_invariant() {
     let mut c = Chain::founded(2, 4);
     for m in 2..6 {
-        c.back(0, m, SUPPLY);
+        c.back(0, m, SEED);
     }
     let mut rng = XorShift(0x00E5_EED0_5EED_CAFE);
     let mut epoch = 0u64;
@@ -1142,23 +1364,24 @@ fn a_random_soup_of_transitions_never_breaks_an_invariant() {
         let b = rng.pick(6);
         let last = c.st.next_contract.max(1);
         let tx = match rng.pick(9) {
-            0 => Tx::Accept {
-                debtor: Party::Member(a),
-                creditor: Party::Member(b),
+            0 => Tx::Sale {
+                seller: Party::Member(b),
+                buyer: Party::Member(a),
                 amount: 10.0 + rng.pick(400) as f64,
                 maturity_epochs: MATURITY + rng.pick(20),
                 arb: None,
             },
-            1 => Tx::Transfer { contract: rng.pick(last), new_debtor: b },
-            2 => Tx::Settle { contract: rng.pick(last), amount: 1.0 + rng.pick(200) as f64 },
+            1 => Tx::ListBeneficiaries { supporter: a, entries: vec![(b, 0.5)] },
+            2 => Tx::repayment(a, b, 1.0 + rng.pick(200) as f64),
             3 => Tx::MarkExpired { contract: rng.pick(last) },
-            4 => Tx::Cure { contract: rng.pick(last), amount: 1.0 + rng.pick(200) as f64 },
-            5 => Tx::DeclareSupply { member: a, supply: rng.pick(3000) as f64 },
+            4 => Tx::repayment(b, a, 1.0 + rng.pick(200) as f64),
+            5 => Tx::DeclareSeed { member: a, seed: rng.pick(3000) as f64 },
             6 => Tx::Sale {
                 seller: Party::Member(a),
                 buyer: Party::Member(b),
                 amount: 10.0 + rng.pick(300) as f64,
                 maturity_epochs: MATURITY,
+                arb: None,
             },
             7 => Tx::ListBeneficiaries { supporter: a, entries: vec![(b, 1.0)] },
             _ => Tx::Extend { contract: rng.pick(last), new_maturity_epoch: c.st.epoch + 40 + rng.pick(40) },
@@ -1181,7 +1404,7 @@ fn a_random_soup_of_transitions_never_breaks_an_invariant() {
 /// self-declared ceiling, reserved nothing, and was displayed to creditors as
 /// coverage. Measured with such a layer, 1.0 of standing pledges 1e9 and mints
 /// 399.9998 of a 400 claim while an honest member's 500 minted nothing; and a
-/// claim insured solely by its creditor's own arc was pool-claimable, which
+/// claim covered solely by its creditor's own arc was pool-claimable, which
 /// released the defaulter and drained an honest covenanter to 200.60. Both
 /// constructions are gated in `tests/loss.rs` as the model that has no pool in
 /// it.
@@ -1232,8 +1455,8 @@ fn account_creation_is_not_a_transition_any_more() {
             "a retired transition must not parse — it would be applied by every node that did: {wire}"
         );
     }
-    let seating = r#"{"Accept":{"debtor":{"Key":[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]},
-        "creditor":{"Member":0},"amount":400.0,"maturity_epochs":30,"arb":null}}"#;
+    let seating = r#"{"Sale":{"seller":{"Member":0},"buyer":{"Key":[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]},
+        "amount":400.0,"maturity_epochs":30,"arb":null}}"#;
     assert!(
         serde_json::from_str::<Tx>(seating).is_ok(),
         "and what replaced it does parse, or the assertions above are vacuous"
@@ -1243,7 +1466,7 @@ fn account_creation_is_not_a_transition_any_more() {
 /// **Who must sign each transition, stated once and forced by the compiler.**
 ///
 /// The client composes a pending entry from a *claimed* signer set
-/// (`tx` in `ui/wallet/src/lib/api.ts`, `plan.signers`), and the node takes that set on
+/// (`tx` in `ui/wallet/src/lib/api/builders.ts`, `plan.signers`), and the node takes that set on
 /// trust: it verifies the signatures it is given and assembles at `min_sigs`,
 /// but it never derives the set from the transaction. So a client that asks for
 /// too FEW signers builds an entry that fills, submits, and is refused at apply
@@ -1260,24 +1483,23 @@ fn every_transition_states_who_must_sign_it() {
     /// The parties whose signature `apply` demands, as the client claims them.
     /// `&[]` means permissionless: nobody's signature, and therefore no payer,
     /// which only works because these are priced at zero.
+    fn evidence() -> edet_state::types::Evidence {
+        edet_state::types::Evidence { path: "/".into(), body: Vec::new(), nonce: [0; 16], attestations: Vec::new() }
+    }
+
     fn who_signs(tx: &Tx) -> &'static [&'static str] {
         match tx {
             // Both parties to a trade, and either may be named by KEY, in
-            // which case that key must be among the signers.
-            Tx::Accept { .. } => &["debtor", "creditor"],
+            // which case that key must be among the signers. A sale whose
+            // whole amount nets is a repayment, and its buyer signs it by its
+            // own key like any other: guardians rotate a lost key first and
+            // sign no repayment (`guardians.rs`).
             Tx::Sale { .. } => &["seller", "buyer"],
-            // Discharge: the creditor is the party who loses if it is wrong.
-            Tx::Settle { .. } | Tx::Cure { .. } => &["debtor", "creditor"],
-            // Deferring a maturity is the creditor's concession to make.
+            // Deferring an IOU's date is its holder's concession to make.
             Tx::Extend { .. } => &["debtor", "creditor"],
-            // The creditor signs only when the successor would be uninsured,
-            // and the client cannot tell which case it is from public state —
-            // so it collects the creditor always. Over-collecting is safe;
-            // under-collecting is a refusal the member cannot diagnose.
-            Tx::Transfer { .. } => &["debtor", "new_debtor", "creditor (when the successor would be uninsured)"],
             Tx::ArbAttest { .. } => &["arbiter"],
             // The member's own acts.
-            Tx::DeclareSupply { .. } | Tx::Exit { .. } => &["member"],
+            Tx::DeclareSeed { .. } | Tx::Exit { .. } => &["member"],
             // Registering the key an operator's VALIDATOR signs with is the
             // member's own act, and only theirs: it is the one key on the
             // ledger that never signs a transaction, so nobody else's consent
@@ -1285,16 +1507,27 @@ fn every_transition_states_who_must_sign_it() {
             Tx::SetConsensusKey { .. } => &["member"],
             Tx::RegisterGuardians { .. } | Tx::RotateVeto { .. } => &["member"],
             Tx::ListBeneficiaries { .. } => &["supporter"],
-            Tx::ApproveSupporter { .. } => &["beneficiary"],
             Tx::Propose { .. } => &["author"],
             Tx::Assent { .. } => &["member"],
+            // Taking a proposal back is its author's act and nobody else's.
+            Tx::Withdraw { .. } => &["author"],
             // A threshold of the member's OWN guardians, which is the whole of
             // key recovery: the member is by assumption unable to sign.
-            Tx::RotateRequest { .. } => &["threshold of guardians"],
+            Tx::RotateRequest { .. } => &["threshold of guardians", "each new key"],
             // The three permissionless ones. Anyone may crank them, so nobody
             // is named — and that only works because they cost nothing: an
             // unpayable priced transition is refused (`ET-BND-004`).
             Tx::MarkExpired { .. } | Tx::ForfeitBonds { .. } | Tx::RotateFinalize { .. } => &[],
+            // A corridor send is its sender's; a mirror its beneficiary's. The
+            // other five are cranks on a partner's evidence (a forward priced
+            // to the corridor row, which signs nothing).
+            Tx::CorridorSend { .. } => &["sender"],
+            Tx::CorridorMirror { .. } => &["seller"],
+            Tx::CorridorRefuse { .. }
+            | Tx::CorridorSettle { .. }
+            | Tx::CorridorSetUpdate { .. }
+            | Tx::CorridorPartnerUnit { .. }
+            | Tx::CorridorForward { .. } => &[],
         }
     }
 
@@ -1307,50 +1540,78 @@ fn every_transition_states_who_must_sign_it() {
         Tx::RotateFinalize { member: 0 },
         Tx::Exit { member: 0 },
         Tx::ListBeneficiaries { supporter: 0, entries: vec![] },
-        Tx::ApproveSupporter { beneficiary: 0, supporter: 1, approved: true },
-        Tx::Sale { seller: Party::Member(0), buyer: Party::Member(1), amount: 1.0, maturity_epochs: 30 },
-        Tx::DeclareSupply { member: 0, supply: 1.0 },
-        Tx::SetConsensusKey { member: 0, key: Some([9u8; 32]) },
-        Tx::Accept {
-            debtor: Party::Member(0),
-            creditor: Party::Member(1),
-            amount: 1.0,
-            maturity_epochs: 30,
-            arb: None,
-        },
-        Tx::Transfer { contract: 0, new_debtor: 1 },
-        Tx::Settle { contract: 0, amount: 1.0 },
+        Tx::Sale { seller: Party::Member(0), buyer: Party::Member(1), amount: 1.0, maturity_epochs: 30, arb: None },
+        Tx::DeclareSeed { member: 0, seed: 1.0 },
+        Tx::SetConsensusKey { member: 0, key: Some([9u8; 32]), proof: [0u8; 64] },
+        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 1.0, maturity_epochs: 30, arb: None },
+        Tx::repayment(0, 1, 1.0),
         Tx::Extend { contract: 0, new_maturity_epoch: 99 },
         Tx::MarkExpired { contract: 0 },
-        Tx::Cure { contract: 0, amount: 1.0 },
         Tx::ArbAttest { contract: 0, arbiter: 0, amount: 1.0 },
         Tx::Propose { author: 0, kind: ProposalKind::Suspend { member: 1 } },
         Tx::Assent { member: 0, proposal: 0 },
+        Tx::Withdraw { author: 0, proposal: 0 },
         Tx::ForfeitBonds { member: 0 },
+        Tx::CorridorSend {
+            sender: 0,
+            partner: "p".into(),
+            beneficiary: [1u8; 32],
+            amount: 1.0,
+            maturity_epochs: 30,
+            route: vec![],
+        },
+        Tx::CorridorMirror {
+            partner: "p".into(),
+            n: 0,
+            evidence: evidence(),
+            seller: Party::Member(0),
+            maturity_epochs: 30,
+            rate_ppb: 1_000_000_000,
+        },
+        Tx::CorridorRefuse { partner: "p".into(), evidence: evidence() },
+        Tx::CorridorSettle { partner: "p".into(), evidence: evidence() },
+        Tx::CorridorSetUpdate { partner: "p".into(), evidence: evidence() },
+        Tx::CorridorPartnerUnit { partner: "p".into(), evidence: evidence() },
+        Tx::CorridorForward { partner: "p".into(), n: 0, evidence: evidence() },
     ];
-    assert_eq!(alphabet.len(), 20, "the alphabet is twenty transitions");
+    assert_eq!(alphabet.len(), 25, "the alphabet is twenty-three transitions, the sale listed in three forms");
 
     let st = edet_state::state::State::default();
     for tx in &alphabet {
         let signers = who_signs(tx);
         // **A transition nobody signs must be free**, or the bond gate refuses
         // it for having no payer and the crank is unreachable by anybody but a
-        // member willing to pay for a chore that is not theirs.
-        if signers.is_empty() {
+        // member willing to pay for a chore that is not theirs. The one
+        // exception is the corridor forward, priced to the corridor row the
+        // evidence names (`bond::mirror_row`) and free where none can be
+        // (`bond::due_after`), so it is never unpayable.
+        if signers.is_empty() && !matches!(tx, Tx::CorridorForward { .. }) {
             assert_eq!(
                 edet_state::bond::bond_multiple(&st, tx),
                 0.0,
                 "{tx:?} names no signer, so it must cost nothing — otherwise ET-BND-004"
             );
         }
+        if matches!(tx, Tx::CorridorForward { .. }) {
+            assert_eq!(edet_state::bond::bond_multiple(&st, tx), 1.0, "a forward is priced as a mirror is");
+            assert_eq!(
+                edet_state::bond::due(&st, tx, &[]),
+                edet_state::bond::Due::Free,
+                "and free where no row can be vetted"
+            );
+        }
     }
 
     // And the converse, which is the half that would rot silently: exactly
-    // three transitions are permissionless. A fourth appearing here without a
+    // eight transitions are permissionless. One more appearing here without a
     // reason is a free write channel; one disappearing is a crank that now
     // needs a volunteer to fund it.
     let permissionless: Vec<&Tx> = alphabet.iter().filter(|tx| who_signs(tx).is_empty()).collect();
-    assert_eq!(permissionless.len(), 3, "MarkExpired, ForfeitBonds, RotateFinalize — and nothing else");
+    assert_eq!(
+        permissionless.len(),
+        8,
+        "MarkExpired, ForfeitBonds, RotateFinalize and the five corridor cranks — and nothing else"
+    );
 }
 
 /// **A consensus key is a claimed key.** `set_consensus_key` refused a member
@@ -1365,13 +1626,13 @@ fn a_consensus_key_cannot_become_a_member_key() {
     c.validator(0);
     let ck = common::consensus_key(0);
     c.ok(Tx::RegisterGuardians { member: 1, guardians: vec![0, 2], threshold: 2, veto_window_epochs: 30 }, &[key(1)]);
-    c.err(Tx::RotateRequest { member: 1, new_keys: vec![ck] }, &[key(0), key(2)], ET_ADM_DUP_KEY);
+    c.err(Tx::RotateRequest { member: 1, new_keys: vec![ck] }, &[key(0), key(2), ck], ET_ADM_DUP_KEY);
     c.err(
-        Tx::Accept { debtor: Party::Key(ck), creditor: Party::Member(1), amount: 1.0, maturity_epochs: 30, arb: None },
+        Tx::Sale { seller: Party::Member(1), buyer: Party::Key(ck), amount: 1.0, maturity_epochs: 30, arb: None },
         &[ck, key(1)],
         ET_ADM_DUP_KEY,
     );
-    assert!(c.st.add_underwriter(vec![ck], 1.0).is_err(), "nor may a ceremony seat one");
+    assert!(c.st.add_seed_member(vec![ck], 1.0).is_err(), "nor may a ceremony seat one");
     // And the audit refuses a state built with the overlap by hand.
     let mut st = c.st.clone();
     st.key_index.insert(ck, 1);

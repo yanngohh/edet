@@ -1,3 +1,4 @@
+import { mount } from "svelte";
 import App from "./App.svelte";
 import { init, register, getLocaleFromNavigator } from "svelte-i18n";
 
@@ -17,7 +18,7 @@ init({
   initialLocale: get(localizationSettings).locale || getLocaleFromNavigator(),
 });
 
-const app = new App({
+const app = mount(App, {
   target: document.getElementById("app") ?? document.body,
 });
 

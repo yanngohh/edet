@@ -2,8 +2,8 @@
 //
 // Everything else about the device key is reasoning: a Keystore key and a file
 // under `noBackupFilesDir` exist on a device or an emulator and nowhere else,
-// so a unit test on the host would be a test of a mock. Run it with
-// `just android-keystore-test`, which starts the emulator first, and in CI by
+// so a unit test on the host would be a test of a mock. Run it on a handset
+// with `just android-custody-device`, and in CI by
 // `.github/workflows/android-custody.yaml` on every push.
 //
 // Four claims, and the two that matter are the last two: WHERE the blob lives
@@ -87,7 +87,7 @@ class DeviceKeyStoreTest {
      * the Keystore entry does not. Returning null here would tell the vault
      * "fresh device", and the vault would mint a new device key and overwrite
      * the blob — destroying the only thing that could still have decrypted the
-     * sealed seed ring.
+     * sealed secret ring.
      *
      * Mutation that bites: catch the decrypt failure in `DeviceKeyStore.get`
      * and return null.

@@ -51,8 +51,10 @@ export function parseAdmitInput(raw: string): AdmitInput | null {
 
 // ---------------------------------------------- the seller's invitation ----
 
+import { sha256 } from '@noble/hashes/sha2';
+
 import { derivePublicKey, hexToBytes, randomNonce, signDigest } from './crypto';
-import type { InviteWire } from './api';
+import type { CorridorView, InviteWire } from './api';
 
 /**
  * A member's signed invitation to be bought from, minted beside the "pay
@@ -82,14 +84,14 @@ export function inviteMessage(chainId: string, keyHex: string, notAfterSecs: num
 }
 
 /** Sign a fresh invitation with this device's key, void after `notAfterSecs`. */
-export function mintInvite(seed: Uint8Array, chainId: string, notAfterSecs: number): Invite {
-    const keyHex = hex(derivePublicKey(seed));
+export function mintInvite(secret: Uint8Array, chainId: string, notAfterSecs: number): Invite {
+    const keyHex = hex(derivePublicKey(secret));
     const nonceHex = hex(randomNonce());
     return {
         keyHex,
         notAfterSecs,
         nonceHex,
-        signatureHex: hex(signDigest(inviteMessage(chainId, keyHex, notAfterSecs, nonceHex), seed)),
+        signatureHex: hex(signDigest(inviteMessage(chainId, keyHex, notAfterSecs, nonceHex), secret)),
     };
 }
 
@@ -103,15 +105,59 @@ export function inviteWire(inv: Invite): InviteWire {
     };
 }
 
+/** The most hubs a pay code names (`h=`). */
+export const MAX_PAY_HUBS = 8;
+
+/** A chain id a corridor may name (`corridor::path_safe`, at most 256 bytes): what a hub on a pay code must be. */
+const HUB_ID = /^[A-Za-z0-9._~-]{1,256}$/;
+
 /**
- * The "pay me" QR: `edet://pay?c=<chain>&a=<address>&k=<key>&e=<expiry>&n=<nonce>&s=<sig>`.
+ * **The communities that forward to mine**, as the pay code names them
+ * (`h=`): the partners whose own dial on their corridor to this ledger is on,
+ * as this node last saw it (`partner_forwarding`), on a corridor open here, in
+ * id order, at most `MAX_PAY_HUBS`. A payer whose ledger has no corridor to
+ * this one reaches it through one of these (`corridor.ts::planRoute`).
+ */
+export function payHubs(corridors: readonly CorridorView[] | null | undefined): string[] {
+    return [...(corridors ?? [])]
+        .filter((c) => c.status === 'open' && c.partner_forwarding === true && HUB_ID.test(c.partner))
+        .map((c) => c.partner)
+        .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+        .slice(0, MAX_PAY_HUBS);
+}
+
+/**
+ * The "pay me" QR: `edet://pay?c=<chain>&a=<address>&k=<key>&e=<expiry>&n=<nonce>&s=<sig>&v=<set>&h=<hubs>&o=<origin>`.
+ *
+ * `v` is the fingerprint of the validator set the seller's wallet has
+ * confirmed (`lib/vouch.ts`): where the chain id travels, the set a wallet
+ * checks signed answers against travels too, so a newcomer anchors on the
+ * seller they are buying from. It only ever counts when one of the buyer's own
+ * declared nodes serves a set with that fingerprint.
+ *
+ * `h` names the communities that forward to this one (`payHubs`), comma
+ * joined, absent where none does: a payer on a ledger with no corridor here
+ * routes through one of them.
+ *
+ * `o` is the key the account was seated with (`payOrigin`), present only
+ * where the address is not the one `k` derives (a guardian rotation keeps
+ * the address and moves the key): it derives the address, so it is what a
+ * payer names the seller by, and it still reaches the account, which a
+ * rotation never frees.
  *
  * Without an invitation (the vault is locked, or no chain is declared) it is
  * the bare address, which every scanner already reads: a buyer with an
  * account never needs the invitation, and one without falls back to a code
  * shown by hand.
  */
-export function buildPayQrPayload(chainId: string, address: string, invite: Invite | null): string {
+export function buildPayQrPayload(
+    chainId: string,
+    address: string,
+    invite: Invite | null,
+    validatorSet: string | null = null,
+    hubs: readonly string[] = [],
+    origin: string | null = null,
+): string {
     if (!invite) return address;
     const q = new URLSearchParams();
     q.set('c', chainId);
@@ -120,13 +166,109 @@ export function buildPayQrPayload(chainId: string, address: string, invite: Invi
     q.set('e', String(invite.notAfterSecs));
     q.set('n', invite.nonceHex);
     q.set('s', invite.signatureHex);
+    if (validatorSet) q.set('v', validatorSet);
+    const named = hubs.filter((h) => HUB_ID.test(h)).slice(0, MAX_PAY_HUBS);
+    if (named.length > 0) q.set('h', named.join(','));
+    if (origin && /^[0-9a-f]{64}$/i.test(origin)) q.set('o', origin.toLowerCase());
     return `edet://pay?${q.toString()}`;
+}
+
+/**
+ * **The key an account was seated with**, which its address derives from
+ * (`Member.address`): the first key a rotation retired, else its first key.
+ * `null` where neither is served to this reader.
+ */
+export function originKey(member: { keys?: readonly string[] | null; retired_keys?: readonly string[] | null } | null | undefined): string | null {
+    const k = member?.retired_keys?.[0] ?? member?.keys?.[0] ?? null;
+    return typeof k === 'string' && /^[0-9a-f]{64}$/i.test(k) ? k.toLowerCase() : null;
+}
+
+/**
+ * **The `o=` a pay code carries**: the origin key (`originKey`) where the
+ * account's address is not the one `keyHex`, the key the invitation is signed
+ * by, derives on `chainId` (after a rotation); `null` where it is, or where
+ * the origin is not served to this reader (the code then names the address
+ * and the current key, which a payer finds disagree, and says so).
+ */
+export function payOrigin(
+    chainId: string,
+    address: string | null | undefined,
+    keyHex: string,
+    member: { keys?: readonly string[] | null; retired_keys?: readonly string[] | null } | null | undefined,
+): string | null {
+    if (!chainId || !address || addressOfKey(chainId, keyHex) === address.toLowerCase()) return null;
+    const origin = originKey(member);
+    return origin !== null && addressOfKey(chainId, origin) === address.toLowerCase() ? origin : null;
+}
+
+/**
+ * The address a KEY has on chain `chainId`, derived exactly as the ledger
+ * derives it (`State::address_of`): the first 20 bytes of
+ * `sha256("edet-addr-v4" ‖ u64be(len chain) ‖ chain ‖ u64be(len key) ‖ key)`,
+ * `0x`-prefixed hex. An account's address is this of the key it was seated
+ * with, fixed then: a guardian rotation keeps it, and the same key seated on
+ * another ledger is another account with another address.
+ *
+ * What a "pay me" QR's two halves are checked with: it names an address and
+ * carries the seller's key, and a buyer who cannot look the address up names
+ * the seller by a key. A code whose key is not the address's would book the
+ * debt to somebody other than the member the buyer believes they are paying.
+ */
+export function addressOfKey(chainId: string, keyHex: string): string {
+    const chain = new TextEncoder().encode(chainId);
+    const key = hexToBytes(keyHex);
+    const tag = new TextEncoder().encode('edet-addr-v4');
+    const pre = new Uint8Array(tag.length + 8 + chain.length + 8 + key.length);
+    const view = new DataView(pre.buffer);
+    let at = 0;
+    pre.set(tag, at);
+    at += tag.length;
+    view.setBigUint64(at, BigInt(chain.length), false);
+    at += 8;
+    pre.set(chain, at);
+    at += chain.length;
+    view.setBigUint64(at, BigInt(key.length), false);
+    at += 8;
+    pre.set(key, at);
+    return `0x${hex(sha256(pre).slice(0, 20))}`;
+}
+
+/**
+ * **The key a payer names the seller by**: the origin key the code carries
+ * (`o=`, after a rotation), else the key its invitation is signed by. Either
+ * resolves to the account on its ledger; the origin is the one the address
+ * derives from. `null` for a code with no key.
+ */
+export function payeeKeyHex(pay: PayInput): string | null {
+    return pay.origin ?? pay.invite?.keyHex ?? null;
+}
+
+/**
+ * Do a pay payload's two halves name one person? True when it carries no key
+ * (a bare address has nothing to disagree with) or when the key a payer names
+ * the seller by (`payeeKeyHex`: the origin where the code carries one, else
+ * the invitation's) derives the address it names on the code's chain. A buyer
+ * who cannot look the address up names the seller by that key, so a payload
+ * that fails this books the debt to somebody other than the address the buyer
+ * was shown. A code naming no chain is checked against no chain.
+ */
+export function payKeyMatchesAddress(pay: PayInput): boolean {
+    if (!pay.invite) return true;
+    return addressOfKey(pay.chainId ?? '', pay.origin ?? pay.invite.keyHex) === pay.address;
 }
 
 export interface PayInput {
     address: string;
     chainId: string | null;
     invite: Invite | null;
+    /** The validator-set fingerprint the seller's wallet confirmed, if any. */
+    validatorSet: string | null;
+    /** The communities that forward to the seller's (`h=`), as the code names them; empty where it names none. */
+    hubs: string[];
+    /** **The key the account was seated with** (`o=`, hex), where the
+     *  address is not the one the invitation's key derives (after a
+     *  rotation); `null` where the code carries none. */
+    origin: string | null;
 }
 
 /**
@@ -146,10 +288,18 @@ export function parsePayInput(raw: string): PayInput | null {
     const n = (q.get('n') ?? '').toLowerCase();
     const s = (q.get('s') ?? '').toLowerCase();
     const whole = /^[0-9a-f]{64}$/.test(k) && /^\d{1,12}$/.test(e) && /^[0-9a-f]{32}$/.test(n) && /^[0-9a-f]{128}$/.test(s);
+    const v = (q.get('v') ?? '').toLowerCase();
+    // A hub that is no chain id a corridor may name is dropped, never the code.
+    const hubs = [...new Set((q.get('h') ?? '').split(',').filter((h) => HUB_ID.test(h)))].slice(0, MAX_PAY_HUBS);
+    // An origin that is no key is dropped with the invitation it would name.
+    const o = (q.get('o') ?? '').toLowerCase();
     return {
         address,
         chainId: chainId === null || chainId === '' ? null : chainId,
         invite: whole ? { keyHex: k, notAfterSecs: Number(e), nonceHex: n, signatureHex: s } : null,
+        validatorSet: /^[0-9a-f]{64}$/.test(v) ? v : null,
+        hubs,
+        origin: whole && /^[0-9a-f]{64}$/.test(o) ? o : null,
     };
 }
 

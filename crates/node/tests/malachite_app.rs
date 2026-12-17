@@ -8,7 +8,7 @@
 
 use std::time::Duration;
 
-use edet_node::block::{dev_seed, sign_tx};
+use edet_node::block::{dev_secret, sign_tx};
 use edet_node::engine_node::{write_solo_home, EdetApp};
 use edet_state::tx::Tx;
 use edet_state::types::Party;
@@ -17,14 +17,14 @@ use edet_state::types::Party;
 async fn a_live_submission_is_committed_by_malachite_and_read_through_the_shared_node() {
     let dir = std::env::temp_dir().join(format!("edet-malachite-app-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    // 1 sole validator (commits alone) + 1 extra member, so Accept(0 -> 1) has
+    // 1 sole validator (commits alone) + 1 extra member, so Sale(0 -> 1) has
     // two real member ids as parties.
     write_solo_home(&dir, 1).expect("write solo home");
 
     // Consensus only: this test submits in-process through the shared node,
     // exactly as the Tauri IPC command does. The HTTP client API a browser UI
     // needs is `malachite_http.rs`'s subject.
-    let app = EdetApp::at(dir.clone(), None, None);
+    let app = EdetApp::at(dir.clone(), None);
     let handle = app.start_embedded().await.expect("the Malachite node starts");
 
     // A fresh genesis starts at economic epoch 0, but this
@@ -71,14 +71,14 @@ async fn a_live_submission_is_committed_by_malachite_and_read_through_the_shared
             continue;
         }
         let not_after_epoch = current_epoch + edet_kernel::constants::MAX_TX_LIFETIME_EPOCHS;
-        let tx = Tx::Accept {
-            debtor: Party::Member(0),
-            creditor: Party::Member(1),
+        let tx = Tx::Sale {
+            seller: Party::Member(1),
+            buyer: Party::Member(0),
             amount: 40.0,
             maturity_epochs: 30,
             arb: None,
         };
-        // A real signed, trial-sized Accept submitted LIVE (not seeded at
+        // A real signed, trial-sized Sale submitted LIVE (not preloaded at
         // boot) — the same path the app's IPC `submit_tx` takes: verify the
         // signatures, push into the shared mempool the engine's GetValue
         // drains.
@@ -87,11 +87,11 @@ async fn a_live_submission_is_committed_by_malachite_and_read_through_the_shared
             tx,
             edet_node::block::counter_nonce(attempt),
             not_after_epoch,
-            &[dev_seed(0), dev_seed(1)],
+            &[dev_secret(0), dev_secret(1)],
         )
         .expect("sign");
         let queued = edet_node::serve::submit(&handle.node, signed).await;
-        assert!(queued, "a validly signed tx must pass the verified ingress and queue");
+        assert_eq!(queued, Ok(()), "a validly signed tx must pass the verified ingress and queue");
         live_until_epoch = Some(not_after_epoch);
     }
 
@@ -100,6 +100,25 @@ async fn a_live_submission_is_committed_by_malachite_and_read_through_the_shared
 
     assert!(
         (committed_debt - 40.0).abs() < 1e-9,
-        "the live-submitted Accept must be committed by Malachite and visible via the shared node (got debt {committed_debt})",
+        "the live-submitted Sale must be committed by Malachite and visible via the shared node (got debt {committed_debt})",
     );
+}
+
+/// **A node whose consensus port is taken refuses to start**
+/// (`engine_node::refuse_an_unbindable_listen_address`). Upstream's transport
+/// ends quietly on a failed listen, and the node above it runs deaf.
+#[tokio::test]
+async fn a_node_whose_consensus_port_is_taken_refuses_to_start() {
+    const PORT: usize = 28932;
+    let taken = std::net::TcpListener::bind(("127.0.0.1", PORT as u16)).expect("the port is free before the test");
+    let dir = std::env::temp_dir().join(format!("edet-malachite-port-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    edet_node::engine_node::write_solo_home_on(&dir, 1, PORT).expect("write solo home");
+
+    let refused = EdetApp::at(dir.clone(), None).start_embedded().await;
+    drop(taken);
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let why = refused.err().expect("the node refuses to start").to_string();
+    assert!(why.contains(&PORT.to_string()), "naming the address: {why}");
 }

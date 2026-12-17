@@ -75,7 +75,7 @@ class DeviceKeyStore(private val context: Context) {
      * closed, never null**: returning null there would tell the vault "fresh
      * device", and the vault would mint a NEW device key and overwrite the
      * blob — destroying the only thing that could still have decrypted the
-     * sealed seed ring if the fault were transient.
+     * sealed secret ring if the fault were transient.
      */
     fun get(): String? {
         val file = blobFile()
@@ -170,7 +170,7 @@ class DeviceKeyStore(private val context: Context) {
      * phone that has perfectly good Keystore backing.
      *
      * No user authentication requirement: the vault's own passphrase is the
-     * thing that gates use of the seed ring, and requiring a device unlock
+     * thing that gates use of the secret ring, and requiring a device unlock
      * here as well would make the key unavailable to a background refresh that
      * legitimately needs it.
      */

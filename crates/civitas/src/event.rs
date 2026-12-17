@@ -16,6 +16,14 @@ pub struct PersonRecord {
     pub key: String,
     pub address: String,
     pub founder: bool,
+    /// The town's anchor: a founder whose seed is `anchor_seed_pct` of the
+    /// others'. Absent from a tape whose town had none.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub anchor: bool,
+    /// The town's cash supplier (`Card::supplier`). Absent from a tape whose
+    /// town had none.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub supplier: bool,
     pub member: Option<MemberId>,
     /// The card's name, and its text. Both empty for a newcomer until their
     /// card is written.
@@ -34,6 +42,11 @@ pub struct Usage {
     pub output_tokens: u64,
     pub cache_read_input_tokens: u64,
     pub cache_creation_input_tokens: u64,
+    /// **The whole prompt of the largest single call**, fresh, cached and
+    /// written alike: what a provider that bills a long prompt at other rates
+    /// reads its threshold against, which a sum over a day's calls hides.
+    #[serde(default)]
+    pub largest_call_input_tokens: u64,
 }
 
 impl Usage {
@@ -43,6 +56,19 @@ impl Usage {
         self.output_tokens += other.output_tokens;
         self.cache_read_input_tokens += other.cache_read_input_tokens;
         self.cache_creation_input_tokens += other.cache_creation_input_tokens;
+        self.largest_call_input_tokens = self.largest_call_input_tokens.max(other.largest_call_input_tokens);
+    }
+
+    /// One call's usage: its counts, and its whole prompt as the largest.
+    pub fn call(input: u64, output: u64, cache_read: u64, cache_creation: u64) -> Usage {
+        Usage {
+            calls: 1,
+            input_tokens: input,
+            output_tokens: output,
+            cache_read_input_tokens: cache_read,
+            cache_creation_input_tokens: cache_creation,
+            largest_call_input_tokens: input + cache_read + cache_creation,
+        }
     }
 }
 
@@ -85,7 +111,9 @@ pub enum Event {
         /// What the person had READ when this day was written: the square and
         /// the mail up to a sequence, and how many lines of news their note
         /// carried. The day spends these and nothing that arrived after them,
-        /// which only a day lived beside its neighbours' can.
+        /// which only a day lived beside its neighbours' can; a notified
+        /// session, whose note shows none of them, spends nothing of them
+        /// (`World::own_day`).
         ///
         /// Absent from a tape written before days were lived together, where
         /// nothing could arrive in between: the world as the day applies IS

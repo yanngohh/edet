@@ -79,14 +79,16 @@ export const TOUR_TARGETS = {
     drawerReceivables: '[data-tour="drawer-receivables"]',
     drawerCommunity: '[data-tour="drawer-community"]',
     drawerSupport: '[data-tour="drawer-support"]',
+    drawerNetwork: '[data-tour="drawer-network"]',
     drawerSettings: '[data-tour="drawer-settings"]',
+    drawerHelp: '[data-tour="drawer-help"]',
 } as const;
 
 /** Translate a key lazily so the tour uses the current locale on replay. */
-function t(key: string, fallback: string): string {
+function t(key: string, fallback: string, values?: Record<string, string | number>): string {
     try {
         const translator = get(_);
-        return translator(key, { default: fallback });
+        return translator(key, { default: fallback, values });
     } catch {
         return fallback;
     }
@@ -166,6 +168,7 @@ export async function runTour(host: TourHost): Promise<void> {
             titleDefault: string;
             textKey: string;
             textDefault: string;
+            textValues?: Record<string, string | number>;
             target?: string;
             on?: 'top' | 'bottom' | 'left' | 'right';
             /** Prepare the UI so `target` is on-screen, then resolve. */
@@ -190,7 +193,7 @@ export async function runTour(host: TourHost): Promise<void> {
                 titleDefault: 'Welcome to edet',
                 textKey: 'tour.welcome.text',
                 textDefault:
-                    "Let's take a quick look at your wallet, your community, and where to find settings.",
+                    "Let's take a quick look at your wallet, your community, and where to find help.",
                 prepare: atWallet,
             },
             {
@@ -201,7 +204,7 @@ export async function runTour(host: TourHost): Promise<void> {
                 titleDefault: 'Your identity',
                 textKey: 'tour.walletHeader.text',
                 textDefault:
-                    'This is who you are on the community ledger: your avatar, your local display name, and your membership status.',
+                    "This is who you are on the community ledger: your avatar, your local display name, and your account's status.",
                 prepare: atWallet,
             },
             {
@@ -212,7 +215,7 @@ export async function runTour(host: TourHost): Promise<void> {
                 titleDefault: 'Get paid',
                 textKey: 'tour.walletQr.text',
                 textDefault:
-                    'Selling something? The buyer scans this QR (or types your address) to record the purchase — the debt they take from you IS the payment.',
+                    'Selling something? The buyer scans this QR (or types your address) to record the purchase, and you are paid at once: from their negative debt, from the community as far as it covers them, and past that with an IOU they owe you.',
                 prepare: atWallet,
             },
             {
@@ -220,10 +223,10 @@ export async function runTour(host: TourHost): Promise<void> {
                 target: TOUR_TARGETS.walletMetrics,
                 on: 'top',
                 titleKey: 'tour.walletMetrics.title',
-                titleDefault: 'Your standing at a glance',
+                titleDefault: 'Your figures at a glance',
                 textKey: 'tour.walletMetrics.text',
                 textDefault:
-                    'These cards show what the community backs you for, what you owe, and who is backing you. Each card has a help icon with a plain-English explanation.',
+                    "These cards show your debt — above zero what you owe, below zero a negative debt the community owes you, spendable with any member — what the community covers you for, and how many newcomers you can bring in. Negative debt you hold keeps its value, at the community's risk. Each card has a help icon with a plain-English explanation.",
                 prepare: atWallet,
             },
             {
@@ -234,7 +237,7 @@ export async function runTour(host: TourHost): Promise<void> {
                 titleDefault: 'Record a transaction',
                 textKey: 'tour.transactions.text',
                 textDefault:
-                    'Record a purchase here. It first clears what the seller already owes — to you, then through their support circle — and only the remainder becomes your new debt.',
+                    'Record a purchase here. It pays the seller at once — your negative debt first, then the community as far as it covers you, then an IOU the seller holds.',
                 prepare: atDrawer(1),
             },
             {
@@ -245,7 +248,7 @@ export async function runTour(host: TourHost): Promise<void> {
                 titleDefault: 'Debts you owe',
                 textKey: 'tour.contracts.text',
                 textDefault:
-                    'Contracts track your open debts and their maturity. They clear as you trade — sell to your creditor and the mutual debt settles by itself. The only thing left to file is a maturity extension.',
+                    'Your open debts, to whom, and when each falls due. What you are paid pays them down.',
                 prepare: atDrawer(2),
             },
             {
@@ -256,7 +259,7 @@ export async function runTour(host: TourHost): Promise<void> {
                 titleDefault: 'Owed to you',
                 textKey: 'tour.receivables.text',
                 textDefault:
-                    'The mirror view: contracts where you are the creditor, with the actions a creditor has — including marking an overdue debt as defaulted.',
+                    'What members owe you: paid to you from what their debtor is paid later, or paid down when you buy from them. An IOU unpaid past its date is marked a default automatically, and arbitration panels you sit on are listed here while their window is open.',
                 prepare: atDrawer(3),
             },
             {
@@ -278,19 +281,38 @@ export async function runTour(host: TourHost): Promise<void> {
                 titleDefault: 'Support circle',
                 textKey: 'tour.support.text',
                 textDefault:
-                    'Choose whose debts your sales help clear, and approve the supporters who list you. This is the cascade that makes selling clear debt.',
+                    'Choose whom a share of your sales pays, and see who shares theirs with you: it pays down what they owe, and never more.',
                 prepare: atDrawer(5),
+            },
+            {
+                id: 'drawer-network',
+                target: TOUR_TARGETS.drawerNetwork,
+                on: 'right',
+                titleKey: 'tour.network.title',
+                titleDefault: 'The network',
+                textKey: 'tour.network.text',
+                textDefault: 'Its nodes, whether they agree, and the validators whose signatures your wallet believes.',
+                prepare: atDrawer(12),
             },
             {
                 id: 'drawer-settings',
                 target: TOUR_TARGETS.drawerSettings,
                 on: 'right',
                 titleKey: 'tour.settings.title',
-                titleDefault: 'Settings and recovery',
+                titleDefault: 'Settings',
                 textKey: 'tour.settings.text',
-                textDefault:
-                    'Language, theme, number formats, node connection, and account recovery (guardians). You can replay this tour from here at any time.',
+                textDefault: 'Language, theme, number formats, your node connection, and your guardians.',
                 prepare: atDrawer(10),
+            },
+            {
+                id: 'drawer-help',
+                target: TOUR_TARGETS.drawerHelp,
+                on: 'right',
+                titleKey: 'tour.help.title',
+                titleDefault: 'Help',
+                textKey: 'tour.help.text',
+                textDefault: 'What each word in the wallet means, and this tour again, any time.',
+                prepare: atDrawer(13),
             },
         ];
 
@@ -311,7 +333,7 @@ export async function runTour(host: TourHost): Promise<void> {
                 id: spec.id,
                 attachTo: spec.target ? { element: spec.target, on: spec.on ?? 'bottom' } : undefined,
                 title: t(spec.titleKey, spec.titleDefault),
-                text: t(spec.textKey, spec.textDefault),
+                text: t(spec.textKey, spec.textDefault, spec.textValues),
                 // Shepherd awaits `beforeShowPromise` before rendering the
                 // step; use it to open the drawer / switch section so the
                 // `attachTo` selector actually resolves.

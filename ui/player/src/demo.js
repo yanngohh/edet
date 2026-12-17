@@ -75,7 +75,7 @@ export function createDemo() {
     introduced_by: i < 5 ? null : i % 5,
     joined_tick: i < 36 ? 1 : (i - 35) * 5,
     retired: null,
-    card: `${name} is a ${trades[i % trades.length]}. ${i < 5 ? "A founding underwriter, they put their own declared supply behind the community." : "They trade with neighbors and build capacity through the obligations they repay."} This persona and its decisions are authored for the illustrative demo.`,
+    card: `${name} is a ${trades[i % trades.length]}. ${i < 5 ? "A founding seed member, they put their own declared seed behind the community." : "They trade with neighbors and build capacity through the obligations they repay."} This persona and its decisions are authored for the illustrative demo.`,
   }));
   const days = Array.from({ length: 60 }, (_, index) => {
     const t = index + 1;
@@ -124,14 +124,14 @@ export function createDemo() {
         outstanding: status === "settled" || status === "cured" ? 0 : original,
         maturity_epoch: birth + 10,
         status,
-        insured: id % 4 !== 0 && birth > 6,
+        covered: id % 4 !== 0 && birth > 6,
       };
     });
     const members = persons.slice(0, count).map((p, i) => ({
       id: i + 1,
       person: i,
       status: "active",
-      supply: i < 5 ? 960000 : 0,
+      seed: i < 5 ? 960000 : 0,
       capacity:
         t === 1
           ? 0
@@ -164,7 +164,6 @@ export function createDemo() {
             act: {
               act: "offer",
               describe: `Offered goods to ${names[recipient]}`,
-              paid_with: "value",
             },
             result: { result: "applied" },
             says: "Offer recorded on the ledger",
@@ -210,8 +209,8 @@ export function createDemo() {
     // below is one the real ledger returns, and the player reads its English
     // out of the wallet's own locale rather than out of this file. The shapes
     // are authored like everything else here — one member whose writes keep
-    // meeting the operation bond, and settlements tried before maturity once
-    // the crisis starts.
+    // meeting the operation bond, and repayments of more than was owed signed
+    // once the crisis starts.
     const bound = 3;
     const refused = [];
     if (t % 5 === 0 && t > 5)
@@ -222,9 +221,9 @@ export function createDemo() {
       });
     if (crisis && t % 3 === 1)
       refused.push({
-        act: { act: "settle", describe: "Settled what is outstanding on #12" },
-        result: { result: "refused", code: "ET-CTR-006" },
-        says: "refused by the ledger: ET-CTR-006",
+        act: { act: "sign", describe: "Signed a repayment below the installment floor with no bond left on #12" },
+        result: { result: "refused", code: "ET-BND-001" },
+        says: "refused by the ledger: ET-BND-001",
       });
     if (refused.length) events.push({ event: "day", person: bound, refused, acts: [] });
     return {

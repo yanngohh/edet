@@ -3,7 +3,7 @@
 //!
 //! One `Chain` rather than one per file, because the suites disagreed about
 //! what a community was and the disagreement hid things: a probe written
-//! against a fixture with no underwriters is measuring a community where zero
+//! against a fixture with no seed members is measuring a community where zero
 //! is absorbing, and every capacity assertion in it passes for the wrong
 //! reason. Here a community is founded the one way §Adoption describes — people
 //! willing to stand behind it, no graph — and standing is earned by trading.
@@ -32,8 +32,8 @@ use edet_state::types::*;
 pub use edet_swarm::driver::{bonded_dud, epochs, witness_conserved, Audit, Driver};
 pub use edet_swarm::keys::{consensus_key, member_key as key, stranger_key};
 
-/// What a founding underwriter declares, in denomination units.
-pub const SUPPLY: f64 = 2500.0;
+/// What a founding seed member declares, in denomination units.
+pub const SEED: f64 = 2500.0;
 /// A maturity comfortably inside every horizon bound.
 pub const MATURITY: u64 = 30;
 
@@ -54,23 +54,50 @@ impl std::ops::DerefMut for Chain {
 }
 
 impl Chain {
-    /// `k` founding underwriters, each declaring `SUPPLY`, then `m` ordinary
+    /// `k` founding seed members, each declaring `SEED`, then `m` ordinary
     /// accounts. No stakes: a community begins with people willing to stand
     /// behind it, not with a graph.
     pub fn founded(k: usize, m: usize) -> Self {
-        Self::founded_with(&vec![SUPPLY; k], m)
+        Self::founded_with(&vec![SEED; k], m)
     }
 
-    /// The same, with the founding supplies named one by one.
-    pub fn founded_with(supplies: &[f64], m: usize) -> Self {
+    /// The same, with the founding seeds named one by one.
+    pub fn founded_with(seeds: &[f64], m: usize) -> Self {
         let mut st = State::default();
-        for (i, &s) in supplies.iter().enumerate() {
-            st.add_underwriter(vec![key(i)], s).expect("founding underwriter");
+        for (i, &s) in seeds.iter().enumerate() {
+            st.add_seed_member(vec![key(i)], s).expect("founding seed member");
         }
-        for i in supplies.len()..supplies.len() + m {
+        for i in seeds.len()..seeds.len() + m {
             st.new_account(vec![key(i)]);
         }
+        // **One rule at a time.** With the rule on, the negative debt a test's
+        // sellers hold pays every leg a default writes, so no seed member's
+        // loss could be measured where it stands. The rule has its own suite
+        // (`lapse.rs`), which founds with it on.
+        st.params.lapse = false;
+        // **And φ off**, for the same reason: at its genesis half every stake
+        // a fixture places carries half of what its payer may confer, and the
+        // figures a probe states are its rule's, not φ's. φ has its own suite
+        // (`fraction.rs`), which founds with it at the genesis value.
+        st.params.stake_fraction = 1.0;
         Chain(Driver::new(st))
+    }
+
+    /// The registration of `consensus_key(i)` for `member`, with the proof that
+    /// key's secret gives for this chain and the member's address
+    /// (`Tx::SetConsensusKey`).
+    pub fn set_key(&self, member: MemberId, i: usize) -> Tx {
+        let address = self.st.members.get(&member).and_then(|m| m.address).unwrap_or_default();
+        Tx::SetConsensusKey {
+            member,
+            key: Some(consensus_key(i)),
+            proof: edet_swarm::keys::consensus_proof(i, &self.st.chain_id, &address),
+        }
+    }
+
+    /// The retirement of `member`'s registered consensus key.
+    pub fn clear_key(member: MemberId) -> Tx {
+        Tx::SetConsensusKey { member, key: None, proof: [0u8; 64] }
     }
 
     /// Designate `id` a founding validator. Ordering the chain and funding it
@@ -137,9 +164,9 @@ impl Chain {
     pub fn lend(&mut self, creditor: MemberId, debtor: MemberId, amount: f64) -> ContractId {
         let id = self.st.next_contract;
         self.ok(
-            Tx::Accept {
-                debtor: Party::Member(debtor),
-                creditor: Party::Member(creditor),
+            Tx::Sale {
+                seller: Party::Member(creditor),
+                buyer: Party::Member(debtor),
                 amount,
                 maturity_epochs: MATURITY,
                 arb: None,
@@ -149,9 +176,12 @@ impl Chain {
         id
     }
 
-    pub fn settle(&mut self, contract: ContractId, amount: f64) {
+    /// The debtor of `contract` repays `amount` by selling it to the creditor:
+    /// a sale for no term, a repayment when it nets entirely against everything
+    /// the debtor owes that creditor.
+    pub fn repay(&mut self, contract: ContractId, amount: f64) {
         let c = self.st.contracts[&contract].clone();
-        self.ok(Tx::Settle { contract, amount }, &[key(c.debtor as usize), key(c.creditor as usize)]);
+        self.ok(Tx::repayment(c.debtor, c.creditor, amount), &[key(c.debtor as usize), key(c.creditor as usize)]);
     }
 
     /// The whole round trip that confers standing: `creditor` lends to
@@ -159,8 +189,14 @@ impl Chain {
     /// capacity, which is why every fixture that needs standing calls it
     /// rather than writing an edge directly.
     pub fn back(&mut self, creditor: MemberId, debtor: MemberId, amount: f64) {
-        let c = self.lend(creditor, debtor, amount);
-        self.settle(c, amount);
+        // A balance the debtor holds pays its purchase first, and only a debt
+        // repaid stakes: so the purchase is `amount` on top of that balance,
+        // and what the debtor then repays, and is staked for, is exactly
+        // `amount`. A member that has sold to the newcomers it invited holds
+        // one (`sale::guarantee`).
+        let held = State::from_minor(self.st.members[&debtor].pos);
+        let c = self.lend(creditor, debtor, amount + held);
+        self.repay(c, amount);
     }
 
     /// Advance past `contract`'s maturity and let the epoch crank do its work.
@@ -225,4 +261,12 @@ impl Chain {
         }
         panic!("the gate never denied — headroom is unbounded");
     }
+}
+
+/// A repayment of `amount` on `contract`: its debtor sells to its creditor, a
+/// sale for no term, a repayment when it nets entirely against what the debtor owes them, the row due
+/// earliest first.
+pub fn repay_tx(st: &State, contract: ContractId, amount: f64) -> Tx {
+    let c = &st.contracts[&contract];
+    Tx::repayment(c.debtor, c.creditor, amount)
 }

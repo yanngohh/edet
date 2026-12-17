@@ -9,7 +9,9 @@
     import { Icon } from '@smui/common';
 
     import ContractCard from '../contracts/ContractCard.svelte';
+    import Explain from '../../components/Explain.svelte';
     import OpenOffers from '../../components/OpenOffers.svelte';
+    import OutgoingSends from '../../components/OutgoingSends.svelte';
     import RecordTrade from './RecordTrade.svelte';
     import { contractsList, listTruncation } from '../../lib/node';
     import { currentActorId, pendingIdentity } from '../../lib/actors';
@@ -32,7 +34,16 @@
     <RecordTrade on:close={() => (creating = false)} />
 {:else}
     <div class="main-container flex-column">
+        <!-- The history is the ledger's rows, and every purchase writes one: a
+             closed record where the balance paid it all (`owed: 'paid'`). A
+             repayment in kind writes none; it shows on the IOU it pays. -->
+        <Explain summary={$_('transactions.historySummary', { default: 'Every purchase is listed here.' })}>
+            {$_('transactions.historyNote', {
+                default: 'One paid in full, from what the seller owes the buyer and negative debt, is a closed record; one that books something is a contract — a debt to the community, or an IOU. A sale that pays down an IOU shows on the IOU it pays.',
+            })}
+        </Explain>
         <OpenOffers />
+        <OutgoingSends />
         <h3 class="section-title">{$_('transactions.history', { default: 'Your transaction history' })}</h3>
         {#if $listTruncation['/contracts']}
             <p class="truncated">
@@ -67,7 +78,7 @@
         class="fab-add"
         aria-label={$_('transactions.purchase', { default: 'Record a purchase' })}
         title={$_('transactions.purchase', { default: 'Record a purchase' })}
-        on:click={() => (me === null && !keyed ? resumeActorChoice() : (creating = true))}
+        onclick={() => (me === null && !keyed ? resumeActorChoice() : (creating = true))}
     >
         <Icon class="material-icons">add</Icon>
     </Fab>
@@ -77,8 +88,10 @@
     .main-container {
         width: 100%;
         padding: 16px;
+        /* Clear of the FAB below (`global.css`). */
+        padding-bottom: var(--edet-fab-clear);
         box-sizing: border-box;
-        gap: 16px;
+        gap: 14px;
         max-width: var(--edet-column);
     }
     .section-title {

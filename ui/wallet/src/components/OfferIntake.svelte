@@ -1,9 +1,15 @@
 <script lang="ts">
     /**
-     * Where a seller takes in a buyer's code: the camera, or the code's text
-     * pasted in. Each code is parsed and checked here (`lib/offer.ts`) before
+     * Where a seller takes in a buyer's code: the field with the camera
+     * beside it, or the code's text pasted in. Each code is parsed and checked here (`lib/offer.ts`) before
      * it is shown for review, so what the card renders is what the buyer
      * signed; a code that fails says why and is dropped.
+     *
+     * **A recovery request comes in here too, and only here** (`lib/recovery.ts`):
+     * a ledger frozen for good is re-founded on its seed members' signatures,
+     * and nothing in the app offers that. The card shows while the request is
+     * on screen and keeps nothing once dismissed; the field's own words stay
+     * the seller's.
      */
     import { _ } from 'svelte-i18n';
     import Explain from './Explain.svelte';
@@ -11,19 +17,18 @@
     import Textfield from '@smui/textfield';
 
     import QrScanner from './QrScanner.svelte';
+    import ScanIconButton from './ScanIconButton.svelte';
     import ScannedOfferCard from './ScannedOfferCard.svelte';
+    import RecoveryRequestCard from './RecoveryRequestCard.svelte';
     import { addScannedOffer, parseOffer, scannedOffers, verifyOffer, type OfferProblem } from '../lib/offer';
-    import { networkView } from '../lib/node';
-    import { currentActorId, heldSeed } from '../lib/actors';
+    import { parseRecoveryRequest, recoveryRequest } from '../lib/recovery';
+    import { myMember, networkView } from '../lib/node';
+    import { currentActorId, heldSecret } from '../lib/actors';
     import { chainIdOrReport } from '../lib/submit';
     import { bytesToHex, derivePublicKey } from '../lib/crypto';
     import { errorStore } from '../common/errorStore';
 
-    /** Buttons only, for a corner of another screen; the intro stays on Requests. */
-    export let compact = false;
-
     let scanning = false;
-    let pasting = false;
     let text = '';
 
     $: me = $currentActorId;
@@ -40,54 +45,84 @@
                 return $_('offers.notForMe', { default: 'This code names a different seller.' });
             case 'expired':
                 return $_('offers.expired', { default: 'This code has expired. Ask the buyer for a new one.' });
+            case 'too-long':
+                return $_('offers.tooLong', {
+                    default: 'This code stays open longer than the ledger accepts, so it cannot be recorded. If a new day has just begun on the ledger, try again in a moment; otherwise ask the buyer for a new one.',
+                });
         }
     }
 
     function take(raw: string) {
+        const req = parseRecoveryRequest(raw);
+        if (req) {
+            recoveryRequest.set(req);
+            text = '';
+            return;
+        }
         const offer = parseOffer(raw);
         if (!offer) {
-            errorStore.pushError($_('offers.badCode', { default: 'That is not a buyer’s code.' }));
+            errorStore.pushError(
+                /^\s*edet:\/\/recovery\?/i.test(raw)
+                    ? $_('recovery.badCode', {
+                          default: 'That recovery request cannot be read whole. Ask whoever sent it for the code again.',
+                      })
+                    : $_('offers.badCode', { default: 'That is not a buyer’s code.' }),
+            );
             return;
         }
         const chainId = chainIdOrReport();
         if (chainId === null) return;
-        const seed = me === null ? null : heldSeed(me);
-        const keyHex = seed ? bytesToHex(Uint8Array.from(derivePublicKey(seed))) : '';
-        const r = verifyOffer(offer, { chainId, epoch: $networkView?.epoch ?? 0, me: { member: me, keyHex } });
+        const secret = me === null ? null : heldSecret(me);
+        const keyHex = secret ? bytesToHex(Uint8Array.from(derivePublicKey(secret))) : '';
+        // Every key that names this member, the ones a rotation retired too: a
+        // buyer names the seller by the key it was seated with after one.
+        const keys = me !== null && $myMember?.id === me ? [...($myMember.keys ?? []), ...($myMember.retired_keys ?? [])] : [];
+        const r = verifyOffer(offer, { chainId, epoch: $networkView?.epoch, me: { member: me, keyHex, keys } });
         if (!r.ok) {
             errorStore.pushError(problemText(r.problem));
             return;
         }
         addScannedOffer(r.verified);
         text = '';
-        pasting = false;
     }
 </script>
 
-<div class="intake" class:compact>
-    {#if !compact}
-        <Explain summary={$_('offers.introSummary', { default: 'Somebody with no account yet is buying from you.' })}>
-            {$_('offers.intro', {
-                default:
-                    'Their purchase arrives here when they scanned your QR, or as a code they show you. It is already signed; your signature creates their account and books the debt at once.',
-            })}
-        </Explain>
-    {/if}
-    <div class="buttons">
-        <Button variant={compact ? 'outlined' : 'raised'} disabled={me === null} on:click={() => (scanning = true)}>
-            <Label>{$_('offers.scan', { default: 'Scan a buyer’s code' })}</Label>
-        </Button>
-        <Button variant="outlined" disabled={me === null} on:click={() => (pasting = !pasting)}>
-            <Label>{$_('offers.pasteToggle', { default: 'Paste a code instead' })}</Label>
-        </Button>
-    </div>
-    {#if pasting}
-        <div class="paste">
-            <Textfield textarea label={$_('offers.pasteLabel', { default: 'Buyer’s code' })} bind:value={text} style="width: 100%;" />
-            <Button variant="raised" disabled={!text.trim()} on:click={() => take(text)}>
-                <Label>{$_('offers.add', { default: 'Add' })}</Label>
-            </Button>
+<div class="intake">
+    <Explain summary={$_('offers.introSummary', { default: 'A buyer with no account yet may show you a code: take it in here.' })}>
+        {$_('offers.intro', {
+            default:
+                'Their purchase arrives here when they scanned your QR, or as a code they show you. It is already signed; your signature creates their account and records the purchase at once.',
+        })}
+    </Explain>
+    <div class="paste">
+        <div class="code-row">
+            <Textfield
+                disabled={me === null}
+                label={$_('offers.pasteLabel', { default: 'Buyer’s code' })}
+                bind:value={text}
+                style="flex: 1; min-width: 0;"
+                input$spellcheck="false"
+                input$autocapitalize="off"
+            />
+            <ScanIconButton
+                label={$_('offers.scan', { default: 'Scan a buyer’s code' })}
+                disabled={me === null}
+                on:click={() => (scanning = true)}
+            />
         </div>
+        {#if text.trim()}
+            <div class="button-stack">
+                <Button variant="raised" onclick={() => take(text)}>
+                    <Label>{$_('offers.add', { default: 'Add' })}</Label>
+                </Button>
+            </div>
+        {/if}
+    </div>
+    {#if $recoveryRequest}
+        <!-- Keyed, so a request scanned over another starts its card afresh. -->
+        {#key $recoveryRequest}
+            <RecoveryRequestCard request={$recoveryRequest} />
+        {/key}
     {/if}
     {#each $scannedOffers as v (v.digestHex)}
         <ScannedOfferCard verified={v} />
@@ -111,15 +146,14 @@
         flex-direction: column;
         gap: 10px;
     }
-    .buttons {
-        display: flex;
-        gap: 8px;
-        flex-wrap: wrap;
-    }
     .paste {
         display: flex;
         flex-direction: column;
         gap: 8px;
-        align-items: flex-start;
+    }
+    .code-row {
+        display: flex;
+        align-items: flex-end;
+        gap: 2px;
     }
 </style>

@@ -20,6 +20,7 @@
   let mode = "3d",
     stakes = true,
     contracts = false,
+    medium = true,
     // The scene turns on its own until the machine says it cannot afford to.
     orbit = true,
     autoStopped = false;
@@ -47,8 +48,14 @@
   let visible = true;
   // The canvas cannot read a CSS variable, so the palette is read off the
   // document and kept in step with the theme: orange for a member on black,
-  // purple on white, with the second accent for an underwriter.
-  let colors = { member: [255, 106, 51], underwriter: [180, 120, 216], default: [255, 93, 108], inactive: [128, 128, 128] };
+  // purple on white, with the second accent for a seed member.
+  let colors = {
+    member: [255, 106, 51],
+    seedMember: [180, 120, 216],
+    default: [255, 93, 108],
+    inactive: [128, 128, 128],
+    negative: [79, 209, 197],
+  };
   const cssRgb = (name, fallback) => {
     if (typeof getComputedStyle === "undefined") return fallback;
     const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -62,9 +69,10 @@
     panel = getComputedStyle(document.documentElement).getPropertyValue("--panel").trim() || panel;
     colors = {
       member: cssRgb("--mint", colors.member),
-      underwriter: cssRgb("--lavender", colors.underwriter),
+      seedMember: cssRgb("--lavender", colors.seedMember),
       default: cssRgb("--coral", colors.default),
       inactive: cssRgb("--muted", colors.inactive),
+      negative: cssRgb("--teal", colors.negative),
     };
   }
   $: if (theme !== undefined) {
@@ -81,6 +89,7 @@
   const rgba = (rgb, alpha) => `rgba(${rgb.join(",")},${alpha})`;
   $: maxCapacity = scales.capacity;
   $: maxStake = scales.stake;
+  $: maxNegative = scales.negative ?? 1;
   $: if (day) {
     hovered = null;
     hoveredSat = null;
@@ -99,6 +108,7 @@
     mode;
     stakes;
     contracts;
+    medium;
     zoom;
     rotation;
     tilt;
@@ -243,10 +253,10 @@
         line(
           a,
           b,
-          c.status === "expired" ? colors.default : colors.underwriter,
+          c.status === "expired" ? colors.default : colors.seedMember,
           relevant ? 0.43 : 0.045,
           1,
-          !c.insured,
+          !c.covered,
         );
       }
     if (stakes)
@@ -278,8 +288,8 @@
     for (const p of projected) {
       const member = p.m;
       const color =
-        member.supply > 0
-          ? colors.underwriter
+        member.seed > 0
+          ? colors.seedMember
           : member.status === "active"
             ? colors.member
             : colors.inactive;
@@ -287,6 +297,17 @@
       p.radius = radius;
       const focused = member.id === focus;
       const alpha = focus == null || neighbors.has(member.id) ? 1 : 0.18;
+      // **Negative debt, around the node.** A halo whose width is the
+      // member's negative debt, on its own scale fixed across the tape: what
+      // the community owes them, beside the capacity the node's size is.
+      let halo = radius;
+      if (medium && member.negative_debt > 0) {
+        halo = radius + (2 + 9 * Math.sqrt(member.negative_debt / maxNegative)) * p.scale;
+        ctx.fillStyle = rgba(colors.negative, 0.3 * alpha);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, halo, 0, Math.PI * 2);
+        ctx.fill();
+      }
       // **The flat view is drawn flat.** Depth shading in a view with no depth
       // is decoration that reads as data — a lit sphere looks nearer than a
       // dull one, and nothing here is nearer. In 3D the shading IS the depth
@@ -345,15 +366,40 @@
           ctx.stroke();
         }
       }
+      // **The levy, as dashed rings.** Teal: the levy has lent part of this
+      // member's negative debt and it is owed back. Coral: a member that stood
+      // behind a default, as a seed member or as the defaulter's inviter, owes
+      // back what the levy lent on its share. The levy takes from every holder
+      // by what each holds and the ledger keeps no pair, so no line joins a
+      // lender to a borrower.
+      if (medium && (member.levied > 0 || member.owed_back > 0)) {
+        const at = Math.max(halo, radius + 5);
+        ctx.save();
+        ctx.setLineDash([3, 3]);
+        ctx.lineWidth = 1.4;
+        if (member.levied > 0) {
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, at + 3, 0, Math.PI * 2);
+          ctx.strokeStyle = rgba(colors.negative, alpha * 0.95);
+          ctx.stroke();
+        }
+        if (member.owed_back > 0) {
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, at + 8, 0, Math.PI * 2);
+          ctx.strokeStyle = rgba(colors.default, alpha * 0.95);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
       if (
         focused ||
-        (focus == null && (member.supply > 0 || member.open_default > 0 || member.id % 9 === 0))
+        (focus == null && (member.seed > 0 || member.open_default > 0 || member.id % 9 === 0))
       ) {
         labels.push({
           p,
           radius,
           focused,
-          priority: focused ? 3 : member.open_default > 0 ? 2 : member.supply > 0 ? 1 : 0,
+          priority: focused ? 3 : member.open_default > 0 || member.owed_back > 0 ? 2 : member.seed > 0 ? 1 : 0,
         });
       }
     }
@@ -547,9 +593,10 @@
     <div class="segmented" aria-label="Network dimension"><button class:active={mode === '3d'} on:click={() => mode = '3d'} aria-pressed={mode === '3d'}>3D view</button><button class:active={mode === '2d'} on:click={() => mode = '2d'} aria-pressed={mode === '2d'}>2D</button></div>
   </div>
   <div class="layer-bar">
-    <span class="layer-caption">Show connections</span>
+    <span class="layer-caption">Show</span>
     <button class:enabled={stakes} on:click={() => stakes = !stakes} aria-pressed={stakes}><span class="layer-dot mint"></span>Backings <span class="layer-check">{stakes ? '✓' : '+'}</span></button>
     <button class:enabled={contracts} on:click={() => contracts = !contracts} aria-pressed={contracts}><span class="layer-dot lavender"></span>Contracts <span class="layer-check">{contracts ? '✓' : '+'}</span></button>
+    <button class:enabled={medium} on:click={() => medium = !medium} aria-pressed={medium}><span class="layer-dot teal"></span>Negative debt &amp; levy <span class="layer-check">{medium ? '✓' : '+'}</span></button>
 
   </div>
   <!-- The spatial camera is a custom keyboard-operated application; the People list supplies semantic member controls. -->
@@ -566,8 +613,11 @@
     {/if}
     {#if hoverMember && !drag}
       <div class="network-tooltip" style:left="{Math.max(8, Math.min(pointer.x + 18, width - 222))}px" style:top="{Math.max(8, Math.min(pointer.y + 18, height - 120))}px">
-        <strong>{shortName(run, hoverMember.person)}</strong><span>{hoverMember.supply > 0 ? 'Underwriter' : 'Community member'}</span>
+        <strong>{shortName(run, hoverMember.person)}</strong><span>{hoverMember.seed > 0 ? 'Seed member' : 'Community member'}</span>
         <div>Capacity <b>{money(hoverMember.capacity)}</b></div><div>Outstanding debt <b>{money(hoverMember.debt)}</b></div>
+        {#if hoverMember.negative_debt > 0}<div>Negative debt <b>{money(hoverMember.negative_debt)}</b></div>{/if}
+        {#if hoverMember.levied > 0}<div>Lent by the levy <b>{money(hoverMember.levied)}</b></div>{/if}
+        {#if hoverMember.owed_back > 0}<div class="coral-text">Owes back to members <b>{money(hoverMember.owed_back)}</b></div>{/if}
         {#if hoverMember.open_default > 0}<div class="coral-text">In default <b>{money(hoverMember.open_default)}</b></div>{/if}
       </div>
     {/if}
@@ -579,7 +629,7 @@
       <button class="icon-button" class:active={orbit} title={autoStopped ? 'Auto rotate — stopped itself: this scene costs more to draw than the page can spare' : 'Auto rotate'} aria-label="Auto rotate" aria-pressed={orbit} disabled={reducedMotion || mode === '2d'} on:click={() => { orbit = !orbit; if (orbit) { watch = orbitRested(); autoStopped = false; } }}><Icon name="globe" size={16} /></button>
     </div>
   </div>
-  <div class="network-legend"><span><i class="legend-node mint"></i>Member</span><span><i class="legend-node lavender"></i>Underwriter</span><span><i class="legend-node default"></i>In default</span><span><i class="legend-node waiting"></i>No account yet</span>{#if contracts}<span><i class="contract-line"></i>Contract · dashed = uninsured</span>{/if}<span class="legend-scale" use:hint={"Capacity and backing widths use fixed scales across the tape. Perspective affects apparent size; use 2D for comparisons. Zero-capacity nodes keep a minimum radius."}>Node size = individual capacity <Icon name="info" size={13} /></span></div>
+  <div class="network-legend"><span><i class="legend-node mint"></i>Member</span><span><i class="legend-node lavender"></i>Seed member</span><span><i class="legend-node default"></i>In default</span><span><i class="legend-node waiting"></i>No account yet</span>{#if contracts}<span><i class="contract-line"></i>Contract · dashed = uncovered</span>{/if}{#if medium}<span><i class="legend-halo"></i>Negative debt held</span><span><i class="legend-ring lent"></i>Lent by the levy</span><span><i class="legend-ring owes"></i>Owes back to members</span>{/if}<span class="legend-scale" use:hint={"Capacity, negative debt and backing widths use fixed scales across the tape. Perspective affects apparent size; use 2D for comparisons. Zero-capacity nodes keep a minimum radius."}>Node size = individual capacity · halo = negative debt <Icon name="info" size={13} /></span></div>
   <div class="network-note">A backing runs creditor → debtor, is written only by discharge, and is drawn by what was staked. A node is drawn by the capacity that backing earns them. Contracts are the other relation: what somebody owes. Position is for readability; the arrowhead shows direction.</div>
 </section>
 
@@ -655,6 +705,7 @@
   }
   .layer-dot.mint { background: var(--mint); }
   .layer-dot.lavender { background: var(--lavender); }
+  .layer-dot.teal { background: var(--teal); }
 
   .canvas-container {
     position: relative;
@@ -772,6 +823,26 @@
     opacity: 0.5;
     width: 5px;
     height: 5px;
+  }
+  .legend-halo {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    display: inline-block;
+    background: color-mix(in srgb, var(--teal) 40%, transparent);
+  }
+  .legend-ring {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    display: inline-block;
+    border: 1.5px dashed;
+  }
+  .legend-ring.lent {
+    border-color: var(--teal);
+  }
+  .legend-ring.owes {
+    border-color: var(--coral);
   }
   .contract-line {
     width: 13px;

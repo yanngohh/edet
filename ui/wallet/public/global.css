@@ -229,6 +229,15 @@ body {
 	margin-right: calc(2em + env(safe-area-inset-right, 0px));
 }
 
+/* And what a page under one keeps clear at its foot, or its last card scrolls
+   no further than the button covering it (the acceptance-rule line on My
+   Wallet did): the button's 56px and margin, and the column's own 16px. The
+   frame already pads the system inset. In `rem`, since a `var()` substitutes
+   textually and `em` would resolve against each page's own font size. */
+:root {
+	--edet-fab-clear: calc(56px + 2rem + 16px);
+}
+
 /* MDC already places the snackbar (fixed, edge to edge, 8px margin) and
    already gives the surface `min-width: 100%` below 480px, so the width was
    never the problem. The HEIGHT was: pinning both the container and the
@@ -286,4 +295,46 @@ body {
 .circular-progress {
 	width: 32px;
 	height: 32px;
+}
+
+/* Buttons that sit in one row when there is room and stack when there is not:
+   the same width, filling the row, never left-aligned at their own sizes.
+   `--button-min` is the narrowest one column may get (14rem: one per line on
+   a phone; a decision pair sets a smaller one and keeps two per line). */
+.button-stack {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--button-min, 14rem)), 1fr));
+	gap: 8px;
+	align-items: stretch;
+}
+.button-stack > .mdc-button {
+	width: 100%;
+}
+
+/* A field (or fields) with its buttons beneath: the fields fill the row and
+   the buttons are a `.button-stack`. */
+.form-stack {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	align-items: stretch;
+}
+.form-stack > :not(.button-stack) {
+	width: 100%;
+	box-sizing: border-box;
+}
+
+/* One section of a page of settings: its own card, so sections do not run
+   into each other. */
+.settings-section {
+	border: 1px solid var(--mdc-theme-text-hint-on-background, rgba(0, 0, 0, 0.12));
+	border-radius: 12px;
+	padding: 16px;
+	background: var(--mdc-theme-surface, #fff);
+	box-sizing: border-box;
+	width: 100%;
+}
+.dark-theme .settings-section {
+	background: #1e1e1e;
+	border-color: rgba(255, 255, 255, 0.1);
 }

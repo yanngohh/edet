@@ -72,7 +72,7 @@
       icon: "people",
       color: "mint",
       // The ledger's count is the value; the town is bigger, and says so.
-      note: `${day.members.filter((m) => m.supply > 0).length} underwriters · ${stats.waiting} in town without an account`,
+      note: `${day.members.filter((m) => m.seed > 0).length} seed members · ${stats.waiting} in town without an account`,
     },
     {
       label: "Declared backing",
@@ -81,7 +81,7 @@
       field: "seed",
       icon: "shield",
       color: "gold",
-      note: "Supply committed by underwriters",
+      note: "Seed committed by seed members",
     },
     {
       label: "Credit outstanding",
@@ -90,7 +90,7 @@
       field: "outstanding",
       icon: "activity",
       color: "mint",
-      note: `${stats.insured} of ${stats.live} open contracts insured`,
+      note: `${stats.covered} of ${stats.live} open contracts covered`,
     },
     {
       label: "Active contracts",
@@ -99,7 +99,7 @@
       field: "active",
       icon: "link",
       color: "lavender",
-      note: `${stats.closed} closed${stats.transferred ? ` · ${stats.transferred} handed on` : ""} · ${stats.defaults} in default`,
+      note: `${stats.closed} closed · ${stats.defaults} in default`,
     },
   ];
   // **Everybody in the town, not only the ledger's rows.** A person exists
@@ -145,8 +145,8 @@
         if (row.outstanding !== before.outstanding)
           out.push({ epoch: d.epoch, at: i, what: "paid", paid: before.outstanding - row.outstanding, snapshot: row, acts });
         else if (row.status !== before.status) out.push({ epoch: d.epoch, at: i, what: row.status, snapshot: row, acts });
-        else if (row.insured !== before.insured)
-          out.push({ epoch: d.epoch, at: i, what: row.insured ? "became insured" : "lost its insurance", snapshot: row, acts });
+        else if (row.covered !== before.covered)
+          out.push({ epoch: d.epoch, at: i, what: row.covered ? "became covered" : "lost its cover", snapshot: row, acts });
         else if (acts.length) out.push({ epoch: d.epoch, at: i, what: "touched", snapshot: row, acts });
       }
       if (row) before = row;
@@ -422,7 +422,7 @@
               {:else}
                 <label class="people-search"><Icon name="search" size={14} /><input type="search" placeholder="Find a person…" aria-label="Find a person" bind:value={search} /></label>
                 <p class="people-count">{stats.people} people in town · {stats.members} with an account{#if stats.waiting} · <span use:hint={"Introduced by an offer that was never seated, or never offered a trade at all. They have a household and a life on the tape, and the ledger has no row for them."}>{stats.waiting} waiting</span>{/if}</p>
-                <div class="people-list">{#each people as x}{#if x.row}{@const member = x.row}<button class="person-row" disabled={member.person == null} on:click={() => choose(member.person)}><span class="avatar" class:underwriter={member.supply > 0}>{initials(shortName(data.run, member.person))}</span><span class="person-row-name"><strong>{shortName(data.run, member.person)}</strong><span>{member.supply > 0 ? 'Underwriter' : `Member ${member.id}`}{#if member.open_default > 0} · <span class="coral-text">In default</span>{/if}</span></span><span class="person-capacity">{compactMoney(member.capacity)}<small>capacity</small></span><Icon name="chevron" size={12} /></button>{:else}<button class="person-row waiting" on:click={() => choose(x.person)}><span class="avatar waiting">{initials(shortName(data.run, x.person))}</span><span class="person-row-name"><strong>{shortName(data.run, x.person)}</strong><span>No account yet · waiting since day {x.since}</span></span><span class="person-capacity">{x.purse ? compactMoney(x.purse.cash) : '–'}<small>cash</small></span><Icon name="chevron" size={12} /></button>{/if}{/each}</div>
+                <div class="people-list">{#each people as x}{#if x.row}{@const member = x.row}<button class="person-row" disabled={member.person == null} on:click={() => choose(member.person)}><span class="avatar" class:seed-member={member.seed > 0}>{initials(shortName(data.run, member.person))}</span><span class="person-row-name"><strong>{shortName(data.run, member.person)}</strong><span>{member.seed > 0 ? 'SeedMember' : `Member ${member.id}`}{#if member.open_default > 0} · <span class="coral-text">In default</span>{/if}</span></span><span class="person-capacity">{compactMoney(member.capacity)}<small>capacity</small></span><Icon name="chevron" size={12} /></button>{:else}<button class="person-row waiting" on:click={() => choose(x.person)}><span class="avatar waiting">{initials(shortName(data.run, x.person))}</span><span class="person-row-name"><strong>{shortName(data.run, x.person)}</strong><span>No account yet · waiting since day {x.since}</span></span><span class="person-capacity">{x.purse ? compactMoney(x.purse.cash) : '–'}<small>cash</small></span><Icon name="chevron" size={12} /></button>{/if}{/each}</div>
                 {#if !people.length}<p class="empty-message">No people match “{search}”.</p>{/if}
               {/if}
             </div>
@@ -473,13 +473,13 @@
     {:else}
       {#if register.length}
         <section class="panel register-panel">
-          <div class="section-heading"><div><div class="eyebrow">EVERY CONTRACT OVER THE RUN</div><h2>Contract lives <span class="muted">/ {shownRegister.length} of {register.length}</span></h2></div><label><span class="sr-only">Filter the register</span><select bind:value={registerFilter}><option value="all">All contracts</option><option value="active">Still active</option><option value="ever">Ever in default</option><option value="expired">In default now</option><option value="cured">Cured</option><option value="settled">Settled</option><option value="closed">Settled or cured</option><option value="transferred">Transferred</option><option value="underwriter">Underwriter stepped in</option><option value="insured">Insured</option></select></label></div>
+          <div class="section-heading"><div><div class="eyebrow">EVERY CONTRACT OVER THE RUN</div><h2>Contract lives <span class="muted">/ {shownRegister.length} of {register.length}</span></h2></div><label><span class="sr-only">Filter the register</span><select bind:value={registerFilter}><option value="all">All contracts</option><option value="active">Still active</option><option value="ever">Ever in default</option><option value="expired">In default now</option><option value="cured">Cured</option><option value="settled">Settled</option><option value="closed">Settled or cured</option><option value="seed-member">Seed member stepped in</option><option value="covered">Covered</option></select></label></div>
           <p class="muted register-note">Every contract the tape records, from the day it was first seen, with each change of status or creditor on the day it happened — including a default the morning sweep marked and a cure paid off before the close, which no single day's state shows. This list does not move with the day; a day jumps there.</p>
-          <div class="table-scroll register-scroll"><table><thead><tr><th>Opened</th><th>Contract</th><th>Debtor → creditor</th><th>Booked</th><th>Insurance</th><th>Life</th><th>Now</th></tr></thead><tbody>{#each shownRegister as r}<tr class:later={r.at > at}><td><button class="text-button" on:click={() => { pause(); seek(r.at); }}>Day {r.epoch} <Icon name="arrow" size={12} /></button></td><td class="contract-id"><button class="text-button" on:click={() => { openContract = openContract === r.id ? null : r.id; pause(); seek(r.at); }}>#{r.id}</button></td><td>{shortName(data.run, data.days[r.at].members.find((m) => m.id === r.debtor)?.person)}<span class="contract-arrow">→</span><span>{shortName(data.run, data.days[r.at].members.find((m) => m.id === r.creditor)?.person)}</span></td><td class="numeric">{money(r.original)}</td><td class="muted">{r.insured ? 'Insured' : 'Uninsured'}</td><td class="life-cell">{#each r.steps.slice(1) as s, k}{#if k}<span class="muted"> · </span>{/if}<button class="text-button life-step" class:coral-text={s.what === 'default marked' || s.what === 'expired'} on:click={() => { pause(); seek(s.at); }}>{s.what === 'creditor changed' ? `claim to ${shortName(data.run, data.days[s.at].members.find((m) => m.id === s.creditor)?.person)}` : s.what} <small>d{s.epoch}</small></button>{:else}<span class="muted">no change since it opened</span>{/each}</td><td><span class="contract-status" class:expired={r.status === 'expired'}>{r.status === 'expired' ? 'In default' : r.status}</span></td></tr>{/each}</tbody></table>{#if !shownRegister.length}<p class="empty-message">No contracts match.</p>{/if}</div>
+          <div class="table-scroll register-scroll"><table><thead><tr><th>Opened</th><th>Contract</th><th>Debtor → creditor</th><th>Booked</th><th>Cover</th><th>Life</th><th>Now</th></tr></thead><tbody>{#each shownRegister as r}<tr class:later={r.at > at}><td><button class="text-button" on:click={() => { pause(); seek(r.at); }}>Day {r.epoch} <Icon name="arrow" size={12} /></button></td><td class="contract-id"><button class="text-button" on:click={() => { openContract = openContract === r.id ? null : r.id; pause(); seek(r.at); }}>#{r.id}</button></td><td>{shortName(data.run, data.days[r.at].members.find((m) => m.id === r.debtor)?.person)}<span class="contract-arrow">→</span><span>{shortName(data.run, data.days[r.at].members.find((m) => m.id === r.creditor)?.person)}</span></td><td class="numeric">{money(r.original)}</td><td class="muted">{r.covered ? 'Covered' : 'Uncovered'}</td><td class="life-cell">{#each r.steps.slice(1) as s, k}{#if k}<span class="muted"> · </span>{/if}<button class="text-button life-step" class:coral-text={s.what === 'default marked' || s.what === 'expired'} on:click={() => { pause(); seek(s.at); }}>{s.what === 'creditor changed' ? `claim to ${shortName(data.run, data.days[s.at].members.find((m) => m.id === s.creditor)?.person)}` : s.what} <small>d{s.epoch}</small></button>{:else}<span class="muted">no change since it opened</span>{/each}</td><td><span class="contract-status" class:expired={r.status === 'expired'}>{r.status === 'expired' ? 'In default' : r.status}</span></td></tr>{/each}</tbody></table>{#if !shownRegister.length}<p class="empty-message">No contracts match.</p>{/if}</div>
         </section>
       {/if}
       <section class="ledger-layout">
-        <div class="panel contracts-panel"><div class="section-heading"><div><div class="eyebrow">THE RECORDED OBLIGATIONS</div><h2>Contracts <span class="muted">/ {day.contracts.length}</span></h2></div><label><span class="sr-only">Filter contracts</span><select bind:value={contractFilter}><option value="all">All contracts</option><option value="active">Active</option><option value="expired">In default today</option><option value="ever">Ever in default</option><option value="closed">Closed</option><option value="transferred">Transferred</option></select></label></div><div class="table-scroll"><table><thead><tr><th>Contract</th><th>Debtor → creditor</th><th>Outstanding</th><th>Status</th><th>Insurance</th></tr></thead><tbody>{#each shownContracts as c}<tr class:open={openContract === c.id}><td class="contract-id"><button class="text-button" on:click={() => openContract = openContract === c.id ? null : c.id}>#{c.id}</button></td><td><button class="text-button" disabled={day.members.find((m) => m.id === c.debtor)?.person == null} on:click={() => choose(day.members.find((m) => m.id === c.debtor).person)}>{shortName(data.run, day.members.find((m) => m.id === c.debtor)?.person)}</button><span class="contract-arrow">→</span><span>{shortName(data.run, day.members.find((m) => m.id === c.creditor)?.person)}</span></td><td class="numeric">{money(c.outstanding)}</td><td><span class="contract-status" class:expired={c.status === 'expired'}>{c.status === 'expired' ? 'In default' : c.status}</span></td><td class="muted">{c.insured ? 'Insured' : 'Uninsured'}</td></tr>{/each}</tbody></table>{#if !shownContracts.length}<p class="empty-message">No {contractFilter === 'all' ? '' : contractFilter} contracts on this day.</p>{/if}</div></div>
+        <div class="panel contracts-panel"><div class="section-heading"><div><div class="eyebrow">THE RECORDED OBLIGATIONS</div><h2>Contracts <span class="muted">/ {day.contracts.length}</span></h2></div><label><span class="sr-only">Filter contracts</span><select bind:value={contractFilter}><option value="all">All contracts</option><option value="active">Active</option><option value="expired">In default today</option><option value="ever">Ever in default</option><option value="closed">Closed</option></select></label></div><div class="table-scroll"><table><thead><tr><th>Contract</th><th>Debtor → creditor</th><th>Outstanding</th><th>Status</th><th>Cover</th></tr></thead><tbody>{#each shownContracts as c}<tr class:open={openContract === c.id}><td class="contract-id"><button class="text-button" on:click={() => openContract = openContract === c.id ? null : c.id}>#{c.id}</button></td><td><button class="text-button" disabled={day.members.find((m) => m.id === c.debtor)?.person == null} on:click={() => choose(day.members.find((m) => m.id === c.debtor).person)}>{shortName(data.run, day.members.find((m) => m.id === c.debtor)?.person)}</button><span class="contract-arrow">→</span><span>{#if c.owed === 'community'}the community{:else if c.owed === 'levy'}the members who lent it{:else}{shortName(data.run, day.members.find((m) => m.id === c.creditor)?.person)}{/if}</span></td><td class="numeric">{money(c.outstanding)}</td><td><span class="contract-status" class:expired={c.status === 'expired'}>{c.status === 'expired' ? 'In default' : c.status}</span></td><td class="muted">{#if c.owed === 'community' || c.owed === 'levy'}<span use:hint={"The share of a default its debtor stood behind, as a seed member or as the member that invited the defaulter. Unpaid past its date, the reserve and members' negative debt lend it a slice each day over the term after it, and the debtor owes that back"}>Share of a default{#if c.lent > 0}{' · '}{money(c.lent)} lent{/if}</span>{:else}{c.covered ? 'Covered' : 'Uncovered'}{/if}</td></tr>{/each}</tbody></table>{#if !shownContracts.length}<p class="empty-message">No {contractFilter === 'all' ? '' : contractFilter} contracts on this day.</p>{/if}</div></div>
         {#if openContract !== null}
         <div class="panel audit-panel contract-panel">
           <div class="inspector-top"><button class="text-button back-button" on:click={() => openContract = null}><Icon name="previous" size={13} />All contracts</button></div>
@@ -491,7 +491,7 @@
                 <button class="text-button" disabled={day.members.find((m) => m.id === c.debtor)?.person == null} on:click={() => choose(day.members.find((m) => m.id === c.debtor).person)}>{shortName(data.run, day.members.find((m) => m.id === c.debtor)?.person)}</button>
                 owes
                 <button class="text-button" disabled={day.members.find((m) => m.id === c.creditor)?.person == null} on:click={() => choose(day.members.find((m) => m.id === c.creditor).person)}>{shortName(data.run, day.members.find((m) => m.id === c.creditor)?.person)}</button>
-                · due day {c.maturity_epoch} · {c.insured ? 'insured by the community' : 'uninsured: the creditor carries it alone'}
+                · due day {c.maturity_epoch} · {c.covered ? 'covered by the community' : 'uncovered: the creditor carries it alone'}
               </p>
               <div class="contract-life">
                 {#each contractLife(c.id) as step}
@@ -516,8 +516,14 @@
           {/each}
         </div>
       {:else}
-        <div class="panel audit-panel"><span class="audit-icon" class:failed={violations.length}><Icon name="shield" size={26} /></span><div class="eyebrow">TAPE INTEGRITY</div><h2>{violations.length ? `${violations.length} recorded violation${violations.length === 1 ? '' : 's'}` : 'No recorded violations'}</h2><p>Invariant failures recorded through day {day.epoch}. This view reports the tape; it does not independently re-audit the ledger.</p>{#each violations as v}<div class="violation"><button class="text-button" on:click={() => { pause(); seek(v.at); }}>Day {v.epoch} <Icon name="arrow" size={12} /></button><strong>{v.invariant}</strong><span>{v.person == null ? 'Epoch sweep' : personName(data.run, v.person)} · {v.act}</span><details><summary>Transaction</summary><pre>{typeof v.tx === 'string' ? v.tx : JSON.stringify(v.tx, null, 2)}</pre></details></div>{/each}<div class="audit-stat"><span>Underwriter seed</span><strong>{money(day.seed)}</strong></div><div class="audit-stat"><span>Seat commitments</span><strong>{money(day.seat_committed)}</strong></div><div class="audit-stat"><span>Pending offers</span><strong>{day.pending_offers ?? '–'}</strong></div><div class="refusal-block"><div class="eyebrow">WHAT WAS TRIED AND NOT TAKEN</div>{#if refused.length}<p class="muted">Through day {day.epoch}. Nothing was applied and nothing was charged. Hover a code for what the wallet tells a member who meets it.</p>{#each refused.filter((r) => r.fromLedger).slice(0, 5) as r}<div class="refusal"><strong>{r.n}×</strong> <code use:hint={meaning(r.code)}>{r.code}</code><span class="muted">{[...r.acts].join(', ')}</span>{#if r.last}<button class="text-button" on:click={() => { pause(); seek(r.last.at); }}>last on day {r.last.epoch} <Icon name="arrow" size={12} /></button>{/if}</div>{/each}{#if refused.some((r) => !r.fromLedger)}<p class="muted refusal-aside">The wallet stopped these before the ledger saw them. They carry a sentence rather than a code, and cost nothing either.</p>{#each refused.filter((r) => !r.fromLedger).slice(0, 3) as r}<div class="refusal"><strong>{r.n}×</strong> <span class="refusal-says">{r.code}</span>{#if r.last}<button class="text-button" on:click={() => { pause(); seek(r.last.at); }}>last on day {r.last.epoch} <Icon name="arrow" size={12} /></button>{/if}</div>{/each}{/if}{:else}<p class="muted">Nothing was refused through day {day.epoch}.</p>{/if}</div></div>
+        <div class="panel audit-panel integrity-panel"><span class="audit-icon" class:failed={violations.length}><Icon name="shield" size={26} /></span><div class="eyebrow">TAPE INTEGRITY</div><h2>{violations.length ? `${violations.length} recorded violation${violations.length === 1 ? '' : 's'}` : 'No recorded violations'}</h2><p>Invariant failures recorded through day {day.epoch}. This view reports the tape; it does not independently re-audit the ledger.</p>{#each violations as v}<div class="violation"><button class="text-button" on:click={() => { pause(); seek(v.at); }}>Day {v.epoch} <Icon name="arrow" size={12} /></button><strong>{v.invariant}</strong><span>{v.person == null ? 'Epoch sweep' : personName(data.run, v.person)} · {v.act}</span><details><summary>Transaction</summary><pre>{typeof v.tx === 'string' ? v.tx : JSON.stringify(v.tx, null, 2)}</pre></details></div>{/each}<div class="audit-stats"><div class="audit-stat"><span>Seed member seed</span><strong>{money(day.seed)}</strong></div><div class="audit-stat"><span>Seat commitments</span><strong>{money(day.seat_committed)}</strong></div><div class="audit-stat"><span>Pending offers</span><strong>{day.pending_offers ?? '–'}</strong></div></div></div>
       {/if}
+      </section>
+      <section class="panel refusal-panel">
+        <div class="section-heading"><div><div class="eyebrow">WHAT WAS TRIED AND NOT TAKEN</div>{#if refused.length}<p class="muted refusal-note">Through day {day.epoch}. Nothing was applied and nothing was charged. Hover a code for what the wallet tells a member who meets it.</p>{:else}<p class="muted refusal-note">Nothing was refused through day {day.epoch}.</p>{/if}</div></div>
+        {#if refused.length}
+          <div class="refusal-body">{#if refused.some((r) => r.fromLedger)}<div class="refusal-list">{#each refused.filter((r) => r.fromLedger).slice(0, 5) as r}<div class="refusal"><strong>{r.n}×</strong> <code use:hint={meaning(r.code)}>{r.code}</code><span class="muted">{[...r.acts].join(', ')}</span>{#if r.last}<button class="text-button" on:click={() => { pause(); seek(r.last.at); }}>last on day {r.last.epoch} <Icon name="arrow" size={12} /></button>{/if}</div>{/each}</div>{/if}{#if refused.some((r) => !r.fromLedger)}<p class="muted refusal-aside">The wallet stopped these before the ledger saw them. They carry a sentence rather than a code, and cost nothing either.</p><div class="refusal-list refusal-sentences">{#each refused.filter((r) => !r.fromLedger).slice(0, 3) as r}<div class="refusal"><strong>{r.n}×</strong> <span class="refusal-says">{r.code}</span>{#if r.last}<button class="text-button" on:click={() => { pause(); seek(r.last.at); }}>last on day {r.last.epoch} <Icon name="arrow" size={12} /></button>{/if}</div>{/each}</div>{/if}</div>
+        {/if}
       </section>
     {/if}
 
@@ -1285,11 +1291,13 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) 300px;
     gap: 18px;
-    margin-bottom: 22px;
+    margin-bottom: 18px;
   }
+  /* As tall as its rows or its window, never stretched to the column beside it. */
   .contracts-panel {
     overflow: hidden;
     min-width: 0;
+    align-self: start;
   }
   .register-panel {
     overflow: hidden;
@@ -1414,6 +1422,15 @@
   }
   .audit-icon.failed {
     color: var(--coral);
+  }
+  /* Stretched beside a taller contracts panel, the card keeps its figures at
+     its foot. */
+  .integrity-panel {
+    display: flex;
+    flex-direction: column;
+  }
+  .audit-stats {
+    margin-top: auto;
   }
   .audit-panel h2 {
     margin: 10px 0;
@@ -1753,16 +1770,39 @@
   .activity-bars > button.here { background: var(--mint); }
   .brand-symbol { display: block; border-radius: 7px; }
 
-  .refusal-block { margin-top: 1.25rem; border-top: 1px solid var(--line); padding-top: 1rem; }
-  .refusal { display: flex; flex-direction: column; gap: 0.15rem; padding: 0.4rem 0; border-bottom: 1px solid var(--line); font-size: 0.85rem; }
+  /* The page's width: the codes side by side, the wallet's sentences in
+     columns of a reading measure, each count beside what it counts. */
+  .refusal-panel { margin-bottom: 22px; }
+  .refusal-note { margin-top: 8px; max-width: 80ch; font-size: 11px; line-height: 1.6; }
+  .refusal-body { padding: 0 24px 24px; }
+  @media (max-width: 550px) {
+    .refusal-body { padding: 0 18px 18px; }
+  }
+  .refusal-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 24px; }
+  .refusal-sentences { grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); }
+  .refusal {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-content: start;
+    align-items: baseline;
+    justify-items: start;
+    gap: 0.15rem 0.6rem;
+    padding: 0.6rem 0;
+    border-top: 1px solid var(--line);
+    font-size: 0.85rem;
+  }
+  .refusal > code,
+  .refusal > span,
+  .refusal > button { grid-column: 2; }
   .refusal code { font-family: var(--mono); color: var(--coral); }
+  .refusal-aside { max-width: 80ch; margin-bottom: 6px; font-size: 11px; line-height: 1.6; }
+  .refusal-list + .refusal-aside { margin-top: 18px; }
   /* A code with a sentence behind it: the wallet's own words, on hover. */
-  .refusal-aside { margin-top: 0.9rem; }
   .refusal :global(code.has-hint) {
     cursor: help;
     border-bottom: 1px dotted color-mix(in srgb, var(--coral) 55%, transparent);
   }
-  .refusal-says { color: var(--muted); font-size: 0.8rem; }
+  .refusal-says { color: var(--muted); font-size: 0.8rem; line-height: 1.7; max-width: 80ch; }
 
   .flow-block { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: 0.9rem; }
   .flow-arc { display: flex; justify-content: space-between; gap: 0.5rem; padding: 0.3rem 0; border-bottom: 1px solid var(--line); font-size: 0.85rem; }

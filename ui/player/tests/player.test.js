@@ -71,13 +71,13 @@ test("life caches are isolated by run, including repeated person IDs", async () 
   assert.deepEqual(await loadLife(a, 99), []);
 });
 
-test("outstanding credit excludes closed and transferred obligations", () => {
+test("outstanding credit excludes closed obligations", () => {
   const day = emptyDay();
-  day.contracts = ["active", "expired", "settled", "cured", "transferred"].map((status, i) => ({
+  day.contracts = ["active", "expired", "settled", "cured"].map((status, i) => ({
     id: i,
     status,
     outstanding: 1000,
-    insured: status === "active",
+    covered: status === "active",
   }));
   const stats = snapshotStats(day);
   assert.equal(stats.outstanding, 2000);
@@ -85,19 +85,38 @@ test("outstanding credit excludes closed and transferred obligations", () => {
   assert.equal(stats.defaults, 1);
   assert.equal(stats.closed, 2);
   assert.equal(stats.live, 2);
-  assert.equal(stats.insured, 1);
+  assert.equal(stats.covered, 1);
 });
 
-test("first-seen credit is counted once and cash includes only successful movements", () => {
+test("negative debt, the levy and the reserve sum over members, and an older tape reads zero", () => {
+  const day = emptyDay();
+  day.members = [
+    { id: 0, negative_debt: 0, levied: 0, owed_back: 2500 },
+    { id: 1, negative_debt: 4000, levied: 1500, owed_back: 0 },
+    { id: 2, negative_debt: 6000, levied: 1000, owed_back: 0 },
+  ];
+  day.reserve = 300;
+  const stats = snapshotStats(day);
+  assert.equal(stats.negativeDebt, 10000);
+  assert.equal(stats.levyLent, 2500);
+  assert.equal(stats.owedBack, 2500);
+  assert.equal(stats.reserveHeld, 300);
+  const old = emptyDay();
+  old.members = [{ id: 0 }];
+  const before = snapshotStats(old);
+  assert.deepEqual([before.negativeDebt, before.levyLent, before.owedBack, before.reserveHeld], [0, 0, 0, 0]);
+});
+
+test("first-seen credit is counted once, cash includes only successful payments, and repayments are offers to pay a debt", () => {
   const first = emptyDay();
-  first.contracts = [{ id: 1, original: 2500, outstanding: 2000, status: "active", insured: true }];
+  first.contracts = [{ id: 1, original: 2500, outstanding: 2000, status: "active", covered: true }];
   const second = {
     ...emptyDay(),
     epoch: 2,
     tick: 2,
     contracts: [
       ...first.contracts,
-      { id: 2, original: 4500, outstanding: 4500, status: "active", insured: false },
+      { id: 2, original: 4500, outstanding: 4500, status: "active", covered: false },
     ],
     events: [
       {
@@ -105,11 +124,11 @@ test("first-seen credit is counted once and cash includes only successful moveme
         acts: [
           { act: { act: "pay_cash", amount_minor: 300 }, result: { result: "paid" } },
           { act: { act: "pay_cash", amount_minor: 900 }, result: { result: "rejected" } },
-          {
-            act: { act: "offer", paid_with: "cash" },
-            result: { result: "applied", cash_moved: 700 },
-          },
-          { act: { act: "offer", paid_with: "value" }, result: { result: "rejected" } },
+          { act: { act: "offer", ask: { kind: "repay" } }, result: { result: "opened" } },
+          { act: { act: "offer", ask: { kind: "repay" } }, result: { result: "rejected" } },
+          // A tape lived where a payment was recorded beside the trade.
+          { act: { act: "offer", ask: { kind: "cure" } }, result: { result: "applied" } },
+          { act: { act: "offer", ask: { kind: "sell" } }, result: { result: "opened" } },
         ],
       },
       {
@@ -123,9 +142,19 @@ test("first-seen credit is counted once and cash includes only successful moveme
     series.map((s) => s.creditBooked),
     [2500, 4500],
   );
-  assert.equal(series[1].cashPaid, 1200);
-  assert.equal(series[1].cashOffers, 1);
-  assert.equal(series[1].valueOffers, 1);
+  assert.equal(series[1].cashPaid, 500);
+  assert.equal(series[1].repayOffers, 3);
+});
+
+test("a day's trade the town paid in cash counts as cash paid, and one the buyer could not pay does not", () => {
+  const day = emptyDay();
+  day.settled = [
+    { person: 0, buyer: 0, seller: 1, amount: 700, paid: true },
+    { person: 2, buyer: 3, seller: 2, amount: 400, paid: false },
+  ];
+  day.events = [{ event: "day", acts: [{ act: { act: "pay_cash", amount_minor: 50 }, result: { result: "paid" } }] }];
+  assert.equal(economySeries([day])[0].cashPaid, 750);
+  assert.equal(economySeries([emptyDay()])[0].cashPaid, 0, "a tape with no settlements reads none");
 });
 
 test("milestones use snapshot positions even when epochs have gaps", () => {
@@ -194,11 +223,11 @@ test("money remains exact in minor units and does not invent missing balances", 
 
 test("visual scales remain fixed as capacities and backings change over time", () => {
   const days = [
-    { ...emptyDay(), members: [{ id: 1, capacity: 400 }], edges: [[1, 2, 900]] },
-    { ...emptyDay(), members: [{ id: 1, capacity: 800 }], edges: [[1, 2, 100]] },
+    { ...emptyDay(), members: [{ id: 1, capacity: 400, negative_debt: 3000 }], edges: [[1, 2, 900]] },
+    { ...emptyDay(), members: [{ id: 1, capacity: 800, negative_debt: 500 }], edges: [[1, 2, 100]] },
   ];
-  assert.deepEqual(networkScales(days), { capacity: 800, stake: 900 });
-  assert.deepEqual(networkScales([emptyDay()]), { capacity: 1, stake: 1 });
+  assert.deepEqual(networkScales(days), { capacity: 800, stake: 900, negative: 3000 });
+  assert.deepEqual(networkScales([emptyDay()]), { capacity: 1, stake: 1, negative: 1 });
 });
 
 test("the ledger's numbers read as the people the player can see", () => {
@@ -220,7 +249,10 @@ test("the ledger's numbers read as the people the player can see", () => {
   // worse than a number.
   assert.equal(named("member 9 lends 1.00 to member 3"), "member 9 lends 1.00 to market stallholder (member 3)");
   // Only people are named. A contract is a contract.
-  assert.equal(named("settle 10.00 on contract 3"), "settle 10.00 on contract 3");
+  assert.equal(
+    named("repay 10.00 to the creditor of contract 3, by a sale to them"),
+    "repay 10.00 to the creditor of contract 3, by a sale to them",
+  );
 });
 
 test("an outcome that carries only a reference still says who it is with", () => {
@@ -367,7 +399,7 @@ const townDay = (tick) => ({
   ...emptyDay(),
   tick,
   epoch: tick,
-  members: [{ id: 0, person: 0, status: "active", capacity: 500, debt: 0, supply: 1000, open_default: 0 }],
+  members: [{ id: 0, person: 0, status: "active", capacity: 500, debt: 0, seed: 1000, open_default: 0 }],
   purses: [
     { person: 0, cash: 100, arrears: 0, income_cut: false },
     { person: 1, cash: 200, arrears: 5, income_cut: false },
@@ -443,7 +475,7 @@ test("people without an account are drawn around their sponsor, or on the outer 
 
 test("what the sweep marked expired is read from the tape, and a same-day cure still counts", () => {
   const day = { ...emptyDay(), epoch: 5, expired_today: [3, 9] };
-  day.contracts = [{ id: 3, status: "cured", outstanding: 0, original: 100, debtor: 1, creditor: 2, maturity_epoch: 4, insured: true }];
+  day.contracts = [{ id: 3, status: "cured", outstanding: 0, original: 100, debtor: 1, creditor: 2, maturity_epoch: 4, covered: true }];
   const stats = snapshotStats(day);
   // At the close nothing is expired; the sweep still marked two.
   assert.equal(stats.defaults, 0);
@@ -467,11 +499,12 @@ test("the first default is the sweep's day where the tape carries it, and the cl
 });
 
 test("credit first seen counts a fresh acceptance once and a reopened row never", () => {
-  const fresh = { id: 1, original: 500, status: "active", outstanding: 500, debtor: 1, creditor: 2, maturity_epoch: 30, insured: false, created_epoch: 1, accepted_epoch: 1 };
-  const successor = { id: 2, original: 500, status: "active", outstanding: 500, debtor: 3, creditor: 2, maturity_epoch: 30, insured: false, created_epoch: 4, accepted_epoch: 1 };
+  const fresh = { id: 1, original: 500, status: "active", outstanding: 500, debtor: 1, creditor: 2, maturity_epoch: 30, covered: true, created_epoch: 1, accepted_epoch: 1 };
+  // A seed member's subrogated piece of the same claim, after a default.
+  const piece = { id: 2, original: 500, status: "active", outstanding: 500, debtor: 1, creditor: 9, maturity_epoch: 30, covered: false, created_epoch: 4, accepted_epoch: 1 };
   const days = [
     { ...emptyDay(), epoch: 1, contracts: [fresh] },
-    { ...emptyDay(), epoch: 4, contracts: [{ ...fresh, status: "transferred" }, successor] },
+    { ...emptyDay(), epoch: 4, contracts: [{ ...fresh, status: "expired" }, piece] },
   ];
   assert.deepEqual(economySeries(days).map((s) => s.creditBooked), [500, 0]);
   // Without the epochs every new row counts, as it did before they were written.
@@ -480,13 +513,13 @@ test("credit first seen counts a fresh acceptance once and a reopened row never"
 });
 
 test("the register carries every contract's life, including a default the close never showed", () => {
-  const row = (over) => ({ id: 7, debtor: 1, creditor: 2, original: 100, outstanding: 60, maturity_epoch: 3, insured: true, status: "active", ...over });
+  const row = (over) => ({ id: 7, debtor: 1, creditor: 2, original: 100, outstanding: 60, maturity_epoch: 3, covered: true, status: "active", ...over });
   const days = [
     { ...emptyDay(), epoch: 3, contracts: [row()] },
-    // Marked in the morning, taken over by an underwriter and cured by evening.
+    // Marked in the morning, taken over by a seed member and cured by evening.
     { ...emptyDay(), epoch: 4, expired_today: [7], contracts: [row({ status: "cured", outstanding: 0, creditor: 9 })] },
-    { ...emptyDay(), epoch: 5, expired_today: [8], contracts: [row({ status: "cured", outstanding: 0, creditor: 9 }), row({ id: 8, status: "expired", insured: false })] },
-    { ...emptyDay(), epoch: 6, contracts: [row({ status: "cured", outstanding: 0, creditor: 9 }), row({ id: 8, status: "settled", insured: false })] },
+    { ...emptyDay(), epoch: 5, expired_today: [8], contracts: [row({ status: "cured", outstanding: 0, creditor: 9 }), row({ id: 8, status: "expired", covered: false })] },
+    { ...emptyDay(), epoch: 6, contracts: [row({ status: "cured", outstanding: 0, creditor: 9 }), row({ id: 8, status: "settled", covered: false })] },
   ];
   const reg = contractRegister(days);
   assert.deepEqual(
@@ -504,8 +537,8 @@ test("the register carries every contract's life, including a default the close 
   assert.deepEqual(ids("cured"), [7]);
   assert.deepEqual(ids("settled"), [8]);
   assert.deepEqual(ids("closed"), [7, 8]);
-  assert.deepEqual(ids("underwriter"), [7]);
-  assert.deepEqual(ids("insured"), [7]);
+  assert.deepEqual(ids("seed-member"), [7]);
+  assert.deepEqual(ids("covered"), [7]);
   assert.deepEqual(ids("active"), []);
   // A tape without the sweep's list still has every contract's closes.
   const bare = days.map(({ expired_today, ...d }) => d);

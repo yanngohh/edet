@@ -1,345 +1,382 @@
 \section{Standing}
 \label{sec:standing}
 
-A credit community must answer one question about each of its members: how much will it
-stand behind them. The answer here is a minimum cut --- not a figure the ledger stores,
-but one computed from the stakes and the outstanding obligations that it does.
+How much a community stands behind each of its members is a minimum cut, computed from the
+stakes and outstanding obligations the ledger stores and not itself stored.
 
-\subsection{Underwriters}
+\subsection{Seed members}
 
-\begin{definition}[Underwriter]
-\label{def:underwriter}
-An \emph{underwriter} is a member who has declared a \emph{supply}
-$\supply(u) \in \mathbb{N}$: the amount of the community's credit they are willing to
-stand behind. $\uw$ denotes the set of underwriters. Genesis seeds the first underwriters
-directly; thereafter a supply rises only by an endorsed amendment
-(\S\ref{sec:seed-amendments}). A member may lower one at any time, never below what they
-already stand behind, so restating an unchanged declaration is always admissible.
+\begin{definition}[Seed member]
+\label{def:seed-member}
+A \emph{seed member} is a member who has declared a \emph{seed} $\seed(u) \in \mathbb{N}$: the
+amount of the community's credit they are willing to stand behind. $\seedset$ denotes the set
+of seed members. Genesis seats the first seed members directly; thereafter a seed rises only
+by an endorsed amendment (\S\ref{sec:seed-amendments}). A member may lower one at any time,
+never below what they already stand behind, so restating an unchanged declaration is always
+admissible.
 \end{definition}
 
-Each half of that rule is load-bearing. Seating by ceremony stops a free key declaring a
-billion, for a reason no cap drawn from inside the community can supply: a commitment
-brought from outside cannot be expressed by any quantity the ledger confers, so the ledger
-asks the community instead. The floor at the current declaration keeps a founder ---
-whose own capacity is zero until somebody backs them --- from giving up a standing promise
-by restating it. An underwriter is not a rank and not a privilege but an accepted
-liability: a declaration that if the members this underwriter backs fail, this much of the
-loss is theirs (\S\ref{sec:recourse}).
+Seating by ceremony stops a free key declaring a billion, since nothing the ledger confers
+expresses a commitment from outside. A seed member is not a rank but an accepted liability, up
+to its seed, for the losses of those it backs (\S\ref{sec:recourse}), and the one role that
+votes (\S\ref{sec:governance}).
 
-\paragraph{The community is not limited by its founders.} $\uw$ grows as the community
-endorses new underwriters, so its total underwriting is not fixed at genesis and does not
-die with the people who started it. Founders are simply the first underwriters.
+\paragraph{A declaration may not be made against capacity.} Declared against a member's own
+$\Capa$, each declaration would be a source arc feeding the next member's capacity and so its
+declaration: one founder with a seed of $100$ and twelve joiners wash-backing each other
+declare $204{,}900$, against which honest creditors lend $204{,}800$ labelled \emph{covered},
+every invariant satisfied (\texttt{tests/adversarial.rs}). So a seed has one source, and
+$\sum_{u\in\seedset}\seed(u)$, the ceiling on covered credit (Corollary~\ref{cor:seed-bound}),
+is exactly what was committed from outside.
 
-\paragraph{A declaration may not be made against capacity.} The obvious alternative ---
-let a member declare up to their own $\Capa$, since a key nobody backs then has nothing
-to declare --- reads correctly for one member at a time and issues hollow insurance in
-aggregate: capacity is what the community conferred, so such a declaration becomes a
-source arc feeding the next member's capacity, which becomes their declaration. Measured,
-one founder with a supply of $100$ and twelve joiners wash-backing each other, each
-declaring the maximum that rule allows, reach a declared total of $204{,}900$; each then
-backs one fresh account, and honest creditors lend those accounts $204{,}800$, every unit
-of it carrying the ledger's own \emph{insured} label, with every invariant in
-\S\ref{sec:verification} satisfied throughout. That the twelve measured \emph{together}
-can owe exactly $100$ is Corollary~\ref{cor:self-uw}, a statement about the twelve; the
-credit went to the accounts they back, which are not in that set. So a supply has one
-source, and $\sum_{u\in\uw}\supply(u)$ is the community's insured credit rather than an
-upper bound on it.
+\paragraph{A seed may not be withdrawn out from under live credit.} A declaration is lowered
+only to the flow committed through it less what is lifted from it
+(Definition~\ref{def:capacity}), or one of six seed members leaving a fully drawn community
+would leave capacity $12{,}500$ against $15{,}000$ outstanding, breaking
+Theorem~\ref{thm:cut}.
 
-\paragraph{A supply may not be withdrawn out from under live credit.} Any member may
-reduce a declaration, but only down to the flow currently committed through them: the
-decay floor below, applied to a source arc instead of an edge, because the debt did not
-shrink when the underwriter changed their mind. Without it withdrawal breaks
-Theorem~\ref{thm:cut} directly --- measured, one of six underwriters leaving a fully drawn
-community leaves capacity $12{,}500$ against $15{,}000$ outstanding.
-
-\paragraph{An underwriter's failure is bounded.} Supply bounds not only what an
-underwriter may confer on any one member but the total they may confer on everybody, so
-the worst an underwriter can do --- by folly, by malice, or by backing a coalition of
-identities they control --- is lose their declared supply.
+\paragraph{What a seed bounds.} A seed bounds what its member may confer on everybody. So the
+covered credit riding on it, whether by folly, malice or identities it controls, is at most
+the seed, net of what a paid leg has lifted from it. At any moment, over any number of rounds,
+what honest members can be left carrying for one seed member is its seed. A default's room
+clears as its leg is paid, so the seed is reserved, released and reserved again, never spent
+(\S\ref{sec:substitution}, Remark~\ref{rem:seed-exposure}, \texttt{tests/loss.rs}).
 
 \subsection{The stake graph}
 
 \begin{definition}[Stake]
 \label{def:stake}
-$\stake(c,d)\in\mathbb{N}$ is the \emph{stake} of creditor $c$ on debtor $d$: directed,
-denominated in minor units, updated only by discharge. When $d$ has repaid $R$ of an
-obligation of $A$ from $d$ to $c$ --- at every payment, with $R$ the obligation's
-cumulative repayment, so $R = A$ when it settles ---
+$\stake(c,d)\in\mathbb{N}$ is the \emph{stake} of $c$ on debtor $d$. It is directed and
+denominated in minor units. It is written when $c$ pays $d$'s debts down, in one of two ways:
+$c$'s negative debt retires them (Definition~\ref{def:payer}), or $c$'s purchase from $d$ nets
+the IOUs $d$ owes it; and when $c$ stands behind the first purchase of a newcomer $d$
+(\emph{Covered and uncovered credit}, below). Let one transition's payments from $c$ retire
+$R$ of $d$'s debts, where for an IOU that $c$ holds on $d$ and is paid in kind, $R$ counts
+everything $d$ has paid on that row so far. Then
 \[
-  \stake(c,d) \;\longleftarrow\; \max\!\big(\stake(c,d),\; \min(R,\ \Gamma(c))\big),
+  \stake(c,d) \;\longleftarrow\; \max\!\big(\stake(c,d),\; \min(R,\ \stakefrac\,\Gamma(c))\big),
 \]
-where $\Gamma(c)$ is what $c$ may confer: $\supply(c)$ if $c\in\uw$, and $\Capa(c)$
-otherwise. Read over the installment rather than over the obligation, a member who honoured
-$1{,}000$ in two halves would hold $500$ beside one who paid at once and held $1{,}000$,
-for the same evidence; the peak over cumulative repayment equals the rule at settlement
-and counts the installments on the way.
+where $\Gamma(c)$ is what $c$ may confer: $\seed(c)$ if $c\in\seedset$, and $\Capa(c)$
+otherwise. $\stakefrac$ is the \emph{stake fraction}, a governed constant
+(\S\ref{sec:governance}) of $\kConstStakeFraction$ at genesis. The two kinds of debt count $R$
+differently. An IOU has one holder, so its repayment is evidence the holder has seen whole:
+two halves of $1{,}000$ stake $1{,}000$. A debt to the community has no holder and many payers,
+so there the peak is over what one payer retired at once.
 \end{definition}
 
-Three properties of Definition~\ref{def:stake} carry the security argument.
+Three properties carry the security argument. \emph{It is directed}: that $c$ will carry $d$
+says nothing about who will carry $c$. \emph{It is a peak, not a sum}: a cycle run a thousand
+times between one pair stakes as much as one run. \emph{It is capped by what the payer may
+confer}: nobody passes on more standing than they hold, and between two accounts that may
+confer nothing every payment stakes $\min(R,0)=0$. $\Gamma$ is read live at \emph{payment},
+once the payment has settled. For a payer without a seed it is the residual $\Capa(c)$, so a
+payer drawn to its ceiling passes on nothing.
 
-\paragraph{It is directed.} That $c$ is willing to carry $d$ says nothing about whether
-anyone is willing to carry $c$. Held symmetrically, extending credit would raise the
-\emph{lender's} own limit --- a member could grow their capacity by lending, which is
-backwards, and which a symmetric graph cannot express its way out of.
-
-\paragraph{It is a peak, not a sum.} Running the same cycle of obligations between one
-pair a thousand times raises $\stake$ exactly as high as running it once, so a wash loop
-cannot accumulate however patient its operators are.
-
-\paragraph{It is capped by what the creditor may confer.} Nobody can pass on more
-standing than they hold. Between two accounts that may confer nothing, every settlement
-stakes $\min(A,0)=0$, so no volume of traffic creates an edge at all.
-
-$\Gamma$ is read live at \emph{settlement}, not at acceptance. For a non-underwriter that
-is $\Capa(c)$ as Definition~\ref{def:capacity} gives it, net of the credit already
-standing on $c$, whose own outstanding insured debt has reserved the very edges the query
-runs over --- so a creditor drawn to their own ceiling passes on nothing when a debtor
-repays them: what they may confer is what the community currently carries them for, and
-they are already using it. The two readings differ only when the creditor's own backing
-moved while the obligation was outstanding, and then the present figure is the true one.
+\emph{The fraction bounds what one relationship carries.} The fraction only ever makes a stake
+smaller, so the cut bound and the Sybil bound, which are upper bounds in the stakes, stand.
+What a seed member's seed reaches through any one payee is at most $\stakefrac\cdot\seed(u)$,
+and along a path of $k$ hops at most $\stakefrac^{k}\seed(u)$. Deploying a whole seed therefore
+takes at least $1/\stakefrac$ first-hop payees, two at genesis. $\stakefrac$ ranges from a
+sixteenth to one, where one switches the fraction off, and an enactment moves it within a
+factor of $\kConstDialStepFactor$ of the value in force (\S\ref{sec:governance}). In the swarm
+(\texttt{just swarm-fraction}, the all-honest and the adversarial \texttt{everything}
+populations), one half binds nothing: the most one stake carries of one default in
+\texttt{everything} is $\figFractionArcHalf\%$ of the seed, as at one, and covered credit moves
+by at most $\figFractionCoveredHalf\%$. A quarter cuts that loss to $\figFractionArcQuarter\%$,
+at the price of $\figFractionCoveredQuarter\%$ of the covered credit there. Backing stays
+automatic: the stake is written by the payment, capped, and by nothing its payer declares.
 
 \begin{remark}[Why stake and not volume]
 \label{rem:not-volume}
-Letting $\stake$ record settled volume, the obvious measure of a trading relationship,
-is unsound: settlement requires two signatures and no delivery, so volume is free to
-fabricate, and two cooperating accounts can sign arbitrarily large settlements having
-moved nothing. A stake is not free, because it is capped by a quantity the fabricator
-had to earn.
+A purchase requires two signatures and no delivery, so traded volume is free to fabricate. A
+stake is not free, because it is capped by a quantity the fabricator had to earn.
 \end{remark}
 
 \begin{remark}[What standing measures]
 \label{rem:owed-not-sold}
-Because flow runs creditor to debtor, standing is evidence of having \emph{owed and
-paid}. Selling earns none of it: measured, $2000$ settled sales to twenty well-backed
-members leave the seller's capacity at zero, while one honoured purchase confers standing
-at once. Capacity asks whether the community will carry your debt, and the evidence for
-that is a debt you carried; producing value is different evidence about a different
-question, and the asymmetry is real.
+Because flow runs payer to debtor, standing is evidence of having \emph{owed and paid}.
+Selling earns none of it: $2000$ sales to twenty well-backed members leave the seller's
+capacity at zero, while one purchase paid down confers standing at once. Capacity asks whether
+the community will carry your debt, and the evidence for that is a debt you carried.
 
-It cannot be relaxed within the model. Crediting the selling side by a fraction $\varphi$
-of what the buyer may confer is not a dial: every $\varphi>0$ reaches the same fixed
-point, the community ceiling, differing only in rate, because the fraction is applied to
-a quantity the fraction itself grows and Definition~\ref{def:stake}'s peak rule makes it a
-ratchet. Nor can selling raise some other quantity instead: granting a member whose
-capacity is $1000$ the right to confer $10^{6}$ leaves the newcomer they back at $1000$,
-and a seller with capacity zero granting $10^{6}$ to each of twenty accounts leaves every
-one of them at zero. A flow network holds exactly two things, source arcs and edge
-weights; selling can only touch edge weights, and an edge carries only what reaches its
-tail. To make selling create anything the seller must become a source, and by
-Assumption~\ref{ass:free-signatures} a source is an external commitment. What is left for
-a trading history lies outside the flow model: rationing when the ceiling binds, and
-evidence for the uninsured tier, where the creditor bears the risk and may weigh whatever
-they like.
+It cannot be relaxed within the model, for two reasons. Crediting the seller any fraction
+$\kappa>0$ of what the buyer may confer reaches the same fixed point, the community ceiling:
+under the peak rule the fraction is a ratchet on a quantity it grows. And an edge carries only
+what reaches its tail, so for selling to create anything the seller must become a source,
+which is an external commitment (Assumption~\ref{ass:free-signatures}). A trading history
+counts outside the flow model: in rationing when the ceiling binds, as evidence for the
+uncovered tier, and in the seats its customers hold (\emph{A seller seats on its buyers'
+reach}, below).
 \end{remark}
 
 \subsection{Capacity}
 
 \begin{definition}[Capacity]
 \label{def:capacity}
-For a set of accounts $T$, the \emph{gross} capacity $\Capa^{0}(T)$ is the maximum flow
-into $T$ over the stake graph, where each underwriter $u \notin T$ supplies its whole
-declared supply:
+For a set of accounts $T$, the \emph{gross} capacity $\Capa^{0}(T)$ is the maximum flow into
+$T$ over the stake graph, where each seed member $u \notin T$ supplies its whole declared
+seed:
 \[
-  \Capa^{0}(T) \;=\; \mathrm{maxflow}\Big(\textstyle\sum_{u\in\uw\setminus T}\supply(u)
+  \Capa^{0}(T) \;=\; \mathrm{maxflow}\Big(\textstyle\sum_{u\in\seedset\setminus T}\seed(u)
   \;\longrightarrow\; T\Big).
 \]
-Let $\res(c,d)$ be flow reserved against outstanding insured credit,
-$\free(c,d) = \stake(c,d) - \res(c,d)$, and $\mathrm{com}(u)$ the flow already committed
-through underwriter $u$. The \emph{residual} capacity $\Capa(T)$ is the same maximum
-taken over what is left:
+The \emph{residual} capacity $\Capa(T)$ is the same maximum taken over what is left. It reads
+these quantities:
+\begin{itemize}[leftmargin=1.4em]
+  \item $\res(c,d)$, the flow reserved against outstanding covered credit, of which
+        $\mathrm{pool}(c,d)$ is the part held for debtors who declare no seed
+        (Definition~\ref{def:reservation}), and $\free(c,d) = \stake(c,d) - \res(c,d)$;
+  \item $\com(u)$, the flow already committed through seed member $u$;
+  \item $\mathrm{owed}(u)$, what $u$ itself owes;
+  \item $\mathrm{twice}(u)$, the part of $\mathrm{owed}(u)$ a default already charges to $u$'s
+        arc: over the defaults $u$ stepped into, the smaller of what each leg still owes and
+        what its subrogated piece still commits through $u$;
+  \item $\mathrm{lifted}(u)$, the part of $\com(u)$ that no leg owes any longer. For
+        every pair of a subrogated piece and the leg it answers, whoever owes the leg, take
+        what the piece still holds beyond what the leg still owes. Share it over the seed arcs
+        the hold stands on, in proportion to what each carries, and sum what falls at $u$.
+\end{itemize}
+Then
 \[
-  \Capa(T) \;=\; \mathrm{maxflow}\Big(\textstyle\sum_{u\in\uw\setminus T}
-  \big(\supply(u)-\mathrm{com}(u)\big)
-  \;\longrightarrow\; T\Big).
+  \Capa(T) \;=\; \mathrm{maxflow}\Big(\textstyle\sum_{u\in\seedset\setminus T}
+  \Big(\big(\seed(u)-\mathrm{owed}(u)+\mathrm{twice}(u)\big)^{+}
+  +\mathrm{lifted}(u)-\com(u)\Big)^{+}
+  \;\longrightarrow\; T\Big),
 \]
+where each stake $(c,d)$ offers $\free(c,d)$ from $c$ to $d$ and, when $T$ holds no seed
+member, $\mathrm{pool}(c,d)$ from $d$ back to $c$: the residual of the textbook, in which a
+later request may move pooled flow onto other routes, while every other debtor keeps exactly
+what it has drawn.
 \end{definition}
 
 \begin{remark}[Which one a sentence means]
 \label{rem:two-capacities}
-The two answer different questions and are not interchangeable. $\Capa(T)$ is
-\emph{how much more} $T$ may borrow, so it is what a transaction consults and what a
-member is shown, and it reads zero exactly when the ceiling is legitimately full.
-$\Capa^{0}(T)$ is \emph{how much the community stands behind} $T$ altogether, so it is
-what a bound on outstanding credit must be stated against --- comparing credit already
-drawn against $\Capa(T)$ compares a quantity with itself subtracted out. Every claim
-below says which it means.
+$\Capa(T)$ is \emph{how much more} $T$ may borrow: what a transaction consults and a member is
+shown, reading zero exactly when the ceiling is legitimately full. $\Capa^{0}(T)$ is \emph{how
+much the community stands behind} $T$ altogether, so a bound on outstanding credit must be
+stated against it. Every claim below says which it means.
 \end{remark}
 
-Both subtractions are one statement made on the two halves of a path, and neither is
-optional (Remark~\ref{rem:charge-supply}): $\free$ nets what the stake edges are already
-carrying, $\supply-\mathrm{com}$ what the source arc is. A supply arc read at its full
-declared value lets every debtor of one underwriter draw the whole supply --- the
-difference between a bound and a suggestion.
-
-Underwriters \emph{inside} $T$ supply nothing to it. This clause is what makes a
-coalition unable to underwrite itself: appointing your own accomplices as underwriters
-adds nothing to what your coalition can borrow, because the measurement excludes them
-along with the rest of the coalition. The set form is the security statement and the
-singleton $\Capa(x)$ is what a transaction consults; because capacity is a cut, the bound
-applies to any coalition as a whole, and splitting across identities gains nothing, since
-stakes internal to a set never cross its own boundary.
+Each term of the residual subtracts something already in use, or adds back something counted
+twice.
+\begin{itemize}[leftmargin=1.4em]
+  \item $\free(c,d)=\stake(c,d)-\res(c,d)$ and the term $-\com(u)$ take off what a path
+        already uses on each kind of arc it crosses: on a stake edge, the flow reserved against
+        it; on a seed arc, the flow already committed through it (Remark~\ref{rem:charge-seed}).
+  \item $\mathrm{owed}$ subtracts what the seed member itself owes, its legs included. Its
+        debt is a claim on the same promise as its seed, so its seed covers nothing new beyond
+        what that debt leaves. This limits only new cover: the gross cut reads the declaration,
+        and a claim already covered keeps its hold.
+  \item $\mathrm{twice}$ undoes a double count. A default leaves its piece's flow in
+        $\com(u)$ and its leg in $\mathrm{owed}(u)$, which are one loss, so the smaller
+        of the two is added back. It is taken default by default, so that the paid leg of one
+        default is never set against the cured piece of another.
+  \item $\mathrm{lifted}$ adds back the rest of a hold once its leg owes less than the hold.
+        The hold stays in $\com(u)$, which keeps the defaulter's standing consumed, but
+        it no longer stands against the seed (Remark~\ref{rem:seed-exposure}).
+\end{itemize}
+Seed members \emph{inside} $T$ supply nothing to it (Corollary~\ref{cor:self-seed}). The set
+form is the security statement; the singleton $\Capa(x)$ is what a transaction consults.
 
 \subsection{Capacity is generative, not scarce}
 
-Definition~\ref{def:capacity} does not divide a fixed pot, and the difference decides
-whether a community can grow. Backing somebody costs the backer nothing: $\Gamma$ caps
-what a member \emph{may} confer, it is not a balance they spend, and a member who backs
-twenty people has exactly the capacity they started with. Standing also propagates
-undiminished --- a member backed at $2500$ may back another at $2500$, and so on outward,
-so capacity reaches strangers along chains of ordinary trade. What is bounded is
-\emph{simultaneous use}: limits propagate freely, while the credit actually outstanding
-at any moment must cross a cut and is therefore bounded by Theorem~\ref{thm:cut}.
-
-A community's working credit is not the sum of its underwriters' supplies. That sum is an
-upper bound rather than a measure (Corollary~\ref{cor:uw-bound}): it rises whenever
-anybody declares, and a declaration made against standing the community itself conferred
-adds nothing the community can carry in aggregate. Working credit rises when somebody
-accepts a liability the community was not already carrying --- an underwriter who can pay
-from \emph{outside} the set being measured --- and \S\ref{sec:seed-amendments} is the only
-door to that.
+Backing somebody costs the backer nothing: $\Gamma$ caps what a member \emph{may} confer and
+is not spent, so standing propagates along chains of ordinary trade, at most the fraction
+$\stakefrac$ of a backer's to any one payee. What is bounded is \emph{simultaneous use}, by the cut (Theorem~\ref{thm:cut}): the seeds' sum is the
+ceiling (Corollary~\ref{cor:seed-bound}), raised only by a liability accepted from
+\emph{outside} the set measured (\S\ref{sec:seed-amendments}).
 
 \subsection{Reservation}
 
 \begin{definition}[Reservation]
 \label{def:reservation}
-Accepting an insured obligation of $A$ for debtor $d$ computes an augmenting flow of
-exactly $A$ into $d$ and adds the flow it used to $\res$. Settlement or discharge
-releases it.
+A purchase booking $A$ on debtor $d$ computes an augmenting flow of as much of $A$ as the
+residual of Definition~\ref{def:capacity} carries into $d$, and adds it to $\res$; that is the
+obligation's \emph{covered} part, and the rest of $A$ is its \emph{uncovered} part. If $d$
+declares no seed, the flow joins the \emph{pool}: one flow, naming no obligation, that
+delivers to each such debtor what its covered claims draw, and that the augmentation may
+itself rearrange. If $d$ is a seed member, it is a \emph{fixed hold} the obligation records,
+found without reversing anything. A payment in negative debt comes off the covered part first:
+it gives back a fixed hold exactly, and withdraws from the pool a flow of the amount paid along
+any route into $d$. A booking into the pool records the seed arcs its augmentation drew. A
+default pins the claim: its covered amount is taken out of the pool, routes from those arcs
+first, and held fixed from then on.
 \end{definition}
 
-Reservation states that a unit of standing backs one obligation at a time, and it is what
-holds the bound across \emph{independent} creditors. Without it each creditor evaluates a
-pristine graph and lends against the same edges, and aggregate exposure overshoots the
-true cut by the number of creditors --- measured at $200\times$ with two hundred of them.
-The overshoot is unbounded, not a constant factor.
+Reservation makes a unit of standing back one obligation at a time; independent creditors each
+reading a pristine graph would lend against the same edges and overshoot the cut by their
+number, without bound.
 
 \begin{remark}[What reservation must charge]
-\label{rem:charge-supply}
-Definition~\ref{def:reservation} says \emph{the flow it used}, and the augmenting path
-runs from an underwriter's supply arc through stake edges to the debtor. Both are charged,
-and an obligation records exactly what it took, so settlement returns exactly that.
-Charging only the stake edges leaves the supply arc at its full declared value on the next
-query, so two debtors backed by the same underwriter each draw the whole supply and the
-overshoot is the number of debtors that underwriter backs --- measured with the supply arc
-uncharged, one supply of $2500$ carries $250{,}000$ across a hundred of them. Returning
-less than was taken is the same error reversed: a release proportional across the arcs
-incident to the debtor strands the upstream half of every multi-hop path, so settling an
-obligation destroys capacity nothing was behind. Exactness also disposes of the question
-of release \emph{order}, since there is nothing left to choose.
+\label{rem:charge-seed}
+A reservation charges the whole path it uses, and a payment gives back a whole path. An
+augmenting path runs from a seed arc through stake edges to the debtor, so both the seed arc
+and the stake edges are charged, and what is given back is a flow of the same kind. Two errors
+show why. Charging only the stake edges leaves the seed arc at full value for the next query,
+so the debtors of one seed member each draw the whole seed: one seed of $2500$ would carry
+$250{,}000$ across a hundred of them. Returning less than was taken is the same error
+reversed. Subtracting a whole route into the debtor is exact, because what remains is still a
+flow delivering every other debtor what it drew.
 \end{remark}
 
-\begin{remark}[Why this needs a total order]
+\begin{remark}[Nearest first]
+\label{rem:nearest}
+The augmentation takes the shortest routes first: it works in phases of increasing route length,
+each phase saturating every route of its length before a longer one is tried, and among routes
+of one length the seed members in their order. A default lands where its booking drew
+(\S\ref{sec:substitution}), so a loss lands on the seed members nearest the debtor along the
+routes that carry the cover. Nearness is the route's, over the stakes with room left: a seed
+member one stake away whose stake is held whole is as far as its shortest free route.
+\end{remark}
+
+\begin{remark}[What the order decides]
 \label{rem:order}
-The \emph{total} drawn against a region is order-invariant, but the \emph{allocation} is
-not: capacity is first-come-first-served, so which creditor lends depends on the
-sequence in which acceptances apply. A conserved budget over a shared graph requires a
-serialization point --- the argument that forces a total order for double-spend
-prevention, arriving by a different route.
+Capacity is first-come-first-served, so which purchase is covered depends on the order
+purchases apply in. When every request is the same size and every stake is a whole multiple of
+it, how much of a region's cut is reached does not: a request is refused only when no
+arrangement of the pooled credit could carry it, and no request takes flow from another
+debtor, so every order ends at the same total. With requests of different sizes the order
+decides the total too. One seed member of $2$ stands behind two debtors, one asking $2$ and
+one asking $1$: the large request first is covered and the small one refused, a total of $2$;
+the small one first is covered and the large one refused, a total of $1$. Each refusal is true
+when it is made, since what a debtor has drawn is never reduced for a later request.
+
+Two kinds of hold are never moved: a seed member's own debt, since cancelling flow on one of
+its out-arcs may deliver what left its own seed arc; and a defaulted claim, whose routes name
+the seed members its loss landed on. Where those bind, the order still decides how much. A
+conserved budget over a shared graph requires a serialization point.
 \end{remark}
 
 \subsection{Decay}
 
 Stakes decay per epoch by the governed ratio $\kConstStakeDecayNum/\kConstDecayDen$, so
-standing reflects present backing rather than history. An edge \textbf{never decays
-below its live reservation}: the debt did not shrink because the evidence aged, so the
-collateral behind it may not either. Free capacity absorbs decay first and is floored at
-zero, and an edge wholly committed to an outstanding obligation does not decay at all
-until that obligation clears.
+standing reflects present backing rather than history. An edge \textbf{never decays below its
+live reservation}: the debt did not shrink because the evidence aged. Free capacity absorbs
+decay first, floored at zero. Decay is paid by the member who has repaid, not the one who is
+drawn.
 
-In the unit a member plans in: at the genesis value an unrenewed edge halves in about
-thirty epochs, keeps $12\%$ after a quarter, $1.5\%$ after half a year and $0.02\%$ after
-a year; integer decay drops at least one minor unit an epoch below $43$, so an edge of
-$500$ is gone in $346$. The floor protects only what is still owed, so decay is paid by
-the member who has repaid and not by the member who is drawn. A community trading on a
-seasonal rhythm --- a harvest a year --- is erased between seasons at this ratio, and
-sizes the governed constant before it sizes anything else (\S\ref{sec:seedsizing}): at the
-top of its range a year keeps $69\%$.
+At the genesis value an unrenewed edge halves in about $346$ epochs and keeps $48\%$ after a
+year, \emph{whatever its size}, the part below a minor unit being carried to a millionth of
+one. An edge falls under one minor unit only after about $\ln w / 0.002$ epochs, $1.00$ in
+about $2{,}300$, so a stake names the row it backs only at the establishment floor or above
+(Property~\ref{prop:seat}). The rate is set against the trading rhythm; a seasonal community
+sizes the ratio first (\S\ref{sec:seedsizing}): at the top of its range a year keeps $69\%$.
 
 \begin{remark}[A community that stops trading loses its credit]
 \label{rem:winddown}
-A community whose members cease to renew their backing watches its capacity fall to zero
---- at the genesis ratio, to two ten-thousandths in a year. A community that has stopped
-trading has no credit, and a system reporting otherwise would be reporting a relationship
-nobody currently has. What must not happen is that the \emph{ability} to renew dies out,
-which is why $\uw$ is open to any member rather than fixed at genesis.
+A community whose members stop renewing their backing watches its capacity fall to zero, at
+the genesis ratio to about half in a year and a ninth in three. A community that has stopped
+trading has no credit, and reporting otherwise would report a relationship nobody has. What
+must not die out is the \emph{ability} to renew, which is why $\seedset$ is open to any
+member.
 \end{remark}
 
-\subsection{Insured and uninsured credit}
+\subsection{Covered and uncovered credit}
 
-Capacity bounds what the community \emph{underwrites}, not what a member may choose to
-risk. Within the debtor's capacity an obligation is \textbf{insured}: it reserves flow,
-and the recourse machinery of \S\ref{sec:recourse} stands behind it. Beyond it a creditor
-may still lend, and the obligation is \textbf{uninsured}: it reserves nothing, triggers no
-community recourse on default, and the creditor bears it alone.
+Capacity bounds what the community's seed \emph{covers}, not what a member may choose to risk.
+Within the buyer's capacity a purchase is \textbf{covered}: it reserves flow, pays the seller
+in negative debt, and the recourse of \S\ref{sec:recourse} stands behind it. Beyond it a
+seller may still sell on an IOU, and that part is \textbf{uncovered}: it reserves nothing,
+triggers no community recourse on default, and the seller bears it alone. One purchase may be
+both, a single row whose payment stakes the whole.
 
-This dissolves the bootstrap. Were capacity a permission, a community whose accounts all
-begin at zero would deadlock, since the first trade could never happen; instead first
-trades are uninsured, they settle, they create stakes, and capacity is their residue.
-Uninsured credit still stakes under Definition~\ref{def:stake}, so an uninsured loan from
-an account that may confer nothing confers nothing.
+This dissolves the bootstrap. A newcomer's first purchase is covered by the member that
+invites it. The trade that seats the newcomer stakes it from the inviter, up to $\stakefrac$
+of what the inviter may confer and up to the purchase, with an IOU past that. The newcomer
+pays, the payment stakes, and capacity is its residue. Nothing is lent that the inviter could
+not have staked by hand, so a member minting invitees draws its own capacity once, and a seed
+member its seed. What an invitee leaves unpaid is the inviter's loss (\S\ref{sec:recourse}): a
+leg, paid by what the inviter sells over the $\kConstLegTerms$ terms before it falls due.
 
-Capacity then grows \emph{insured across creditors and uninsured within one}. The cut sums
-every honoured relationship, and a loan from any creditor is insured against the whole of
-it, so each settlement that writes a new creditor's edge raises what the next loan may be
-insured for. Measured: one uninsured loan of $50$, then eight loans inside capacity from
-three creditors in rotation, take a member through $100$, $200$, $350$, $650$, $1{,}200$,
-$2{,}000$ and $2{,}650$ to $3{,}000$ --- the seed's whole reach through those three ---
-with $7{,}200$ lent insured on $50$ lent uninsured. Within a single relationship the stake
-is a peak, so a limit at one creditor rises only by a loan above it, and reservation being
-whole, that loan is uninsured in full: the marginal risk sits with the party holding the
-information about the debtor, and the community insures what has been demonstrated.
+A newcomer that enters by \emph{selling} to a member is stood behind the same way by the
+member that bought. Its first purchase, from anybody, within a term of the seating and up to
+what the member paid for it, is covered on the member's standing as an invitation is on the
+inviter's, and its loss is that member's. Four limits apply. The member is the buyer that
+signed, never one a seat was drawn on (below). It stands behind nobody once suspended or gone.
+It stands behind a newcomer only while the newcomer has no cover of its own, so the whole cover
+is the member's to answer for. And the first purchase that books a debt spends the guarantee,
+covered or not, where one paid from negative debt or in kind does not.
+
+So \textbf{an inviter should stand behind no more than $\kConstLegTerms$ terms of its own
+sales}: the leg falls due that many terms out, and only what the inviter sells pays it. This
+bound is untested. In the mixed population (\texttt{everything},
+\texttt{just swarm-carry}), no row the twenty-two honest members answer for, their own or a
+newcomer's they greeted, is left unpaid for a whole term. Negative debt parked past its stamp
+carries a covered debt falling due unpaid for a term (\S\ref{sec:lapse}), and an honest member
+nets a carried piece in kind with the member holding it as the piece falls due, as it nets a
+debt in default. That rests on the holder signing, which the ledger allows and does not compel:
+paying their pieces only by selling, the honest members leave $\figCarrySellingTerm$ rows unpaid
+for a term, $\figCarrySellingTermOwn$ of them on their own seats and the rest greeted
+newcomers'.
+The wallet shows the inviter its last term's sales beside the cover it is about to stand
+behind, and warns where its open guarantees exceed twice them. A fresh community, with no term
+run, is shown nothing, since such a cap would stall it.
+
+Capacity grows \emph{covered across payers and by IOU within one}. The cut sums every honoured
+relationship: an IOU of $50$ and eight covered purchases from three sellers in rotation, each
+paid down by the seller buying back, take a member to $3{,}000$, the seed's whole reach
+through them. Within one relationship the stake is a peak, so a limit rises only by a payment
+above it: staked $50$ by its one seller, a member buys $60$, $50$ covered and $10$ on the
+seller's IOU, and paying it down stakes $60$. The marginal risk sits with the party holding
+the information about the buyer.
 
 \begin{remark}[The friction this leaves]
 \label{rem:friction}
-An unconditional starter allowance would make onboarding frictionless, and is exactly
-the hole that makes identities worth minting: $N$ free keys would carry $N$ allowances.
-Refusing it moves a real cost onto the newcomer --- somebody must take a first, uninsured
-risk on them, and no mechanism here supplies that willingness. That is how a trading
-relationship has always begun, a shopkeeper letting a new neighbour run a tab, and this
-design's part is to make the risk small, bounded and legible: the amount is the
-creditor's own choice; the exposure is exactly that amount and never more
-(Cor.~\ref{cor:linear}); the client states at the point of decision that the obligation
-is uninsured (\S\ref{sec:medium}); and the bond that same counterparty pays is what seats
-the account (\S\ref{sec:implementation}). The risk is what writes the stake, and a
-mechanism that removed it would remove what capacity is made of.
+An unconditional starter allowance would make onboarding frictionless, and is exactly the hole
+that makes identities worth minting: $N$ free keys would carry $N$ allowances. Refusing it
+moves a real cost onto the newcomer: somebody must invite them, or buy from them, standing
+behind a first purchase with their own standing, and no mechanism here supplies that
+willingness. The risk is small, bounded and legible: its amount is the inviter's choice, or
+the buyer's, and its exposure exactly that amount (Cor.~\ref{cor:linear},
+\S\ref{sec:recourse}); the client states before signing what
+is covered and what an IOU (\S\ref{sec:medium}); and the seating bond is paid by a
+counterparty the community has put something behind (\S\ref{sec:implementation}). The risk is
+what writes the stake; removing it would remove what capacity is made of.
 \end{remark}
 
 \subsection{What an account is}
 
-An account is a set of keys and the bookkeeping that hangs off them. It carries no tier,
-no attestation, no sponsor and no score, and in particular no \emph{admission} status:
-there is no rung to be on and none to be promoted from. The status it does carry is the
-governance sanction and the member's own departure (\S\ref{sec:model}), and neither is
-consulted by Definition~\ref{def:capacity} --- the graph answers the same for a suspended
-account as for an active one, and what suspension revokes is origination, not standing.
+An account is a set of keys and the bookkeeping hanging off them, with no tier, attestation,
+sponsor, score or \emph{admission} status; its status (\S\ref{sec:model}) is not consulted by
+Definition~\ref{def:capacity}, suspension revoking origination, not standing. It is seated,
+with no approval, by its first \emph{bonded trade}, a purchase naming its key as a party and
+signed by that key: creation grants nothing, and an unbillable creation transition admits no
+quota that is not a censorship lever (\S\ref{sec:implementation}). The first bond is carried
+by the counterparty already carrying the first uncovered risk or, where it has no reach, by a
+member who owes it (below). The row is written \emph{last}, after every check that could
+refuse the trade, and its \emph{address} is fixed then, from the chain id and the seating key
+(\S\ref{sec:oneledger}). A guardian rotation replaces the keys and keeps the address; the
+keys it names have signed the request, the new device co-signing, so nobody parks a key they
+do not hold, and a key it retires stays the account's, naming it and signing nothing, never seated again or rotated
+onto, so whoever still holds it --- the thief a rotation answers --- cannot take the address
+back. Two costs follow: a rotation is answered on the one ledger the account lives on, the same
+key seated elsewhere being another account there; and a row that rotated is never retired,
+keeping its seat and every key it retired, one more each rotation, for good.
 
-It is seated by its first \emph{bonded trade} --- an acceptance or a sale naming its key
-as a party, signed by that key --- and requires no approval, because creation grants
-nothing: an account with no incident stakes has capacity zero by
-Definition~\ref{def:capacity} and confers nothing by Definition~\ref{def:stake}. Seating
-by trade rather than by a creation transition is a cost argument, not a permission one
-(\S\ref{sec:implementation}): a row that only ever appears beside a write somebody with
-standing paid for is bounded by that standing, while an unbillable creation is bounded by
-nothing and cannot be given a quota that is not also a censorship lever. The counterparty
-who carries that first bond is the one already carrying the first uninsured risk
-(\S\ref{sec:medium}); nobody else is asked, and nobody may refuse on their behalf. The
-row is written \emph{last}, after every check that could refuse the trade, so a refused
-transaction leaves nothing behind.
+The row is a stock, and so is its price: the seat holds a seat unit of its sponsor's reach ---
+the seed's alone, since negative debt seats nobody --- on a layer credit never reads, for as
+long as the row exists (Property~\ref{prop:seat}), and no transition returns it. The epoch
+sweep retires a row a year after its seating when it holds, owes and is named by nothing --- no
+negative debt, no tally the levy owes it back, no stake in either direction at the
+establishment floor or above, nor one carrying a reservation, no obligation in any status, no
+bond or forfeiture, default, seed, voting power, pending rotation, place on a panel, on a
+proposal or on another member's guardian roll, no live row it sponsored or whose first
+purchase it stands behind, and no key it rotated away --- and then the seat and the key come
+back. The floor is the allowance's reading of
+something to lose, a twentieth of the denomination ($50.00$ at genesis); a stake under it names
+nobody and goes with the row, or one trade of $1.00$ would hold a row and seat for about
+$2{,}300$ epochs. A stake carrying a reservation names both its ends whatever its size
+(\S\ref{sec:verification}). Only the member, a counterparty or a ceremony puts any of these
+there, so the rule is no lever against anybody.
 
-The row is a stock, and its price is one: the seat holds a bond unit of the counterparty's
-reach on a layer credit never reads, for as long as the row exists
-(Property~\ref{prop:seat}). A bond is reserved and returned, so it prices how fast rows
-appear and not how many; no transition returns a seat, because no transition retires a
-row. What does retire one is the epoch sweep, a year after the seating, when the row holds
-nothing, owes nothing and is named by nothing --- no stake in either direction, no
-obligation in any status, no bond, default, supply, vote, pending rotation, panel,
-proposal or guardian roll, and no live row it sponsored --- and then the seat and the key
-come back. Each of those is something only the member, a counterparty or a ceremony can
-put there, so the rule is not a lever anybody can pull against another, and a row that is
-empty is not a stock. The last condition is the sweep's own: a seat names its sponsor for
-the life of the row it bought, so a sponsor whose own trade has gone quiet stays until the
-rows it seated are gone, and goes at the boundary after the last of them.
-
-What an account accumulates is not a property of itself but of the community around it.
-Standing is held in the stakes others place on it; no account owns its own capacity, and
-none can raise it alone.
+\paragraph{A seller seats on its buyers' reach.} The sponsor is the first signer whose reach
+carries the seat, and a member who only sells has none (Remark~\ref{rem:owed-not-sold}), so
+the shopkeeper best placed to bring a newcomer in would seat nobody. Where a trade seats one
+newcomer beside a single member and no signer can sponsor it, the seat is held on a member who
+owes that one: among those with an obligation to it on the book, most recent first, the first
+of $\kConstDrawCandidates$ whose reach carries it. It is bounded on both sides: \emph{one live
+seat per seller and buyer}, recorded on the buyer and on the seat, so a buyer loses at most one
+seat to each seller it chose to owe; and a draw is taken only where the buyer's reach stands
+two seat units above the seats already drawn on it. It charges no work bond, so the seat
+prices the write. The seller gains no stake, reach or capacity, and a drawn buyer gives up one
+row of its own onboarding, never a unit of what it may borrow.

@@ -127,7 +127,7 @@ impl Strategy for Griefer {
         // own doc comment says it would be an unlimited free channel if it
         // were not priced. It applies, which is what a replay needs: a dud
         // fails on its own merits and there is nothing to replay in a refusal.
-        out.push(Intent::SetConsensusKey(Some(crate::keys::consensus_key(me as usize))));
+        out.push(Intent::SetConsensusKey(Some(me as usize)));
         // Duds until the gate refuses. Each one is well-formed, bonded at the
         // ordinary multiple, and fails on its own merits.
         for _ in 0..self.p.duds_per_tick {

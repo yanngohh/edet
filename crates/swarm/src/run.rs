@@ -15,6 +15,7 @@
 use std::collections::BTreeMap;
 
 use edet_state::state::State;
+use edet_state::tx::Tx;
 use edet_state::types::*;
 
 use crate::driver::{Audit, Driver};
@@ -36,11 +37,11 @@ pub struct Run {
     /// How often the capacity distribution is taken. It costs one cut per
     /// member, so it is not a per-tick reading.
     pub metrics_every: u64,
-    /// Whether to ask, of every row the ledger left uninsured, whether the
+    /// Whether to ask, of every row the ledger left uncovered, whether the
     /// PRISTINE cut would have carried it.
     ///
     /// Off by default and on for `q2`, because it is one more cut per
-    /// uninsured row — which at farm sizes is the whole run, spent on a
+    /// uncovered row — which at farm sizes is the whole run, spent on a
     /// distributional reading the corpus does not pin.
     #[serde(default)]
     pub measure_ceiling: bool,
@@ -147,6 +148,28 @@ pub fn run(cfg: &Run) -> Result<Report, String> {
 /// The same, against a population built in code, stopped at `until` — what a
 /// replay and a control need.
 pub fn run_population(cfg: &Run, pop: &Population, until: u64) -> Report {
+    run_population_state(cfg, pop, until).0
+}
+
+/// The same, handing back the ledger it ended on, for a reading the `Summary`
+/// does not pin (`edet-swarm support`).
+pub fn run_population_state(cfg: &Run, pop: &Population, until: u64) -> (Report, State) {
+    let ended = run_population_watched(cfg, pop, until, &mut |_| {});
+    (ended.report, ended.state)
+}
+
+/// **How a run ended, for a command reading what the `Summary` does not
+/// pin**: the report, the ledger, and each archetype's tallies summed over
+/// its agents (`Strategy::tallies`).
+pub struct Ended {
+    pub report: Report,
+    pub state: State,
+    pub tallies: BTreeMap<String, BTreeMap<&'static str, u64>>,
+}
+
+/// The run, with `watch` reading the ledger after every boundary and at the
+/// end of every tick (`edet-swarm fraction`).
+pub fn run_population_watched(cfg: &Run, pop: &Population, until: u64, watch: &mut dyn FnMut(&State)) -> Ended {
     let (d, mut world, strategies) = pop.genesis(cfg.audit);
     let mut d = d.report_violations();
     let genesis_members = d.st.members.len() as u64;
@@ -167,12 +190,15 @@ pub fn run_population(cfg: &Run, pop: &Population, until: u64) -> Report {
 
     'outer: for tick in 1..=last_tick {
         cache.clear();
+        let before = BoundaryFlows::before(&d.st);
         d.goto(genesis_epoch + tick);
         if let Some(v) = d.violation() {
             violation = Some(sweep_violation(cfg, tick, v));
             break;
         }
         let mut m = Metrics { tick, epoch: d.st.epoch, ..Default::default() };
+        before.read(&d.st, &mut m);
+        watch(&d.st);
         let mut attempted = 0u64;
         let mut applied = 0u64;
 
@@ -220,6 +246,7 @@ pub fn run_population(cfg: &Run, pop: &Population, until: u64) -> Report {
             a.strategy.observe(&view, &log);
             a.log = log;
         }
+        watch(&d.st);
 
         close_tick(&d.st, &mut m, attempted, applied);
         if cfg.metrics_every > 0 && (tick % cfg.metrics_every == 0 || tick == last_tick) {
@@ -230,7 +257,14 @@ pub fn run_population(cfg: &Run, pop: &Population, until: u64) -> Report {
     }
 
     let summary = summarise(&d.st, &ticks, &totals, &agents, genesis_members);
-    Report { summary, ticks, violation, transition_digest: trace.finish() }
+    let mut tallies: BTreeMap<String, BTreeMap<&'static str, u64>> = BTreeMap::new();
+    for a in &agents {
+        let row = tallies.entry(a.strategy.name().to_string()).or_default();
+        for (k, v) in a.strategy.tallies() {
+            *row.entry(k).or_default() += v;
+        }
+    }
+    Ended { report: Report { summary, ticks, violation, transition_digest: trace.finish() }, state: d.st, tallies }
 }
 
 /// The rolling digest of everything submitted and everything the ledger
@@ -368,6 +402,20 @@ fn emit(
 
     let contract_before = d.st.next_contract;
     let member_before = d.st.next_member;
+    // **What a purchase was paid with**: the price, and what of it the
+    // buyer's negative debt paid — a buyer's balance only falls in a sale,
+    // by exactly what it paid (`sale::sale`), and a key with no row holds
+    // none.
+    let sale = match &composed.tx {
+        Tx::Sale { buyer, amount, .. } => {
+            let b = match buyer {
+                Party::Member(id) => Some(*id),
+                Party::Key(k) => d.st.member_of_key(k),
+            };
+            Some((State::to_minor(*amount), b, b.and_then(|id| d.st.members.get(&id)).map_or(0, |x| x.pos)))
+        }
+        _ => None,
+    };
     trace.push(&composed.tx);
     let out = d.apply(composed.tx, &signers);
     let envelope = d.last_envelope().cloned();
@@ -378,6 +426,11 @@ fn emit(
     trace.answer(&outcome);
     let mut contract = None;
     if outcome == Outcome::Applied {
+        if let Some((price, buyer, held)) = sale {
+            m.traded_minor += price;
+            m.paid_from_balance_minor +=
+                held.saturating_sub(buyer.and_then(|id| d.st.members.get(&id)).map_or(0, |x| x.pos));
+        }
         if d.st.next_contract > contract_before {
             contract = Some(contract_before);
             measure_row(d, m, contract_before, cfg);
@@ -410,17 +463,90 @@ fn log(
 fn measure_row(d: &Driver, m: &mut Metrics, id: ContractId, cfg: &Run) {
     let Some(c) = d.st.contracts.get(&id) else { return };
     m.rows_accepted += 1;
+    // **The trade**: the row owes what the price left after netting and
+    // negative debt.
     m.accepted_minor += c.original;
-    if c.insured {
-        m.insured_minor += c.original;
+    // The covered part of the row as booked: a claim is covered up to what
+    // capacity reached and uncovered above it.
+    m.covered_minor += c.covered_part();
+    if c.uncovered == 0 {
         return;
     }
-    // **A binding ceiling withholds insurance, not trade.** The pristine cut
-    // would have carried this row and the live reservations did not — the
-    // reading no per-member figure shows, and one more cut per uninsured row,
+    // **A binding ceiling withholds cover, not trade.** The pristine cut
+    // would have carried this row whole and the live reservations did not — the
+    // reading no per-member figure shows, and one more cut per uncovered row,
     // which is why it is asked for only when somebody wants the answer.
     if cfg.measure_ceiling && d.st.gross_capacity_of_set_minor(&[c.debtor]) >= c.original {
-        m.ceiling_uninsured += 1;
+        m.ceiling_uncovered += 1;
+    }
+}
+
+/// **What a boundary moved between the holders and the reserve**, read from
+/// the ledger on either side of it, since the boundary runs as one call.
+///
+/// The levy lends a slice of every leg in its term of slices
+/// (`Contract.lent`), from the reserve first and then from the holders,
+/// raising their tallies; the hand-back, before it, pays the tallies from the
+/// reserve, `min(reserve, tallies)`. So with `L` the tallies of members who
+/// have not left, `R` the reserve before the boundary and `lent` what the
+/// legs owed to the community before it had lent to them after it: handed
+/// back `min(R, L)`, levied from holders `L' − L + handed back`, lent from
+/// the reserve `lent − levied`. What of the reserve's move that does not
+/// explain — an award paying a receiver's own lent leg, which raises the
+/// reserve before the hand-back reads it — is kept beside it, so a reading is
+/// never quoted without its residue. A holder **wiped** is one whose
+/// balance the boundary took to nothing while its tally rose.
+struct BoundaryFlows {
+    tallies: u64,
+    reserve: u64,
+    /// Each leg owing the community something, and what of it was lent.
+    legs: std::collections::BTreeMap<ContractId, u64>,
+    /// Each member holding a balance, and its tally.
+    holders: std::collections::BTreeMap<MemberId, u64>,
+}
+
+impl BoundaryFlows {
+    fn tallies(st: &State) -> u64 {
+        st.members
+            .values()
+            .filter(|m| m.status != MemberStatus::Exited)
+            .map(|m| m.levied)
+            .sum()
+    }
+
+    fn before(st: &State) -> Self {
+        BoundaryFlows {
+            tallies: Self::tallies(st),
+            reserve: st.recovered,
+            legs: st
+                .contracts
+                .values()
+                .filter(|c| c.owed == Owed::Community && c.community_part() > 0)
+                .map(|c| (c.id, c.lent))
+                .collect(),
+            holders: st.members.values().filter(|m| m.pos > 0).map(|m| (m.id, m.levied)).collect(),
+        }
+    }
+
+    fn read(&self, st: &State, m: &mut Metrics) {
+        let lent: u64 = self
+            .legs
+            .iter()
+            .filter_map(|(id, &was)| st.contracts.get(id).map(|c| c.lent.saturating_sub(was)))
+            .sum();
+        m.wiped = self
+            .holders
+            .iter()
+            .filter(|&(id, &tally)| st.members.get(id).is_some_and(|x| x.pos == 0 && x.levied > tally))
+            .count() as u64;
+        let back = self.reserve.min(self.tallies);
+        let levied = (Self::tallies(st) + back).saturating_sub(self.tallies);
+        let from_reserve = lent.saturating_sub(levied);
+        let expected = self.reserve.saturating_sub(back + from_reserve);
+        m.levied_minor = levied;
+        m.reserve_lent_minor = from_reserve;
+        m.handed_back_minor = back;
+        m.reserve_unexplained_minor = st.recovered.abs_diff(expected);
     }
 }
 
@@ -428,25 +554,25 @@ fn measure_row(d: &Driver, m: &mut Metrics, id: ContractId, cfg: &Run) {
 struct Totals {
     rows_accepted: u64,
     accepted_minor: u64,
-    insured_minor: u64,
+    covered_minor: u64,
     refused: BTreeMap<String, u64>,
     declined: u64,
     unbuilt: u64,
     deadlocked: u64,
-    ceiling_uninsured: u64,
+    ceiling_uncovered: u64,
 }
 
 impl Totals {
     fn add(&mut self, m: &Metrics) {
         self.rows_accepted += m.rows_accepted;
         self.accepted_minor += m.accepted_minor;
-        self.insured_minor += m.insured_minor;
+        self.covered_minor += m.covered_minor;
         for (k, v) in &m.refused {
             *self.refused.entry(k.clone()).or_default() += v;
         }
         self.declined += m.declined;
         self.unbuilt += m.unbuilt;
-        self.ceiling_uninsured += m.ceiling_uninsured;
+        self.ceiling_uncovered += m.ceiling_uncovered;
         if m.deadlocked {
             self.deadlocked += 1;
         }
@@ -463,6 +589,7 @@ fn close_tick(st: &State, m: &mut Metrics, attempted: u64, applied: u64) {
     m.exits = st.members.values().filter(|x| x.status == MemberStatus::Exited).count() as u64;
     m.enacted = st.proposals.values().filter(|p| p.enacted).count() as u64;
     m.denied_members = st.members.values().filter(|x| x.bond_denied_this_epoch).count() as u64;
+    m.reserve_minor = st.recovered;
     // **A tick in which rows were attempted and none applied.** The
     // distributional reading a per-member figure cannot show.
     m.deadlocked = attempted > 0 && applied == 0;
@@ -507,10 +634,10 @@ fn summarise(st: &State, ticks: &[Metrics], totals: &Totals, agents: &[Agent], g
         seated: (st.members.len() as u64).saturating_sub(genesis_members),
         rows_accepted: totals.rows_accepted,
         accepted_minor: totals.accepted_minor,
-        insured_minor: totals.insured_minor,
+        covered_minor: totals.covered_minor,
         committed_final: edet_kernel::flow::committed_total(&st.committed),
         seat_committed_final: edet_kernel::flow::committed_total(&st.seat_committed),
-        external_seed: st.underwriters.values().sum(),
+        external_seed: st.seed_members.values().sum(),
         refused: totals.refused.clone(),
         declined: totals.declined,
         unbuilt: totals.unbuilt,
@@ -521,7 +648,7 @@ fn summarise(st: &State, ticks: &[Metrics], totals: &Totals, agents: &[Agent], g
         enacted: last.map(|m| m.enacted).unwrap_or(0),
         denied_members: st.members.values().filter(|x| x.bond_saturated_epochs > 0).count() as u64,
         deadlocked_ticks: totals.deadlocked,
-        ceiling_uninsured: totals.ceiling_uninsured,
+        ceiling_uncovered: totals.ceiling_uncovered,
         capacity: Distribution::of(st),
         archetypes,
         state_root: edet_state::root::state_root(st)

@@ -4,8 +4,10 @@
 //! The three things it has to show are the three the design claims about a
 //! default: the row expires through the SWEEP rather than because somebody
 //! called it, the flow it committed is not released by the expiry, and the
-//! creditor of an insured row is made whole by a substitution leg an
-//! underwriter now owes.
+//! community's loss on a covered row lands on a seed member as a leg.
+//!
+//! It never pays because it never SELLS: any balance a member receives pays
+//! what it owes, so the only debtor who pays nothing is one nobody buys from.
 
 use edet_state::types::*;
 
@@ -36,14 +38,19 @@ pub struct Deadbeat {
     /// releases nothing — not the flow, not the reservation — so this must
     /// stay false.
     ///
-    /// Read off the ROW rather than off `committed_total`, which every other
-    /// member's settlement moves in the same tick: a global figure cannot
-    /// answer a question about one obligation.
+    /// Read off this member's OWN expired rows rather than off
+    /// `committed_total`, which every other member's settlement moves in the
+    /// same tick: a global figure cannot answer a question about one debtor.
+    /// Summed over them rather than read per row, because a default that was
+    /// covered in part leaves its row to the creditor and moves the hold onto
+    /// the seed members' pieces, which are this member's rows too.
     hold_released: bool,
-    /// The hold, the creditor and the insurance each row carried the tick
+    /// What this member's expired rows held at the last observation.
+    expired_held: u64,
+    /// The hold, the creditor and the cover each row carried the tick
     /// BEFORE it fell due. Substitution rewrites the creditor inside
     /// `mark_expired`, so a reading taken after the sweep is about the
-    /// underwriter that inherited the claim rather than about the member who
+    /// seed member that inherited the claim rather than about the member who
     /// lost it.
     snap: std::collections::BTreeMap<ContractId, (u64, MemberId, bool)>,
     seen: std::collections::BTreeSet<ContractId>,
@@ -59,6 +66,7 @@ impl Deadbeat {
             me: at.seat,
             expired: 0,
             hold_released: false,
+            expired_held: 0,
             snap: Default::default(),
             seen: Default::default(),
             open_default: 0,
@@ -101,34 +109,46 @@ impl Strategy for Deadbeat {
     }
 
     fn observe(&mut self, view: &AgentView, _log: &[crate::intent::AgentLog]) {
+        // **A default releases nothing**, so what this member's expired rows
+        // hold now is what they held before plus what each newly expired row
+        // carried the tick before it fell due: it never pays, so nothing else
+        // moves them.
+        // The baseline is what a row holds once the sweep has MARKED it: what
+        // a listing directs runs at the same boundary before the sweep and may
+        // pay a covered row down first, which is relief and not a release.
+        // From there, a default releases nothing.
+        let mut expected = self.expired_held;
+        let mut expired_now = 0u64;
         for cid in view.debts_of(self.me) {
             let Some(c) = view.st.contracts.get(&cid) else { continue };
-            let held = c.held.amount();
+            let held = c.holds();
+            if c.status == ContractStatus::Expired {
+                expired_now += held;
+            }
             if c.status == ContractStatus::Expired && self.seen.insert(cid) {
                 self.expired += 1;
-                if let Some(&(before, creditor, insured)) = self.snap.get(&cid) {
-                    // **A default releases nothing**, so the hold this row
-                    // carried the tick before it fell due is the hold it
-                    // carries now.
-                    if held < before {
-                        self.hold_released = true;
-                    }
-                    // **The creditor of an insured row is made whole by a leg
-                    // an underwriter now owes them**: uninsured, live, running
-                    // from an underwriter to the member who lost it.
-                    if insured {
-                        self.substitution_leg |= view.st.contracts.values().any(|x| {
-                            !x.insured
-                                && x.creditor == creditor
-                                && x.debtor != self.me
-                                && view.st.underwriters.contains_key(&x.debtor)
-                                && matches!(x.status, ContractStatus::Active | ContractStatus::Expired)
-                        });
-                    }
+                // A leg the levy lent is seen first already expired, as the
+                // leg it was, and holds nothing, so it adds nothing here.
+                expected += held;
+                // **The community's loss on a covered row lands on a seed
+                // member as a leg**: owed to the community, uncovered, live.
+                if self.snap.get(&cid).is_some_and(|&(_, _, covered)| covered) {
+                    self.substitution_leg |= view.st.contracts.values().any(|x| {
+                        x.owed == Owed::Community
+                            && view.st.seed_members.contains_key(&x.debtor)
+                            && matches!(x.status, ContractStatus::Active | ContractStatus::Expired)
+                    });
                 }
             }
-            self.snap.insert(cid, (held, c.creditor, c.insured));
+            // Pieces the substitution wrote this sweep are this member's
+            // rows too, seen for the first time already expired: counted in
+            // `expected` above at what they hold now.
+            self.snap.insert(cid, (held, c.creditor, c.covered));
         }
+        if expired_now < expected {
+            self.hold_released = true;
+        }
+        self.expired_held = expired_now;
         if let Some(m) = view.st.members.get(&self.me) {
             self.open_default = m.rep.open_default;
         }

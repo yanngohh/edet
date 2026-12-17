@@ -6,16 +6,18 @@
      * **What it is worth, stated plainly.** The device key alone is available
      * to whoever holds the phone unlocked — that is what an OS keychain gives
      * a running app. A passphrase is the second factor: it is never stored,
-     * and the seeds cannot be read by anybody, this app included, until it is
+     * and the secrets cannot be read by anybody, this app included, until it is
      * entered. It is also unrecoverable, which is why the copy below says so
      * and points at the recovery phrase rather than at a reset.
      */
+    import { onDestroy } from 'svelte';
     import { _ } from 'svelte-i18n';
     import Button, { Label } from '@smui/button';
     import Textfield from '@smui/textfield';
     import CircularProgress from '@smui/circular-progress';
 
     import { unlock } from '../common/vault';
+    import { attemptUnlock, unlockWaitMs } from '../lib/unlockBackoff';
 
     export let onUnlocked: () => void;
 
@@ -23,20 +25,48 @@
     let busy = false;
     let wrong = false;
 
+    /**
+     * **Each wrong entry doubles the wait before the next is tried**, and the
+     * wait is kept across a restart (`lib/unlockBackoff.ts`): the screen says
+     * how long is left rather than leaving a button that does nothing.
+     */
+    let waitMs = unlockWaitMs();
+    let ticker: ReturnType<typeof setInterval> | null = null;
+    $: waitSeconds = Math.ceil(waitMs / 1000);
+
+    function tick(): void {
+        waitMs = unlockWaitMs();
+        if (waitMs === 0 && ticker !== null) {
+            clearInterval(ticker);
+            ticker = null;
+        }
+    }
+
+    function startTicking(): void {
+        if (ticker === null && waitMs > 0) ticker = setInterval(tick, 250);
+    }
+    startTicking();
+    onDestroy(() => {
+        if (ticker !== null) clearInterval(ticker);
+    });
+
     async function submit(): Promise<void> {
-        if (busy || passphrase === '') return;
+        if (busy || passphrase === '' || waitMs > 0) return;
         busy = true;
         wrong = false;
         try {
             // The derivation is deliberately slow (scrypt at N=2^15), which is
             // what makes a short passphrase worth having — so this is an
             // awaited call with a spinner rather than a synchronous check.
-            if (await unlock(passphrase)) {
+            const r = await attemptUnlock(passphrase, unlock);
+            if (r.ok) {
                 passphrase = '';
                 onUnlocked();
                 return;
             }
-            wrong = true;
+            wrong = r.tried;
+            waitMs = r.waitMs;
+            startTicking();
         } finally {
             busy = false;
         }
@@ -50,7 +80,7 @@
         <p class="muted">
             {$_('unlock.body', {
                 default:
-                    'Your seeds are encrypted with this passphrase as well as with this device. Nobody can read them without it — this app included.',
+                    'Your keys are encrypted with this passphrase as well as with this device. Nobody can read them without it — this app included.',
             })}
         </p>
         <Textfield
@@ -67,13 +97,23 @@
                 {$_('unlock.wrong', { default: 'That passphrase does not open this vault.' })}
             </p>
         {/if}
-        <Button variant="raised" type="submit" disabled={busy || passphrase === ''} style="width: 100%">
-            {#if busy}
-                <CircularProgress style="height: 20px; width: 20px;" indeterminate />
-            {:else}
-                <Label>{$_('unlock.action', { default: 'Unlock' })}</Label>
-            {/if}
-        </Button>
+        {#if waitMs > 0}
+            <p class="muted" role="status" aria-live="polite">
+                {$_('unlock.wait', {
+                    values: { seconds: waitSeconds },
+                    default: `Each wrong passphrase doubles the wait before the next one is tried, and closing the app does not shorten it. Seconds left: ${waitSeconds}.`,
+                })}
+            </p>
+        {/if}
+        <div class="button-stack">
+        <Button variant="raised" type="submit" disabled={busy || passphrase === '' || waitMs > 0} style="width: 100%">
+              {#if busy}
+                  <CircularProgress style="height: 20px; width: 20px;" indeterminate />
+              {:else}
+                  <Label>{$_('unlock.action', { default: 'Unlock' })}</Label>
+              {/if}
+          </Button>
+        </div>
         <p class="muted small">
             {$_('unlock.forgotten', {
                 default:

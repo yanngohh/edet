@@ -40,7 +40,7 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use edet_node::block::{counter_nonce, dev_seed, hex32, pubkey_of, sign_tx, state_hash, SignedTx, DEV_CHAIN_ID};
+use edet_node::block::{counter_nonce, dev_secret, hex32, pubkey_of, sign_tx, state_hash, SignedTx, DEV_CHAIN_ID};
 use edet_node::engine_node::{genesis_state, write_solo_home_on, EdetGenesis};
 use edet_node::store::Store;
 use edet_state::types::Key;
@@ -53,8 +53,8 @@ use common::{await_epoch_settled, await_health};
 const CLIENT_PORT: u16 = 7471;
 const CONSENSUS_PORT: usize = 28921;
 const METRICS_PORT: &str = "29571";
-/// Six dev members: one validator and five more, every one an underwriter at
-/// `DEV_SUPPLY`.
+/// Six dev members: one validator and five more, every one a seed member at
+/// `DEV_SEED`.
 const EXTRA_MEMBERS: usize = 5;
 
 /// Liveness budgets, for the reason `malachite_http` gives: a loaded box
@@ -80,14 +80,14 @@ impl Drop for Node {
     }
 }
 
-/// The dev roster: every member's key and the seed that signs for it.
+/// The dev roster: every member's key and the secret that signs for it.
 fn roster() -> Vec<(Key, [u8; 32])> {
     (0..=EXTRA_MEMBERS)
-        .map(|i| (pubkey_of(&dev_seed(i as u8)), dev_seed(i as u8)))
+        .map(|i| (pubkey_of(&dev_secret(i as u8)), dev_secret(i as u8)))
         .collect()
 }
 
-fn seed_for(key: &Key) -> [u8; 32] {
+fn secret_for(key: &Key) -> [u8; 32] {
     roster()
         .into_iter()
         .find(|(k, _)| k == key)
@@ -111,14 +111,9 @@ async fn post_tx(client: &reqwest::Client, stx: &SignedTx) -> serde_json::Value 
 async fn await_outcome(client: &reqwest::Client, hash: &str) -> String {
     let start = Instant::now();
     loop {
-        let v: serde_json::Value = client
-            .get(format!("http://127.0.0.1:{CLIENT_PORT}/tx/outcome/{hash}"))
-            .send()
-            .await
-            .expect("GET /tx/outcome")
-            .json()
-            .await
-            .expect("GET /tx/outcome returned non-JSON");
+        // As founder 0, a validator of the dev chain: an outcome is told to the
+        // ones who signed it and to validators (`views::tx_outcome`).
+        let v = common::outcome_as(client, CLIENT_PORT, DEV_CHAIN_ID, 0, &dev_secret(0), hash).await;
         match v.get("status").and_then(|s| s.as_str()) {
             Some("ok") => return "ok".into(),
             Some("rejected") => return format!("rejected: {}", v.get("code").and_then(|c| c.as_str()).unwrap_or("?")),
@@ -159,7 +154,7 @@ async fn the_driver_and_a_real_node_apply_the_same_scenario_the_same_way() {
             .expect("spawn `edet-node malachite`"),
     ));
 
-    let client = reqwest::Client::new();
+    let client = common::client();
     await_health(&client, &[CLIENT_PORT], Duration::from_secs(30)).await;
     // **Before any window is computed.** A fresh chain climbs ten thousand
     // epochs a block until its clock catches up, and a window computed before
@@ -170,7 +165,7 @@ async fn the_driver_and_a_real_node_apply_the_same_scenario_the_same_way() {
     // --- the node -----------------------------------------------------------
     //
     // The scenario is resolved by the SWARM's own adapter against the state
-    // the node is about to see, then signed with the dev seeds. That is the
+    // the node is about to see, then signed with the dev secrets. That is the
     // point: if the adapter built a different envelope from the one the driver
     // applies below, the two sides would disagree for a reason that is about
     // neither.
@@ -189,17 +184,13 @@ async fn the_driver_and_a_real_node_apply_the_same_scenario_the_same_way() {
     // so one `begin_block` at wall clock leaves it thousands of epochs short,
     // and every window computed against it is then `ET-TX-003`. The node pays
     // the same catch-up; this is the shadow paying it.
-    let secs = epoch * edet_kernel::constants::EPOCH_SECS;
-    for _ in 0..64 {
-        if shadow.st.epoch >= epoch {
-            break;
-        }
-        // The clamp is per BLOCK, and a repeated `begin_block` at one wall
-        // clock is idempotent by design, so the catch-up has to advance the
-        // CLOCK in steps — which is what a chain committing empty blocks does.
-        let next = (shadow.st.epoch + edet_kernel::constants::MAX_EPOCH_ADVANCE_PER_BLOCK).min(epoch);
-        shadow.begin(next * edet_kernel::constants::EPOCH_SECS);
-    }
+    //
+    // The clamp is per BLOCK, and a repeated `begin_block` at one wall clock is
+    // idempotent by design, so the catch-up advances the CLOCK a second a
+    // block on the chain's day, which is what a chain committing empty blocks
+    // does, and a climb pauses nothing (`Driver::goto`).
+    let secs = edet_kernel::constants::epoch_start(epoch);
+    shadow.goto(epoch);
     assert_eq!(shadow.st.epoch, epoch, "the shadow never reached the chain's epoch");
 
     let mut submitted: Vec<(String, String)> = Vec::new();
@@ -210,8 +201,8 @@ async fn the_driver_and_a_real_node_apply_the_same_scenario_the_same_way() {
         signers.extend(composed.asks.iter().map(|a| a.key));
         signers.sort_by_key(|k| shadow.st.member_of_key(k).unwrap_or(u64::MAX));
         signers.dedup();
-        let seeds: Vec<[u8; 32]> = signers.iter().map(seed_for).collect();
-        let stx = sign_tx(DEV_CHAIN_ID, composed.tx.clone(), counter_nonce(n as u64), not_after, &seeds)
+        let secrets: Vec<[u8; 32]> = signers.iter().map(secret_for).collect();
+        let stx = sign_tx(DEV_CHAIN_ID, composed.tx.clone(), counter_nonce(n as u64), not_after, &secrets)
             .expect("sign the step");
         let hash = hex32(&stx.hash().expect("tx hash"));
 
@@ -268,7 +259,9 @@ async fn the_driver_and_a_real_node_apply_the_same_scenario_the_same_way() {
     // convention every validator votes on — so replaying every block below the
     // top and landing on the top block's own field is the same assertion with
     // no race in it.
-    let mut store = Store::open(home.join("edet-store")).expect("the node's own store");
+    // Beside the running node, which holds it to write: read as
+    // `export-snapshot` reads.
+    let mut store = Store::open_read_only(home.join("edet-store")).expect("the node's own store");
     let top = store.max_block_height().expect("the node committed nothing at all");
     assert!(top >= height, "the store must hold at least what /head reported ({top} < {height})");
 

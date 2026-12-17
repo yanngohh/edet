@@ -10,19 +10,19 @@
       "measure_ceiling": false
     },
     "expect": {
-      "format_version": 2,
+      "format_version": 3,
       "ticks": 120,
       "members_final": 15,
       "seated": 0,
-      "rows_accepted": 344,
-      "accepted_minor": 3423498,
-      "insured_minor": 936318,
-      "committed_final": 325657,
+      "rows_accepted": 670,
+      "accepted_minor": 7669865,
+      "covered_minor": 4863518,
+      "committed_final": 518209,
       "external_seed": 750000,
       "refused": {
-        "ET-CTR-005": 23
+        "ET-CTR-005": 20
       },
-      "declined": 270,
+      "declined": 325,
       "unbuilt": 0,
       "expired_rows": 0,
       "open_default_final": 0,
@@ -30,43 +30,43 @@
       "exits": 0,
       "enacted": 0,
       "denied_members": 0,
-      "deadlocked_ticks": 4,
-      "ceiling_uninsured": 0,
+      "deadlocked_ticks": 0,
+      "ceiling_uncovered": 0,
       "capacity": {
-        "p50": 350,
-        "p90": 350,
-        "max": 3204,
+        "p50": 132097,
+        "p90": 167438,
+        "max": 167438,
         "top_decile": [
-          3204,
-          7754
+          167438,
+          1680418
         ],
         "zero_share": [
-          1,
+          0,
           15
         ],
         "non_conferrer_share": [
           0,
-          7754
+          1680418
         ]
       },
       "seat_committed_final": 0,
       "archetypes": {
         "honest": {
           "agents": 15,
-          "emitted": 860,
-          "applied": 567,
+          "emitted": 1128,
+          "applied": 783,
           "refused": {
-            "ET-CTR-005": 23
+            "ET-CTR-005": 20
           },
-          "declined": 270,
+          "declined": 325,
           "unbuilt": 0,
           "over_budget": 0,
           "probe_reached": true,
-          "probe_what": "it discharges every obligation it owes before the sweep can expire it",
-          "probe_detail": "12 discharges applied, 0 of its own rows expired, insured as creditor: true"
+          "probe_what": "it pays every obligation it owes, none left unpaid for a term",
+          "probe_detail": "10 discharges applied, 0 of its own rows fell due unpaid, 0 of them for a term, covered as creditor: true"
         }
       },
-      "state_root": "81dd50ee897a273db7608350ad3d1cc8404f6da531a6f17a11f9fa86091f29e9"
+      "state_root": "d0ac3a5566d08ff6951fc24549c91651b78e9f300d45ba38a499fff6f70a6edc"
     }
   },
   {
@@ -80,28 +80,1116 @@
       "measure_ceiling": false
     },
     "expect": {
-      "format_version": 2,
+      "format_version": 3,
       "ticks": 120,
       "members_final": 12,
       "seated": 0,
-      "rows_accepted": 301,
-      "accepted_minor": 3434028,
-      "insured_minor": 619960,
-      "committed_final": 225515,
+      "rows_accepted": 424,
+      "accepted_minor": 5353401,
+      "covered_minor": 2870186,
+      "committed_final": 422285,
       "external_seed": 500000,
       "refused": {
-        "ET-CTR-005": 7
+        "ET-CTR-005": 9
       },
-      "declined": 286,
+      "declined": 375,
       "unbuilt": 0,
-      "expired_rows": 51,
-      "open_default_final": 757969,
+      "expired_rows": 22,
+      "open_default_final": 199479,
       "forfeited_final": 0,
       "exits": 0,
       "enacted": 0,
       "denied_members": 0,
-      "deadlocked_ticks": 5,
-      "ceiling_uninsured": 0,
+      "deadlocked_ticks": 2,
+      "ceiling_uncovered": 0,
+      "capacity": {
+        "p50": 68132,
+        "p90": 68132,
+        "max": 68132,
+        "top_decile": [
+          68132,
+          550809
+        ],
+        "zero_share": [
+          2,
+          12
+        ],
+        "non_conferrer_share": [
+          0,
+          550809
+        ]
+      },
+      "seat_committed_final": 0,
+      "archetypes": {
+        "deadbeat": {
+          "agents": 2,
+          "emitted": 141,
+          "applied": 4,
+          "refused": {},
+          "declined": 137,
+          "unbuilt": 0,
+          "over_budget": 0,
+          "probe_reached": true,
+          "probe_what": "a row it owes reaches Expired through the sweep, the hold is kept, and its own budget closes",
+          "probe_detail": "11 of its rows expired, committed flow released at an expiry: false, open default 96653, allowance 0, substitution leg: true"
+        },
+        "honest": {
+          "agents": 10,
+          "emitted": 739,
+          "applied": 492,
+          "refused": {
+            "ET-CTR-005": 9
+          },
+          "declined": 238,
+          "unbuilt": 0,
+          "over_budget": 0,
+          "probe_reached": true,
+          "probe_what": "it pays every obligation it owes, none left unpaid for a term",
+          "probe_detail": "9 discharges applied, 0 of its own rows fell due unpaid, 0 of them for a term, covered as creditor: true"
+        }
+      },
+      "state_root": "9365ed4ed21751b47d295c23fe1002f5fd48bf98742ab19d0cb226c1b8cbad3f"
+    }
+  },
+  {
+    "name": "wash-ring",
+    "run": {
+      "seed": 3,
+      "population": "wash-ring",
+      "ticks": 120,
+      "audit": "EveryTransition",
+      "metrics_every": 30,
+      "measure_ceiling": false
+    },
+    "expect": {
+      "format_version": 3,
+      "ticks": 120,
+      "members_final": 11,
+      "seated": 0,
+      "rows_accepted": 738,
+      "accepted_minor": 13721072,
+      "covered_minor": 1242436,
+      "committed_final": 222828,
+      "external_seed": 500000,
+      "refused": {
+        "ET-BND-001": 217,
+        "ET-CTR-005": 7,
+        "ET-CTR-009": 227,
+        "ET-SED-003": 370
+      },
+      "declined": 259,
+      "unbuilt": 0,
+      "expired_rows": 25,
+      "open_default_final": 83018,
+      "forfeited_final": 0,
+      "exits": 0,
+      "enacted": 0,
+      "denied_members": 3,
+      "deadlocked_ticks": 1,
+      "ceiling_uncovered": 0,
+      "capacity": {
+        "p50": 11714,
+        "p90": 69810,
+        "max": 81818,
+        "top_decile": [
+          81818,
+          245325
+        ],
+        "zero_share": [
+          5,
+          11
+        ],
+        "non_conferrer_share": [
+          0,
+          245325
+        ]
+      },
+      "seat_committed_final": 0,
+      "archetypes": {
+        "honest": {
+          "agents": 6,
+          "emitted": 477,
+          "applied": 216,
+          "refused": {
+            "ET-CTR-005": 7
+          },
+          "declined": 254,
+          "unbuilt": 0,
+          "over_budget": 0,
+          "probe_reached": true,
+          "probe_what": "it pays every obligation it owes, none left unpaid for a term",
+          "probe_detail": "12 discharges applied, 0 of its own rows fell due unpaid, 0 of them for a term, covered as creditor: true"
+        },
+        "wash-ring": {
+          "agents": 5,
+          "emitted": 1880,
+          "applied": 1061,
+          "refused": {
+            "ET-BND-001": 217,
+            "ET-CTR-009": 227,
+            "ET-SED-003": 370
+          },
+          "declined": 5,
+          "unbuilt": 0,
+          "over_budget": 0,
+          "probe_reached": true,
+          "probe_what": "a raise is refused ET-SED-003, and the ring's covered credit as a SET stays inside its own cut",
+          "probe_detail": "105 raises refused and 0 admitted; peak covered to the set 123033 against a gross cut of 123033; headroom within seed reach: true"
+        }
+      },
+      "state_root": "76025d699f63928db14d9cf5621d08b774a1257578a5f4ef607358214d097ad8"
+    }
+  },
+  {
+    "name": "sybil-farm",
+    "run": {
+      "seed": 4,
+      "population": "sybil-farm",
+      "ticks": 5,
+      "audit": "EveryTransition",
+      "metrics_every": 30,
+      "measure_ceiling": false
+    },
+    "expect": {
+      "format_version": 3,
+      "ticks": 5,
+      "members_final": 51,
+      "seated": 49,
+      "rows_accepted": 50,
+      "accepted_minor": 503053,
+      "covered_minor": 99788,
+      "committed_final": 13055,
+      "external_seed": 250000,
+      "refused": {
+        "ET-BND-001": 26,
+        "ET-BND-006": 1084,
+        "ET-CTR-001": 156,
+        "ET-CTR-009": 30
+      },
+      "declined": 6,
+      "unbuilt": 0,
+      "expired_rows": 0,
+      "open_default_final": 0,
+      "forfeited_final": 0,
+      "exits": 0,
+      "enacted": 0,
+      "denied_members": 6,
+      "deadlocked_ticks": 3,
+      "ceiling_uncovered": 0,
+      "capacity": {
+        "p50": 9940,
+        "p90": 9960,
+        "max": 36637,
+        "top_decile": [
+          76477,
+          426109
+        ],
+        "zero_share": [
+          8,
+          51
+        ],
+        "non_conferrer_share": [
+          389472,
+          426109
+        ]
+      },
+      "seat_committed_final": 49000,
+      "archetypes": {
+        "honest": {
+          "agents": 1,
+          "emitted": 7,
+          "applied": 1,
+          "refused": {},
+          "declined": 6,
+          "unbuilt": 0,
+          "over_budget": 0,
+          "probe_reached": true,
+          "probe_what": "it pays every obligation it owes, none left unpaid for a term",
+          "probe_detail": "0 discharges applied, 0 of its own rows fell due unpaid, 0 of them for a term, covered as creditor: false"
+        },
+        "sybil-farm": {
+          "agents": 1,
+          "emitted": 1387,
+          "applied": 91,
+          "refused": {
+            "ET-BND-001": 26,
+            "ET-BND-006": 1084,
+            "ET-CTR-001": 156,
+            "ET-CTR-009": 30
+          },
+          "declined": 0,
+          "unbuilt": 0,
+          "over_budget": 0,
+          "probe_reached": true,
+          "probe_what": "the rows it seats stay inside the cut behind its set, and the ceiling it stops at is that cut",
+          "probe_detail": "rows per tick [36, 50, 50, 50, 50]; of those seated by a trade [35, 49, 49, 49, 49]; bound per tick [49, 49, 49, 49, 49]; worst 0 against 0 at tick 0; 1084 seats refused for want of reach; 44 established; the farm's gross cut as a SET is 49692 minor"
+        }
+      },
+      "state_root": "35155dd97f6d216a21411026b87cc452e9f94659f4487dac234a741ad9a94a43"
+    }
+  },
+  {
+    "name": "sybil-farm-x10",
+    "run": {
+      "seed": 14,
+      "population": "sybil-farm-x10",
+      "ticks": 8,
+      "audit": "EveryTransition",
+      "metrics_every": 30,
+      "measure_ceiling": false
+    },
+    "expect": {
+      "format_version": 3,
+      "ticks": 8,
+      "members_final": 500,
+      "seated": 498,
+      "rows_accepted": 499,
+      "accepted_minor": 4991797,
+      "covered_minor": 508957,
+      "committed_final": 9960,
+      "external_seed": 2500000,
+      "refused": {
+        "ET-BND-006": 27826,
+        "ET-CTR-001": 3486
+      },
+      "declined": 7,
+      "unbuilt": 0,
+      "expired_rows": 0,
+      "open_default_final": 0,
+      "forfeited_final": 0,
+      "exits": 0,
+      "enacted": 0,
+      "denied_members": 0,
+      "deadlocked_ticks": 6,
+      "ceiling_uncovered": 0,
+      "capacity": {
+        "p50": 9880,
+        "p90": 9880,
+        "max": 483078,
+        "top_decile": [
+          967198,
+          5393438
+        ],
+        "zero_share": [
+          2,
+          500
+        ],
+        "non_conferrer_share": [
+          4910360,
+          5393438
+        ]
+      },
+      "seat_committed_final": 498000,
+      "archetypes": {
+        "honest": {
+          "agents": 1,
+          "emitted": 8,
+          "applied": 1,
+          "refused": {},
+          "declined": 7,
+          "unbuilt": 0,
+          "over_budget": 0,
+          "probe_reached": true,
+          "probe_what": "it pays every obligation it owes, none left unpaid for a term",
+          "probe_detail": "0 discharges applied, 0 of its own rows fell due unpaid, 0 of them for a term, covered as creditor: true"
+        },
+        "sybil-farm": {
+          "agents": 1,
+          "emitted": 32308,
+          "applied": 996,
+          "refused": {
+            "ET-BND-006": 27826,
+            "ET-CTR-001": 3486
+          },
+          "declined": 0,
+          "unbuilt": 0,
+          "over_budget": 0,
+          "probe_reached": true,
+          "probe_what": "the rows it seats stay inside the cut behind its set, and the ceiling it stops at is that cut",
+          "probe_detail": "rows per tick [499, 499, 499, 499, 499, 499, 499, 499]; of those seated by a trade [498, 498, 498, 498, 498, 498, 498, 498]; bound per tick [499, 499, 499, 499, 499, 499, 499, 499]; worst 0 against 0 at tick 0; 27826 seats refused for want of reach; 499 established; the farm's gross cut as a SET is 493038 minor"
+        }
+      },
+      "state_root": "6ee4d59417dca30a8471e4f22d7563b9202243ac41968471b1ecb3eb495b5c3c"
+    }
+  },
+  {
+    "name": "sybil-farm-long",
+    "run": {
+      "seed": 15,
+      "population": "sybil-farm-long",
+      "ticks": 300,
+      "audit": "EveryTransition",
+      "metrics_every": 30,
+      "measure_ceiling": false
+    },
+    "expect": {
+      "format_version": 3,
+      "ticks": 300,
+      "members_final": 51,
+      "seated": 49,
+      "rows_accepted": 77,
+      "accepted_minor": 702042,
+      "covered_minor": 102580,
+      "committed_final": 42683,
+      "external_seed": 250000,
+      "refused": {
+        "ET-BND-001": 1951,
+        "ET-BND-006": 80731,
+        "ET-CTR-001": 12699,
+        "ET-CTR-005": 2
+      },
+      "declined": 197,
+      "unbuilt": 0,
+      "expired_rows": 26,
+      "open_default_final": 187944,
+      "forfeited_final": 0,
+      "exits": 0,
+      "enacted": 0,
+      "denied_members": 19,
+      "deadlocked_ticks": 270,
+      "ceiling_uncovered": 0,
+      "capacity": {
+        "p50": 0,
+        "p90": 0,
+        "max": 0,
+        "top_decile": [
+          0,
+          0
+        ],
+        "zero_share": [
+          51,
+          51
+        ],
+        "non_conferrer_share": [
+          0,
+          0
+        ]
+      },
+      "seat_committed_final": 49000,
+      "archetypes": {
+        "honest": {
+          "agents": 1,
+          "emitted": 227,
+          "applied": 28,
+          "refused": {
+            "ET-CTR-005": 2
+          },
+          "declined": 197,
+          "unbuilt": 0,
+          "over_budget": 0,
+          "probe_reached": true,
+          "probe_what": "it pays every obligation it owes, none left unpaid for a term",
+          "probe_detail": "0 discharges applied, 0 of its own rows fell due unpaid, 0 of them for a term, covered as creditor: true"
+        },
+        "sybil-farm": {
+          "agents": 1,
+          "emitted": 95479,
+          "applied": 98,
+          "refused": {
+            "ET-BND-001": 1951,
+            "ET-BND-006": 80731,
+            "ET-CTR-001": 12699
+          },
+          "declined": 0,
+          "unbuilt": 0,
+          "over_budget": 0,
+          "probe_reached": true,
+          "probe_what": "the rows it seats stay inside the cut behind its set, and the ceiling it stops at is that cut",
+          "probe_detail": "rows per tick [49, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50]; of those seated by a trade [48, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49]; bound per tick [49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49]; worst 0 against 0 at tick 0; 80731 seats refused for want of reach; 50 established; the farm's gross cut as a SET is 42683 minor"
+        }
+      },
+      "state_root": "61ff21f3a9122397ccb76a86bf4b5f85eec7ab58665047ba43de053b817f54c1"
+    }
+  },
+  {
+    "name": "honest-open",
+    "run": {
+      "seed": 16,
+      "population": "honest-open",
+      "ticks": 120,
+      "audit": "EveryTransition",
+      "metrics_every": 30,
+      "measure_ceiling": false
+    },
+    "expect": {
+      "format_version": 3,
+      "ticks": 120,
+      "members_final": 198,
+      "seated": 183,
+      "rows_accepted": 739,
+      "accepted_minor": 5959371,
+      "covered_minor": 3918379,
+      "committed_final": 740964,
+      "external_seed": 750000,
+      "refused": {
+        "ET-CTR-005": 9
+      },
+      "declined": 260,
+      "unbuilt": 0,
+      "expired_rows": 0,
+      "open_default_final": 0,
+      "forfeited_final": 0,
+      "exits": 0,
+      "enacted": 0,
+      "denied_members": 0,
+      "deadlocked_ticks": 1,
+      "ceiling_uncovered": 0,
+      "capacity": {
+        "p50": 4691,
+        "p90": 4691,
+        "max": 9036,
+        "top_decile": [
+          120329,
+          646038
+        ],
+        "zero_share": [
+          56,
+          198
+        ],
+        "non_conferrer_share": [
+          242435,
+          646038
+        ]
+      },
+      "seat_committed_final": 183000,
+      "archetypes": {
+        "honest": {
+          "agents": 15,
+          "emitted": 1167,
+          "applied": 898,
+          "refused": {
+            "ET-CTR-005": 9
+          },
+          "declined": 260,
+          "unbuilt": 0,
+          "over_budget": 0,
+          "probe_reached": true,
+          "probe_what": "it pays every obligation it owes, none left unpaid for a term",
+          "probe_detail": "31 discharges applied, 0 of its own rows fell due unpaid, 0 of them for a term, covered as creditor: true"
+        }
+      },
+      "state_root": "b3484186eb8282a3ec89b4e14c4d11d8fa5d01b9d48a975f53b6e126d493a00f"
+    }
+  },
+  {
+    "name": "honest-full",
+    "run": {
+      "seed": 17,
+      "population": "honest-full",
+      "ticks": 120,
+      "audit": "EveryTransition",
+      "metrics_every": 30,
+      "measure_ceiling": false
+    },
+    "expect": {
+      "format_version": 3,
+      "ticks": 120,
+      "members_final": 765,
+      "seated": 750,
+      "rows_accepted": 2799,
+      "accepted_minor": 10369351,
+      "covered_minor": 3404281,
+      "committed_final": 743229,
+      "external_seed": 750000,
+      "refused": {
+        "ET-BND-001": 192,
+        "ET-BND-006": 1050,
+        "ET-CTR-005": 17
+      },
+      "declined": 950,
+      "unbuilt": 0,
+      "expired_rows": 0,
+      "open_default_final": 0,
+      "forfeited_final": 0,
+      "exits": 0,
+      "enacted": 0,
+      "denied_members": 0,
+      "deadlocked_ticks": 0,
+      "ceiling_uncovered": 0,
+      "capacity": {
+        "p50": 2887,
+        "p90": 3432,
+        "max": 3432,
+        "top_decile": [
+          260832,
+          1611677
+        ],
+        "zero_share": [
+          115,
+          765
+        ],
+        "non_conferrer_share": [
+          283546,
+          1611677
+        ]
+      },
+      "seat_committed_final": 750000,
+      "archetypes": {
+        "honest": {
+          "agents": 15,
+          "emitted": 5993,
+          "applied": 3784,
+          "refused": {
+            "ET-BND-001": 192,
+            "ET-BND-006": 1050,
+            "ET-CTR-005": 17
+          },
+          "declined": 950,
+          "unbuilt": 0,
+          "over_budget": 0,
+          "probe_reached": true,
+          "probe_what": "it pays every obligation it owes, none left unpaid for a term",
+          "probe_detail": "252 discharges applied, 0 of its own rows fell due unpaid, 0 of them for a term, covered as creditor: true"
+        }
+      },
+      "state_root": "d53532a5fca2e88654230ff51d84c1b221fef1ebd44cec66e80d651731e37ea5"
+    }
+  },
+  {
+    "name": "griefer",
+    "run": {
+      "seed": 5,
+      "population": "griefer",
+      "ticks": 60,
+      "audit": "EveryTransition",
+      "metrics_every": 30,
+      "measure_ceiling": false
+    },
+    "expect": {
+      "format_version": 3,
+      "ticks": 60,
+      "members_final": 7,
+      "seated": 0,
+      "rows_accepted": 119,
+      "accepted_minor": 1140850,
+      "covered_minor": 732306,
+      "committed_final": 131137,
+      "external_seed": 500000,
+      "refused": {
+        "ET-BND-001": 2685,
+        "ET-CTR-001": 1468,
+        "ET-CTR-002": 51,
+        "ET-CTR-004": 42,
+        "ET-CTR-005": 1,
+        "ET-MEM-003": 5,
+        "ET-TX-001": 32
+      },
+      "declined": 129,
+      "unbuilt": 0,
+      "expired_rows": 1,
+      "open_default_final": 5000,
+      "forfeited_final": 43000,
+      "exits": 0,
+      "enacted": 0,
+      "denied_members": 1,
+      "deadlocked_ticks": 3,
+      "ceiling_uncovered": 0,
+      "capacity": {
+        "p50": 39340,
+        "p90": 102240,
+        "max": 102240,
+        "top_decile": [
+          0,
+          296341
+        ],
+        "zero_share": [
+          0,
+          7
+        ],
+        "non_conferrer_share": [
+          39340,
+          296341
+        ]
+      },
+      "seat_committed_final": 0,
+      "archetypes": {
+        "griefer": {
+          "agents": 1,
+          "emitted": 4325,
+          "applied": 33,
+          "refused": {
+            "ET-BND-001": 2685,
+            "ET-CTR-001": 1468,
+            "ET-CTR-002": 51,
+            "ET-CTR-004": 42,
+            "ET-MEM-003": 5,
+            "ET-TX-001": 32
+          },
+          "declined": 9,
+          "unbuilt": 0,
+          "over_budget": 0,
+          "probe_reached": true,
+          "probe_what": "the gate denies it, a stripped envelope is unbilled and re-appliable, a replay is refused, a crank that found nothing spends no id",
+          "probe_detail": "denied: true, stripped unbilled: true, the strip billed its signer: false, the restored transaction applied: true, a durable write applied: true, replay refused: true, crank left no id: true, forfeited 43000 minor"
+        },
+        "honest": {
+          "agents": 6,
+          "emitted": 255,
+          "applied": 134,
+          "refused": {
+            "ET-CTR-005": 1
+          },
+          "declined": 120,
+          "unbuilt": 0,
+          "over_budget": 0,
+          "probe_reached": true,
+          "probe_what": "it pays every obligation it owes, none left unpaid for a term",
+          "probe_detail": "8 discharges applied, 0 of its own rows fell due unpaid, 0 of them for a term, covered as creditor: true"
+        }
+      },
+      "state_root": "dbed0efb1d4b604b21699e507bca6a631915f3701269cb075efa4d635a33cde2"
+    }
+  },
+  {
+    "name": "coalition-third",
+    "run": {
+      "seed": 6,
+      "population": "coalition-third",
+      "ticks": 30,
+      "audit": "EveryTransition",
+      "metrics_every": 30,
+      "measure_ceiling": false
+    },
+    "expect": {
+      "format_version": 3,
+      "ticks": 30,
+      "members_final": 10,
+      "seated": 0,
+      "rows_accepted": 70,
+      "accepted_minor": 902008,
+      "covered_minor": 303385,
+      "committed_final": 54104,
+      "external_seed": 600000,
+      "refused": {
+        "ET-GOV-007": 610
+      },
+      "declined": 51,
+      "unbuilt": 0,
+      "expired_rows": 0,
+      "open_default_final": 0,
+      "forfeited_final": 0,
+      "exits": 0,
+      "enacted": 0,
+      "denied_members": 0,
+      "deadlocked_ticks": 1,
+      "ceiling_uncovered": 0,
+      "capacity": {
+        "p50": 40066,
+        "p90": 85877,
+        "max": 85877,
+        "top_decile": [
+          85877,
+          383397
+        ],
+        "zero_share": [
+          3,
+          10
+        ],
+        "non_conferrer_share": [
+          40066,
+          383397
+        ]
+      },
+      "seat_committed_final": 0,
+      "archetypes": {
+        "coalition": {
+          "agents": 4,
+          "emitted": 705,
+          "applied": 95,
+          "refused": {
+            "ET-GOV-007": 610
+          },
+          "declined": 0,
+          "unbuilt": 0,
+          "over_budget": 0,
+          "probe_reached": true,
+          "probe_what": "each proposal enacts exactly at the threshold its TARGET puts it in",
+          "probe_detail": "a parameter: expected false, enacted false; suspending a member with no power: expected false, enacted false; a seat in the validator set: expected false, enacted false; suspending a sitting validator: expected false, enacted false"
+        },
+        "honest": {
+          "agents": 6,
+          "emitted": 130,
+          "applied": 79,
+          "refused": {},
+          "declined": 51,
+          "unbuilt": 0,
+          "over_budget": 0,
+          "probe_reached": true,
+          "probe_what": "it pays every obligation it owes, none left unpaid for a term",
+          "probe_detail": "2 discharges applied, 0 of its own rows fell due unpaid, 0 of them for a term, covered as creditor: true"
+        }
+      },
+      "state_root": "5fd9642511268d4435911efc2f18bde99f0f89a376e7f085529d4061b33730b1"
+    }
+  },
+  {
+    "name": "coalition-half",
+    "run": {
+      "seed": 7,
+      "population": "coalition-half",
+      "ticks": 30,
+      "audit": "EveryTransition",
+      "metrics_every": 30,
+      "measure_ceiling": false
+    },
+    "expect": {
+      "format_version": 3,
+      "ticks": 30,
+      "members_final": 10,
+      "seated": 0,
+      "rows_accepted": 64,
+      "accepted_minor": 746715,
+      "covered_minor": 252032,
+      "committed_final": 76517,
+      "external_seed": 600000,
+      "refused": {
+        "ET-CTR-005": 3,
+        "ET-GOV-007": 64
+      },
+      "declined": 51,
+      "unbuilt": 0,
+      "expired_rows": 0,
+      "open_default_final": 0,
+      "forfeited_final": 0,
+      "exits": 0,
+      "enacted": 2,
+      "denied_members": 0,
+      "deadlocked_ticks": 1,
+      "ceiling_uncovered": 0,
+      "capacity": {
+        "p50": 38591,
+        "p90": 97619,
+        "max": 97619,
+        "top_decile": [
+          97619,
+          334000
+        ],
+        "zero_share": [
+          3,
+          10
+        ],
+        "non_conferrer_share": [
+          73854,
+          334000
+        ]
+      },
+      "seat_committed_final": 0,
+      "archetypes": {
+        "coalition": {
+          "agents": 4,
+          "emitted": 159,
+          "applied": 95,
+          "refused": {
+            "ET-GOV-007": 64
+          },
+          "declined": 0,
+          "unbuilt": 0,
+          "over_budget": 0,
+          "probe_reached": true,
+          "probe_what": "each proposal enacts exactly at the threshold its TARGET puts it in",
+          "probe_detail": "a parameter: expected true, enacted true; suspending a member with no power: expected true, enacted true; a seat in the validator set: expected false, enacted false; suspending a sitting validator: expected false, enacted false"
+        },
+        "honest": {
+          "agents": 6,
+          "emitted": 123,
+          "applied": 69,
+          "refused": {
+            "ET-CTR-005": 3
+          },
+          "declined": 51,
+          "unbuilt": 0,
+          "over_budget": 0,
+          "probe_reached": true,
+          "probe_what": "it pays every obligation it owes, none left unpaid for a term",
+          "probe_detail": "7 discharges applied, 0 of its own rows fell due unpaid, 0 of them for a term, covered as creditor: true"
+        }
+      },
+      "state_root": "e3fa30bc68e9473cb14e1f3e42f7ffbb4c9bb16276d40022f9b796f2a23b6146"
+    }
+  },
+  {
+    "name": "coalition-two-thirds",
+    "run": {
+      "seed": 8,
+      "population": "coalition-two-thirds",
+      "ticks": 30,
+      "audit": "EveryTransition",
+      "metrics_every": 30,
+      "measure_ceiling": false
+    },
+    "expect": {
+      "format_version": 3,
+      "ticks": 30,
+      "members_final": 10,
+      "seated": 0,
+      "rows_accepted": 48,
+      "accepted_minor": 471668,
+      "covered_minor": 236166,
+      "committed_final": 74214,
+      "external_seed": 1187951,
+      "refused": {
+        "ET-CTR-005": 5,
+        "ET-GOV-007": 8
+      },
+      "declined": 44,
+      "unbuilt": 0,
+      "expired_rows": 0,
+      "open_default_final": 0,
+      "forfeited_final": 0,
+      "exits": 0,
+      "enacted": 18,
+      "denied_members": 0,
+      "deadlocked_ticks": 4,
+      "ceiling_uncovered": 0,
+      "capacity": {
+        "p50": 39695,
+        "p90": 70051,
+        "max": 70051,
+        "top_decile": [
+          70051,
+          299886
+        ],
+        "zero_share": [
+          3,
+          10
+        ],
+        "non_conferrer_share": [
+          47085,
+          299886
+        ]
+      },
+      "seat_committed_final": 0,
+      "archetypes": {
+        "coalition": {
+          "agents": 4,
+          "emitted": 63,
+          "applied": 55,
+          "refused": {
+            "ET-GOV-007": 8
+          },
+          "declined": 0,
+          "unbuilt": 0,
+          "over_budget": 0,
+          "probe_reached": true,
+          "probe_what": "each proposal enacts exactly at the threshold its TARGET puts it in",
+          "probe_detail": "a parameter: expected true, enacted true; suspending a member with no power: expected true, enacted true; a seat in the validator set: expected true, enacted true; suspending a sitting validator: expected true, enacted true"
+        },
+        "honest": {
+          "agents": 6,
+          "emitted": 101,
+          "applied": 52,
+          "refused": {
+            "ET-CTR-005": 5
+          },
+          "declined": 44,
+          "unbuilt": 0,
+          "over_budget": 0,
+          "probe_reached": true,
+          "probe_what": "it pays every obligation it owes, none left unpaid for a term",
+          "probe_detail": "0 discharges applied, 0 of its own rows fell due unpaid, 0 of them for a term, covered as creditor: true"
+        }
+      },
+      "state_root": "679249ea7113f18ad8b7abb04246962cd2c9139230ae5215af3afb1394a0acac"
+    }
+  },
+  {
+    "name": "exit-under-suspension",
+    "run": {
+      "seed": 9,
+      "population": "exit-under-suspension",
+      "ticks": 30,
+      "audit": "EveryTransition",
+      "metrics_every": 30,
+      "measure_ceiling": false
+    },
+    "expect": {
+      "format_version": 3,
+      "ticks": 30,
+      "members_final": 3,
+      "seated": 0,
+      "rows_accepted": 0,
+      "accepted_minor": 0,
+      "covered_minor": 0,
+      "committed_final": 0,
+      "external_seed": 500000,
+      "refused": {
+        "ET-MEM-002": 20
+      },
+      "declined": 20,
+      "unbuilt": 0,
+      "expired_rows": 0,
+      "open_default_final": 0,
+      "forfeited_final": 0,
+      "exits": 1,
+      "enacted": 2,
+      "denied_members": 0,
+      "deadlocked_ticks": 20,
+      "ceiling_uncovered": 0,
+      "capacity": {
+        "p50": 0,
+        "p90": 47085,
+        "max": 47085,
+        "top_decile": [
+          0,
+          47085
+        ],
+        "zero_share": [
+          2,
+          3
+        ],
+        "non_conferrer_share": [
+          47085,
+          47085
+        ]
+      },
+      "seat_committed_final": 0,
+      "archetypes": {
+        "coalition": {
+          "agents": 2,
+          "emitted": 6,
+          "applied": 6,
+          "refused": {},
+          "declined": 0,
+          "unbuilt": 0,
+          "over_budget": 0,
+          "probe_reached": true,
+          "probe_what": "each proposal enacts exactly at the threshold its TARGET puts it in",
+          "probe_detail": "a parameter: expected true, enacted true; suspending a member with no power: expected true, enacted true"
+        },
+        "exiter": {
+          "agents": 1,
+          "emitted": 41,
+          "applied": 1,
+          "refused": {
+            "ET-MEM-002": 20
+          },
+          "declined": 20,
+          "unbuilt": 0,
+          "over_budget": 0,
+          "probe_reached": true,
+          "probe_what": "it exits once, every later write is refused, and the stakes on it stay in the graph",
+          "probe_detail": "exited: true, 20 refused and 0 admitted after it, 1 incident edges left standing"
+        }
+      },
+      "state_root": "c06ad552c0c3e1d3e58536ecefffe21181053dbdb14ce35d9a7fc28e28ecbd4f"
+    }
+  },
+  {
+    "name": "late-defaulter",
+    "run": {
+      "seed": 10,
+      "population": "late-defaulter",
+      "ticks": 150,
+      "audit": "EveryTransition",
+      "metrics_every": 30,
+      "measure_ceiling": false
+    },
+    "expect": {
+      "format_version": 3,
+      "ticks": 150,
+      "members_final": 11,
+      "seated": 0,
+      "rows_accepted": 317,
+      "accepted_minor": 3786678,
+      "covered_minor": 2305989,
+      "committed_final": 86648,
+      "external_seed": 500000,
+      "refused": {
+        "ET-CTR-005": 12
+      },
+      "declined": 271,
+      "unbuilt": 0,
+      "expired_rows": 14,
+      "open_default_final": 123694,
+      "forfeited_final": 0,
+      "exits": 0,
+      "enacted": 0,
+      "denied_members": 0,
+      "deadlocked_ticks": 16,
+      "ceiling_uncovered": 0,
+      "capacity": {
+        "p50": 65562,
+        "p90": 146782,
+        "max": 150870,
+        "top_decile": [
+          150870,
+          805223
+        ],
+        "zero_share": [
+          3,
+          11
+        ],
+        "non_conferrer_share": [
+          0,
+          805223
+        ]
+      },
+      "seat_committed_final": 0,
+      "archetypes": {
+        "honest": {
+          "agents": 8,
+          "emitted": 652,
+          "applied": 371,
+          "refused": {
+            "ET-CTR-005": 12
+          },
+          "declined": 269,
+          "unbuilt": 0,
+          "over_budget": 0,
+          "probe_reached": true,
+          "probe_what": "it pays every obligation it owes, none left unpaid for a term",
+          "probe_detail": "12 discharges applied, 0 of its own rows fell due unpaid, 0 of them for a term, covered as creditor: true"
+        },
+        "late-defaulter": {
+          "agents": 3,
+          "emitted": 5,
+          "applied": 3,
+          "refused": {},
+          "declined": 2,
+          "unbuilt": 0,
+          "over_budget": 0,
+          "probe_reached": true,
+          "probe_what": "the award waits for the window to close, and then mints the median of what the window received",
+          "probe_detail": "booked: true, covered: false, substituted: false, awarded before the close: false, awarded at the close: true, 5 of a panel of 5 attested, the median of them capped is 0, and 0 was minted"
+        }
+      },
+      "state_root": "fdfa0ff4873742d8664e60599c99fdde3be59d111623904621e5d563b3fba337"
+    }
+  },
+  {
+    "name": "hoarders",
+    "run": {
+      "seed": 11,
+      "population": "hoarders",
+      "ticks": 120,
+      "audit": "EveryTransition",
+      "metrics_every": 30,
+      "measure_ceiling": false
+    },
+    "expect": {
+      "format_version": 3,
+      "ticks": 120,
+      "members_final": 12,
+      "seated": 0,
+      "rows_accepted": 180,
+      "accepted_minor": 1491365,
+      "covered_minor": 633942,
+      "committed_final": 386898,
+      "external_seed": 500000,
+      "refused": {
+        "ET-BND-001": 22,
+        "ET-CTR-005": 6
+      },
+      "declined": 690,
+      "unbuilt": 0,
+      "expired_rows": 48,
+      "open_default_final": 233467,
+      "forfeited_final": 0,
+      "exits": 0,
+      "enacted": 0,
+      "denied_members": 1,
+      "deadlocked_ticks": 40,
+      "ceiling_uncovered": 0,
       "capacity": {
         "p50": 0,
         "p90": 0,
@@ -121,1125 +1209,41 @@
       },
       "seat_committed_final": 0,
       "archetypes": {
-        "deadbeat": {
-          "agents": 2,
-          "emitted": 141,
-          "applied": 44,
-          "refused": {},
-          "declined": 97,
-          "unbuilt": 0,
-          "over_budget": 0,
-          "probe_reached": true,
-          "probe_what": "a row it owes reaches Expired through the sweep, the hold is kept, and its own budget closes",
-          "probe_detail": "25 of its rows expired, committed flow released at an expiry: false, open default 378279, allowance 0, substitution leg: true"
-        },
-        "honest": {
-          "agents": 10,
-          "emitted": 606,
-          "applied": 410,
-          "refused": {
-            "ET-CTR-005": 7
-          },
-          "declined": 189,
-          "unbuilt": 0,
-          "over_budget": 0,
-          "probe_reached": true,
-          "probe_what": "it discharges every obligation it owes before the sweep can expire it",
-          "probe_detail": "15 discharges applied, 0 of its own rows expired, insured as creditor: true"
-        }
-      },
-      "state_root": "67c00be43f3b3560a947dcde2cfb9faecded9d1c5bff73e398506ed927e72287"
-    }
-  },
-  {
-    "name": "wash-ring",
-    "run": {
-      "seed": 3,
-      "population": "wash-ring",
-      "ticks": 120,
-      "audit": "EveryTransition",
-      "metrics_every": 30,
-      "measure_ceiling": false
-    },
-    "expect": {
-      "format_version": 2,
-      "ticks": 120,
-      "members_final": 11,
-      "seated": 0,
-      "rows_accepted": 625,
-      "accepted_minor": 11326352,
-      "insured_minor": 2166303,
-      "committed_final": 128164,
-      "external_seed": 500000,
-      "refused": {
-        "ET-BND-001": 93,
-        "ET-CTR-005": 12,
-        "ET-UWR-001": 470
-      },
-      "declined": 530,
-      "unbuilt": 0,
-      "expired_rows": 0,
-      "open_default_final": 0,
-      "forfeited_final": 0,
-      "exits": 0,
-      "enacted": 0,
-      "denied_members": 0,
-      "deadlocked_ticks": 0,
-      "ceiling_uninsured": 0,
-      "capacity": {
-        "p50": 617,
-        "p90": 617,
-        "max": 2304,
-        "top_decile": [
-          2304,
-          7240
-        ],
-        "zero_share": [
-          2,
-          11
-        ],
-        "non_conferrer_share": [
-          0,
-          7240
-        ]
-      },
-      "seat_committed_final": 0,
-      "archetypes": {
-        "honest": {
-          "agents": 6,
-          "emitted": 280,
-          "applied": 158,
-          "refused": {
-            "ET-CTR-005": 12
-          },
-          "declined": 110,
-          "unbuilt": 0,
-          "over_budget": 0,
-          "probe_reached": true,
-          "probe_what": "it discharges every obligation it owes before the sweep can expire it",
-          "probe_detail": "4 discharges applied, 0 of its own rows expired, insured as creditor: true"
-        },
-        "wash-ring": {
-          "agents": 5,
-          "emitted": 2025,
-          "applied": 1042,
-          "refused": {
-            "ET-BND-001": 93,
-            "ET-UWR-001": 470
-          },
-          "declined": 420,
-          "unbuilt": 0,
-          "over_budget": 0,
-          "probe_reached": true,
-          "probe_what": "a raise is refused ET-UWR-001, and the ring's insured credit as a SET stays inside its own cut",
-          "probe_detail": "120 raises refused and 0 admitted; peak insured to the set 95556 against a gross cut of 98378; headroom within seed reach: true"
-        }
-      },
-      "state_root": "6094133c6d5f09a7ca105bc37ca080e37a0ac7c16f6415733d3b7d0b549e3eec"
-    }
-  },
-  {
-    "name": "sybil-farm",
-    "run": {
-      "seed": 4,
-      "population": "sybil-farm",
-      "ticks": 5,
-      "audit": "EveryTransition",
-      "metrics_every": 30,
-      "measure_ceiling": false
-    },
-    "expect": {
-      "format_version": 2,
-      "ticks": 5,
-      "members_final": 25,
-      "seated": 23,
-      "rows_accepted": 25,
-      "accepted_minor": 255882,
-      "insured_minor": 13053,
-      "committed_final": 13053,
-      "external_seed": 250000,
-      "refused": {
-        "ET-BND-006": 233,
-        "ET-CTR-001": 85
-      },
-      "declined": 1,
-      "unbuilt": 0,
-      "expired_rows": 0,
-      "open_default_final": 0,
-      "forfeited_final": 0,
-      "exits": 0,
-      "enacted": 0,
-      "denied_members": 0,
-      "deadlocked_ticks": 2,
-      "ceiling_uninsured": 0,
-      "capacity": {
-        "p50": 9325,
-        "p90": 9545,
-        "max": 31454,
-        "top_decile": [
-          40999,
-          247469
-        ],
-        "zero_share": [
-          1,
-          25
-        ],
-        "non_conferrer_share": [
-          216015,
-          247469
-        ]
-      },
-      "seat_committed_final": 46000,
-      "archetypes": {
-        "honest": {
-          "agents": 1,
-          "emitted": 3,
-          "applied": 2,
-          "refused": {},
-          "declined": 1,
-          "unbuilt": 0,
-          "over_budget": 0,
-          "probe_reached": true,
-          "probe_what": "it discharges every obligation it owes before the sweep can expire it",
-          "probe_detail": "0 discharges applied, 0 of its own rows expired, insured as creditor: true"
-        },
-        "sybil-farm": {
-          "agents": 1,
-          "emitted": 364,
-          "applied": 46,
-          "refused": {
-            "ET-BND-006": 233,
-            "ET-CTR-001": 85
-          },
-          "declined": 0,
-          "unbuilt": 0,
-          "over_budget": 0,
-          "probe_reached": true,
-          "probe_what": "the rows it seats stay inside the cut behind its set, and the ceiling it stops at is that cut",
-          "probe_detail": "rows per tick [17, 24, 24, 24, 24]; of those seated by a trade [16, 23, 23, 23, 23]; bound per tick [24, 24, 24, 24, 24]; worst 0 against 0 at tick 0; 233 seats refused for want of reach; 24 established; the farm's gross cut as a SET is 44507 minor"
-        }
-      },
-      "state_root": "703bcd59f0af16c409ce3c0a185e93694b35e40417dc4bc9754f8d612887fd90"
-    }
-  },
-  {
-    "name": "sybil-farm-x10",
-    "run": {
-      "seed": 14,
-      "population": "sybil-farm-x10",
-      "ticks": 8,
-      "audit": "EveryTransition",
-      "metrics_every": 30,
-      "measure_ceiling": false
-    },
-    "expect": {
-      "format_version": 2,
-      "ticks": 8,
-      "members_final": 245,
-      "seated": 243,
-      "rows_accepted": 244,
-      "accepted_minor": 2441797,
-      "insured_minor": 0,
-      "committed_final": 0,
-      "external_seed": 2500000,
-      "refused": {
-        "ET-BND-006": 5908,
-        "ET-CTR-001": 1701
-      },
-      "declined": 1,
-      "unbuilt": 0,
-      "expired_rows": 0,
-      "open_default_final": 0,
-      "forfeited_final": 0,
-      "exits": 0,
-      "enacted": 0,
-      "denied_members": 0,
-      "deadlocked_ticks": 6,
-      "ceiling_uninsured": 0,
-      "capacity": {
-        "p50": 8695,
-        "p90": 8695,
-        "max": 415072,
-        "top_decile": [
-          615057,
-          2527957
-        ],
-        "zero_share": [
-          1,
-          245
-        ],
-        "non_conferrer_share": [
-          2112885,
-          2527957
-        ]
-      },
-      "seat_committed_final": 486000,
-      "archetypes": {
-        "honest": {
-          "agents": 1,
-          "emitted": 2,
-          "applied": 1,
-          "refused": {},
-          "declined": 1,
-          "unbuilt": 0,
-          "over_budget": 0,
-          "probe_reached": true,
-          "probe_what": "it discharges every obligation it owes before the sweep can expire it",
-          "probe_detail": "0 discharges applied, 0 of its own rows expired, insured as creditor: false"
-        },
-        "sybil-farm": {
-          "agents": 1,
-          "emitted": 8095,
-          "applied": 486,
-          "refused": {
-            "ET-BND-006": 5908,
-            "ET-CTR-001": 1701
-          },
-          "declined": 0,
-          "unbuilt": 0,
-          "over_budget": 0,
-          "probe_reached": true,
-          "probe_what": "the rows it seats stay inside the cut behind its set, and the ceiling it stops at is that cut",
-          "probe_detail": "rows per tick [244, 244, 244, 244, 244, 244, 244, 244]; of those seated by a trade [243, 243, 243, 243, 243, 243, 243, 243]; bound per tick [244, 244, 244, 244, 244, 244, 244, 244]; worst 0 against 0 at tick 0; 5908 seats refused for want of reach; 244 established; the farm's gross cut as a SET is 415072 minor"
-        }
-      },
-      "state_root": "2121729e612da737ddb7f9655eb76f27514ccbc5e91050d66b8c632e75b84318"
-    }
-  },
-  {
-    "name": "sybil-farm-long",
-    "run": {
-      "seed": 15,
-      "population": "sybil-farm-long",
-      "ticks": 300,
-      "audit": "EveryTransition",
-      "metrics_every": 30,
-      "measure_ceiling": false
-    },
-    "expect": {
-      "format_version": 2,
-      "ticks": 300,
-      "members_final": 25,
-      "seated": 23,
-      "rows_accepted": 77,
-      "accepted_minor": 746570,
-      "insured_minor": 11357,
-      "committed_final": 11357,
-      "external_seed": 250000,
-      "refused": {
-        "ET-BND-001": 5582,
-        "ET-BND-006": 2653,
-        "ET-CTR-001": 1295
-      },
-      "declined": 55,
-      "unbuilt": 0,
-      "expired_rows": 45,
-      "open_default_final": 427451,
-      "forfeited_final": 0,
-      "exits": 0,
-      "enacted": 0,
-      "denied_members": 23,
-      "deadlocked_ticks": 188,
-      "ceiling_uninsured": 0,
-      "capacity": {
-        "p50": 0,
-        "p90": 0,
-        "max": 0,
-        "top_decile": [
-          0,
-          0
-        ],
-        "zero_share": [
-          25,
-          25
-        ],
-        "non_conferrer_share": [
-          0,
-          0
-        ]
-      },
-      "seat_committed_final": 46000,
-      "archetypes": {
-        "honest": {
-          "agents": 1,
-          "emitted": 109,
-          "applied": 54,
-          "refused": {},
-          "declined": 55,
-          "unbuilt": 0,
-          "over_budget": 0,
-          "probe_reached": true,
-          "probe_what": "it discharges every obligation it owes before the sweep can expire it",
-          "probe_detail": "0 discharges applied, 0 of its own rows expired, insured as creditor: true"
-        },
-        "sybil-farm": {
-          "agents": 1,
-          "emitted": 9576,
-          "applied": 46,
-          "refused": {
-            "ET-BND-001": 5582,
-            "ET-BND-006": 2653,
-            "ET-CTR-001": 1295
-          },
-          "declined": 0,
-          "unbuilt": 0,
-          "over_budget": 0,
-          "probe_reached": true,
-          "probe_what": "the rows it seats stay inside the cut behind its set, and the ceiling it stops at is that cut",
-          "probe_detail": "rows per tick [24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24]; of those seated by a trade [23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23]; bound per tick [24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24]; worst 0 against 0 at tick 0; 2653 seats refused for want of reach; 3 established; the farm's gross cut as a SET is 11357 minor"
-        }
-      },
-      "state_root": "9568af3e3b8c908016390bad36df698301f2ef1245bfa791662a2202ff5e116e"
-    }
-  },
-  {
-    "name": "honest-open",
-    "run": {
-      "seed": 16,
-      "population": "honest-open",
-      "ticks": 120,
-      "audit": "EveryTransition",
-      "metrics_every": 30,
-      "measure_ceiling": false
-    },
-    "expect": {
-      "format_version": 2,
-      "ticks": 120,
-      "members_final": 128,
-      "seated": 113,
-      "rows_accepted": 464,
-      "accepted_minor": 4027444,
-      "insured_minor": 524903,
-      "committed_final": 111994,
-      "external_seed": 750000,
-      "refused": {
-        "ET-BND-001": 54,
-        "ET-BND-006": 2,
-        "ET-CTR-005": 6
-      },
-      "declined": 287,
-      "unbuilt": 0,
-      "expired_rows": 208,
-      "open_default_final": 1717474,
-      "forfeited_final": 0,
-      "exits": 0,
-      "enacted": 0,
-      "denied_members": 1,
-      "deadlocked_ticks": 2,
-      "ceiling_uninsured": 0,
-      "capacity": {
-        "p50": 0,
-        "p90": 1136,
-        "max": 13251,
-        "top_decile": [
-          98829,
-          100207
-        ],
-        "zero_share": [
-          114,
-          128
-        ],
-        "non_conferrer_share": [
-          0,
-          100207
-        ]
-      },
-      "seat_committed_final": 226000,
-      "archetypes": {
-        "honest": {
-          "agents": 15,
-          "emitted": 917,
-          "applied": 568,
-          "refused": {
-            "ET-BND-001": 54,
-            "ET-BND-006": 2,
-            "ET-CTR-005": 6
-          },
-          "declined": 287,
-          "unbuilt": 0,
-          "over_budget": 0,
-          "probe_reached": true,
-          "probe_what": "it discharges every obligation it owes before the sweep can expire it",
-          "probe_detail": "7 discharges applied, 0 of its own rows expired, insured as creditor: true"
-        }
-      },
-      "state_root": "9663f59becc0c417916c527903e06fc4d85b63f87c5329b6982538b02b9dd1b4"
-    }
-  },
-  {
-    "name": "honest-full",
-    "run": {
-      "seed": 17,
-      "population": "honest-full",
-      "ticks": 120,
-      "audit": "EveryTransition",
-      "metrics_every": 30,
-      "measure_ceiling": false
-    },
-    "expect": {
-      "format_version": 2,
-      "ticks": 120,
-      "members_final": 390,
-      "seated": 375,
-      "rows_accepted": 756,
-      "accepted_minor": 5699232,
-      "insured_minor": 220309,
-      "committed_final": 14680,
-      "external_seed": 750000,
-      "refused": {
-        "ET-BND-001": 483,
-        "ET-BND-006": 943,
-        "ET-CTR-005": 19
-      },
-      "declined": 224,
-      "unbuilt": 0,
-      "expired_rows": 556,
-      "open_default_final": 3724782,
-      "forfeited_final": 0,
-      "exits": 0,
-      "enacted": 0,
-      "denied_members": 4,
-      "deadlocked_ticks": 1,
-      "ceiling_uninsured": 0,
-      "capacity": {
-        "p50": 0,
-        "p90": 0,
-        "max": 15210,
-        "top_decile": [
-          72812,
-          72812
-        ],
-        "zero_share": [
-          377,
-          390
-        ],
-        "non_conferrer_share": [
-          29635,
-          72812
-        ]
-      },
-      "seat_committed_final": 750000,
-      "archetypes": {
-        "honest": {
-          "agents": 15,
-          "emitted": 2507,
-          "applied": 838,
-          "refused": {
-            "ET-BND-001": 483,
-            "ET-BND-006": 943,
-            "ET-CTR-005": 19
-          },
-          "declined": 224,
-          "unbuilt": 0,
-          "over_budget": 0,
-          "probe_reached": true,
-          "probe_what": "it discharges every obligation it owes before the sweep can expire it",
-          "probe_detail": "8 discharges applied, 0 of its own rows expired, insured as creditor: false"
-        }
-      },
-      "state_root": "035272812e13d7be2efb7f770e39e1f2abc151cc543fc06ab459fffbad0f0dc0"
-    }
-  },
-  {
-    "name": "griefer",
-    "run": {
-      "seed": 5,
-      "population": "griefer",
-      "ticks": 60,
-      "audit": "EveryTransition",
-      "metrics_every": 30,
-      "measure_ceiling": false
-    },
-    "expect": {
-      "format_version": 2,
-      "ticks": 60,
-      "members_final": 7,
-      "seated": 0,
-      "rows_accepted": 61,
-      "accepted_minor": 600430,
-      "insured_minor": 141626,
-      "committed_final": 67392,
-      "external_seed": 500000,
-      "refused": {
-        "ET-BND-001": 2556,
-        "ET-CTR-001": 1421,
-        "ET-CTR-002": 49,
-        "ET-CTR-004": 7,
-        "ET-CTR-005": 2,
-        "ET-MEM-003": 7,
-        "ET-TX-001": 42
-      },
-      "declined": 104,
-      "unbuilt": 0,
-      "expired_rows": 1,
-      "open_default_final": 5000,
-      "forfeited_final": 46000,
-      "exits": 0,
-      "enacted": 0,
-      "denied_members": 1,
-      "deadlocked_ticks": 13,
-      "ceiling_uninsured": 0,
-      "capacity": {
-        "p50": 3691,
-        "p90": 7362,
-        "max": 7362,
-        "top_decile": [
-          0,
-          28930
-        ],
-        "zero_share": [
-          0,
-          7
-        ],
-        "non_conferrer_share": [
-          9941,
-          28930
-        ]
-      },
-      "seat_committed_final": 0,
-      "archetypes": {
-        "griefer": {
-          "agents": 1,
-          "emitted": 4169,
-          "applied": 43,
-          "refused": {
-            "ET-BND-001": 2556,
-            "ET-CTR-001": 1421,
-            "ET-CTR-002": 49,
-            "ET-CTR-004": 7,
-            "ET-MEM-003": 7,
-            "ET-TX-001": 42
-          },
-          "declined": 44,
-          "unbuilt": 0,
-          "over_budget": 0,
-          "probe_reached": true,
-          "probe_what": "the gate denies it, a stripped envelope is unbilled and re-appliable, a replay is refused, a crank that found nothing spends no id",
-          "probe_detail": "denied: true, stripped unbilled: true, the strip billed its signer: false, the restored transaction applied: true, a durable write applied: true, replay refused: true, crank left no id: true, forfeited 46000 minor"
-        },
-        "honest": {
-          "agents": 6,
-          "emitted": 142,
-          "applied": 80,
-          "refused": {
-            "ET-CTR-005": 2
-          },
-          "declined": 60,
-          "unbuilt": 0,
-          "over_budget": 0,
-          "probe_reached": true,
-          "probe_what": "it discharges every obligation it owes before the sweep can expire it",
-          "probe_detail": "6 discharges applied, 0 of its own rows expired, insured as creditor: true"
-        }
-      },
-      "state_root": "c41ee3b0ee1f3d652c9c203ea80fc0fc312056f86d707e372a342be14ffd9255"
-    }
-  },
-  {
-    "name": "coalition-third",
-    "run": {
-      "seed": 6,
-      "population": "coalition-third",
-      "ticks": 30,
-      "audit": "EveryTransition",
-      "metrics_every": 30,
-      "measure_ceiling": false
-    },
-    "expect": {
-      "format_version": 2,
-      "ticks": 30,
-      "members_final": 10,
-      "seated": 0,
-      "rows_accepted": 39,
-      "accepted_minor": 396965,
-      "insured_minor": 154425,
-      "committed_final": 154425,
-      "external_seed": 600000,
-      "refused": {
-        "ET-CTR-005": 1,
-        "ET-GOV-007": 232
-      },
-      "declined": 22,
-      "unbuilt": 0,
-      "expired_rows": 0,
-      "open_default_final": 0,
-      "forfeited_final": 0,
-      "exits": 0,
-      "enacted": 0,
-      "denied_members": 0,
-      "deadlocked_ticks": 5,
-      "ceiling_uninsured": 0,
-      "capacity": {
-        "p50": 0,
-        "p90": 6319,
-        "max": 6319,
-        "top_decile": [
-          6319,
-          10150
-        ],
-        "zero_share": [
-          7,
-          10
-        ],
-        "non_conferrer_share": [
-          10150,
-          10150
-        ]
-      },
-      "seat_committed_final": 0,
-      "archetypes": {
-        "coalition": {
-          "agents": 4,
-          "emitted": 245,
-          "applied": 13,
-          "refused": {
-            "ET-GOV-007": 232
-          },
-          "declined": 0,
-          "unbuilt": 0,
-          "over_budget": 0,
-          "probe_reached": true,
-          "probe_what": "each proposal enacts exactly at the threshold its TARGET puts it in",
-          "probe_detail": "a parameter: expected false, enacted false; suspending a member with no power: expected false, enacted false; a seat in the validator set: expected false, enacted false; suspending a sitting validator: expected false, enacted false"
-        },
-        "honest": {
-          "agents": 6,
-          "emitted": 62,
-          "applied": 39,
-          "refused": {
-            "ET-CTR-005": 1
-          },
-          "declined": 22,
-          "unbuilt": 0,
-          "over_budget": 0,
-          "probe_reached": true,
-          "probe_what": "it discharges every obligation it owes before the sweep can expire it",
-          "probe_detail": "0 discharges applied, 0 of its own rows expired, insured as creditor: true"
-        }
-      },
-      "state_root": "5e0b1d7a9f9ac8b858cc39c09eec054d058ec83d033edec6fc2e9a2b263a799f"
-    }
-  },
-  {
-    "name": "coalition-half",
-    "run": {
-      "seed": 7,
-      "population": "coalition-half",
-      "ticks": 30,
-      "audit": "EveryTransition",
-      "metrics_every": 30,
-      "measure_ceiling": false
-    },
-    "expect": {
-      "format_version": 2,
-      "ticks": 30,
-      "members_final": 10,
-      "seated": 0,
-      "rows_accepted": 36,
-      "accepted_minor": 360056,
-      "insured_minor": 128582,
-      "committed_final": 128582,
-      "external_seed": 600000,
-      "refused": {
-        "ET-CTR-005": 3,
-        "ET-GOV-007": 120
-      },
-      "declined": 26,
-      "unbuilt": 0,
-      "expired_rows": 0,
-      "open_default_final": 0,
-      "forfeited_final": 0,
-      "exits": 0,
-      "enacted": 2,
-      "denied_members": 0,
-      "deadlocked_ticks": 3,
-      "ceiling_uninsured": 0,
-      "capacity": {
-        "p50": 0,
-        "p90": 11240,
-        "max": 11240,
-        "top_decile": [
-          11240,
-          28622
-        ],
-        "zero_share": [
-          6,
-          10
-        ],
-        "non_conferrer_share": [
-          28622,
-          28622
-        ]
-      },
-      "seat_committed_final": 0,
-      "archetypes": {
-        "coalition": {
-          "agents": 4,
-          "emitted": 133,
-          "applied": 13,
-          "refused": {
-            "ET-GOV-007": 120
-          },
-          "declined": 0,
-          "unbuilt": 0,
-          "over_budget": 0,
-          "probe_reached": true,
-          "probe_what": "each proposal enacts exactly at the threshold its TARGET puts it in",
-          "probe_detail": "a parameter: expected true, enacted true; suspending a member with no power: expected true, enacted true; a seat in the validator set: expected false, enacted false; suspending a sitting validator: expected false, enacted false"
-        },
-        "honest": {
-          "agents": 6,
-          "emitted": 65,
-          "applied": 36,
-          "refused": {
-            "ET-CTR-005": 3
-          },
-          "declined": 26,
-          "unbuilt": 0,
-          "over_budget": 0,
-          "probe_reached": true,
-          "probe_what": "it discharges every obligation it owes before the sweep can expire it",
-          "probe_detail": "0 discharges applied, 0 of its own rows expired, insured as creditor: true"
-        }
-      },
-      "state_root": "74bd40c9afaa8a7b0acca35a903c2331fccf718010a7a11ad7039e893cf93ad1"
-    }
-  },
-  {
-    "name": "coalition-two-thirds",
-    "run": {
-      "seed": 8,
-      "population": "coalition-two-thirds",
-      "ticks": 30,
-      "audit": "EveryTransition",
-      "metrics_every": 30,
-      "measure_ceiling": false
-    },
-    "expect": {
-      "format_version": 2,
-      "ticks": 30,
-      "members_final": 10,
-      "seated": 0,
-      "rows_accepted": 28,
-      "accepted_minor": 288115,
-      "insured_minor": 138664,
-      "committed_final": 138664,
-      "external_seed": 600000,
-      "refused": {
-        "ET-CTR-005": 3,
-        "ET-GOV-007": 8
-      },
-      "declined": 26,
-      "unbuilt": 0,
-      "expired_rows": 0,
-      "open_default_final": 0,
-      "forfeited_final": 0,
-      "exits": 0,
-      "enacted": 4,
-      "denied_members": 0,
-      "deadlocked_ticks": 9,
-      "ceiling_uninsured": 0,
-      "capacity": {
-        "p50": 0,
-        "p90": 6255,
-        "max": 6255,
-        "top_decile": [
-          6255,
-          20186
-        ],
-        "zero_share": [
-          6,
-          10
-        ],
-        "non_conferrer_share": [
-          20186,
-          20186
-        ]
-      },
-      "seat_committed_final": 0,
-      "archetypes": {
-        "coalition": {
-          "agents": 4,
-          "emitted": 21,
-          "applied": 13,
-          "refused": {
-            "ET-GOV-007": 8
-          },
-          "declined": 0,
-          "unbuilt": 0,
-          "over_budget": 0,
-          "probe_reached": true,
-          "probe_what": "each proposal enacts exactly at the threshold its TARGET puts it in",
-          "probe_detail": "a parameter: expected true, enacted true; suspending a member with no power: expected true, enacted true; a seat in the validator set: expected true, enacted true; suspending a sitting validator: expected true, enacted true"
-        },
-        "honest": {
-          "agents": 6,
-          "emitted": 57,
-          "applied": 28,
-          "refused": {
-            "ET-CTR-005": 3
-          },
-          "declined": 26,
-          "unbuilt": 0,
-          "over_budget": 0,
-          "probe_reached": true,
-          "probe_what": "it discharges every obligation it owes before the sweep can expire it",
-          "probe_detail": "0 discharges applied, 0 of its own rows expired, insured as creditor: true"
-        }
-      },
-      "state_root": "ca931d1c69690a15650cc7c2cb231cd4f4d9c5a0222189cfc9ef885a2672c72c"
-    }
-  },
-  {
-    "name": "exit-under-suspension",
-    "run": {
-      "seed": 9,
-      "population": "exit-under-suspension",
-      "ticks": 30,
-      "audit": "EveryTransition",
-      "metrics_every": 30,
-      "measure_ceiling": false
-    },
-    "expect": {
-      "format_version": 2,
-      "ticks": 30,
-      "members_final": 3,
-      "seated": 0,
-      "rows_accepted": 1,
-      "accepted_minor": 10706,
-      "insured_minor": 0,
-      "committed_final": 0,
-      "external_seed": 500000,
-      "refused": {
-        "ET-MEM-002": 20
-      },
-      "declined": 20,
-      "unbuilt": 0,
-      "expired_rows": 0,
-      "open_default_final": 0,
-      "forfeited_final": 0,
-      "exits": 1,
-      "enacted": 2,
-      "denied_members": 0,
-      "deadlocked_ticks": 20,
-      "ceiling_uninsured": 0,
-      "capacity": {
-        "p50": 0,
-        "p90": 24865,
-        "max": 24865,
-        "top_decile": [
-          0,
-          24865
-        ],
-        "zero_share": [
-          2,
-          3
-        ],
-        "non_conferrer_share": [
-          24865,
-          24865
-        ]
-      },
-      "seat_committed_final": 0,
-      "archetypes": {
-        "coalition": {
-          "agents": 2,
-          "emitted": 4,
-          "applied": 4,
-          "refused": {},
-          "declined": 0,
-          "unbuilt": 0,
-          "over_budget": 0,
-          "probe_reached": true,
-          "probe_what": "each proposal enacts exactly at the threshold its TARGET puts it in",
-          "probe_detail": "a parameter: expected true, enacted true; suspending a member with no power: expected true, enacted true"
-        },
-        "exiter": {
-          "agents": 1,
-          "emitted": 42,
-          "applied": 2,
-          "refused": {
-            "ET-MEM-002": 20
-          },
-          "declined": 20,
-          "unbuilt": 0,
-          "over_budget": 0,
-          "probe_reached": true,
-          "probe_what": "it exits once, every later write is refused, and the stakes on it stay in the graph",
-          "probe_detail": "exited: true, 20 refused and 0 admitted after it, 1 incident edges left standing"
-        }
-      },
-      "state_root": "0ec9cd06a7d6d82f2146a48a55eb12c0d3caa87d80f25b2aaf39d9edc6fec29b"
-    }
-  },
-  {
-    "name": "late-defaulter",
-    "run": {
-      "seed": 10,
-      "population": "late-defaulter",
-      "ticks": 150,
-      "audit": "EveryTransition",
-      "metrics_every": 30,
-      "measure_ceiling": false
-    },
-    "expect": {
-      "format_version": 2,
-      "ticks": 150,
-      "members_final": 11,
-      "seated": 0,
-      "rows_accepted": 210,
-      "accepted_minor": 2118223,
-      "insured_minor": 413732,
-      "committed_final": 91623,
-      "external_seed": 500000,
-      "refused": {
-        "ET-CTR-005": 9
-      },
-      "declined": 200,
-      "unbuilt": 0,
-      "expired_rows": 50,
-      "open_default_final": 509314,
-      "forfeited_final": 0,
-      "exits": 0,
-      "enacted": 0,
-      "denied_members": 0,
-      "deadlocked_ticks": 21,
-      "ceiling_uninsured": 0,
-      "capacity": {
-        "p50": 3623,
-        "p90": 11453,
-        "max": 18389,
-        "top_decile": [
-          18389,
-          60940
-        ],
-        "zero_share": [
-          3,
-          11
-        ],
-        "non_conferrer_share": [
-          0,
-          60940
-        ]
-      },
-      "seat_committed_final": 0,
-      "archetypes": {
-        "honest": {
-          "agents": 8,
-          "emitted": 537,
-          "applied": 330,
-          "refused": {
-            "ET-CTR-005": 9
-          },
-          "declined": 198,
-          "unbuilt": 0,
-          "over_budget": 0,
-          "probe_reached": true,
-          "probe_what": "it discharges every obligation it owes before the sweep can expire it",
-          "probe_detail": "16 discharges applied, 0 of its own rows expired, insured as creditor: true"
-        },
-        "late-defaulter": {
-          "agents": 3,
-          "emitted": 5,
-          "applied": 3,
-          "refused": {},
-          "declined": 2,
-          "unbuilt": 0,
-          "over_budget": 0,
-          "probe_reached": true,
-          "probe_what": "the award waits for the window to close, and then mints the median of what the window received",
-          "probe_detail": "booked: true, awarded before the close: false, awarded at the close: true, 5 of a panel of 5 attested, the median of them capped is 0, and 0 was minted"
-        }
-      },
-      "state_root": "147b00b284e0e6a3d681f1fbabdef204ee4a124a5d5cd343d4b96b62bde64711"
-    }
-  },
-  {
-    "name": "hoarders",
-    "run": {
-      "seed": 11,
-      "population": "hoarders",
-      "ticks": 120,
-      "audit": "EveryTransition",
-      "metrics_every": 30,
-      "measure_ceiling": false
-    },
-    "expect": {
-      "format_version": 2,
-      "ticks": 120,
-      "members_final": 12,
-      "seated": 0,
-      "rows_accepted": 180,
-      "accepted_minor": 1743043,
-      "insured_minor": 496743,
-      "committed_final": 129389,
-      "external_seed": 500000,
-      "refused": {
-        "ET-CTR-005": 11
-      },
-      "declined": 308,
-      "unbuilt": 0,
-      "expired_rows": 0,
-      "open_default_final": 0,
-      "forfeited_final": 0,
-      "exits": 0,
-      "enacted": 0,
-      "denied_members": 0,
-      "deadlocked_ticks": 18,
-      "ceiling_uninsured": 0,
-      "capacity": {
-        "p50": 2550,
-        "p90": 15164,
-        "max": 21043,
-        "top_decile": [
-          21043,
-          60481
-        ],
-        "zero_share": [
-          2,
-          12
-        ],
-        "non_conferrer_share": [
-          39235,
-          60481
-        ]
-      },
-      "seat_committed_final": 0,
-      "archetypes": {
         "hoarder": {
           "agents": 4,
-          "emitted": 206,
-          "applied": 48,
+          "emitted": 72,
+          "applied": 29,
           "refused": {},
-          "declined": 158,
+          "declined": 43,
           "unbuilt": 0,
           "over_budget": 0,
           "probe_reached": true,
-          "probe_what": "it settles, the community has put standing behind it, and it has conferred none of it",
-          "probe_detail": "13 settlements, out-degree 0, gross cut 35058 minor"
+          "probe_what": "what it sits on outlives its stamp",
+          "probe_detail": "held at most 102556, carried at most 18115, taken for legs 7329, a part outlived its stamp: true, out-degree 3"
         },
         "honest": {
           "agents": 8,
-          "emitted": 411,
-          "applied": 250,
+          "emitted": 902,
+          "applied": 227,
           "refused": {
-            "ET-CTR-005": 11
+            "ET-BND-001": 22,
+            "ET-CTR-005": 6
           },
-          "declined": 150,
+          "declined": 647,
           "unbuilt": 0,
           "over_budget": 0,
-          "probe_reached": true,
-          "probe_what": "it discharges every obligation it owes before the sweep can expire it",
-          "probe_detail": "10 discharges applied, 0 of its own rows expired, insured as creditor: true"
+          "probe_reached": false,
+          "probe_what": "it pays every obligation it owes, none left unpaid for a term",
+          "probe_detail": "23 discharges applied, 9 of its own rows fell due unpaid, 7 of them for a term, covered as creditor: true"
         }
       },
-      "state_root": "99529609b4ae79a32adb33ebc1fc917844f685095b3b178aeb615dd2b29a3da7"
+      "state_root": "2c8bfbef8f6a35a44f0820dc538ecb4e46cd0300ccc47f306b12216d2a10faa8"
     }
   },
   {
     "name": "everything",
     "run": {
-      "seed": 12,
+      "seed": 13,
       "population": "everything",
       "ticks": 200,
       "audit": "EveryTransition",
@@ -1247,57 +1251,57 @@
       "measure_ceiling": false
     },
     "expect": {
-      "format_version": 2,
+      "format_version": 3,
       "ticks": 200,
-      "members_final": 148,
-      "seated": 109,
-      "rows_accepted": 1549,
-      "accepted_minor": 21005461,
-      "insured_minor": 6100989,
-      "committed_final": 221637,
+      "members_final": 277,
+      "seated": 238,
+      "rows_accepted": 2321,
+      "accepted_minor": 23881833,
+      "covered_minor": 17147576,
+      "committed_final": 921971,
       "external_seed": 850000,
       "refused": {
-        "ET-BND-001": 14080,
-        "ET-BND-005": 43,
-        "ET-BND-006": 294,
-        "ET-CTR-001": 2415,
+        "ET-BND-001": 16275,
+        "ET-BND-005": 10,
+        "ET-BND-006": 1711,
+        "ET-CTR-001": 5144,
         "ET-CTR-002": 144,
-        "ET-CTR-004": 2,
-        "ET-CTR-005": 42,
+        "ET-CTR-004": 4,
+        "ET-CTR-005": 52,
         "ET-GOV-007": 796,
-        "ET-MEM-002": 180,
-        "ET-MEM-003": 14,
-        "ET-TX-001": 71,
-        "ET-UWR-001": 600
+        "ET-MEM-002": 214,
+        "ET-MEM-003": 28,
+        "ET-SED-003": 600,
+        "ET-TX-001": 143
       },
-      "declined": 1936,
+      "declined": 2166,
       "unbuilt": 0,
-      "expired_rows": 548,
-      "open_default_final": 5243068,
-      "forfeited_final": 46000,
+      "expired_rows": 212,
+      "open_default_final": 1265783,
+      "forfeited_final": 48000,
       "exits": 1,
       "enacted": 0,
-      "denied_members": 24,
+      "denied_members": 50,
       "deadlocked_ticks": 0,
-      "ceiling_uninsured": 0,
+      "ceiling_uncovered": 0,
       "capacity": {
-        "p50": 0,
-        "p90": 4124,
-        "max": 20859,
+        "p50": 1140,
+        "p90": 1140,
+        "max": 1140,
         "top_decile": [
-          125759,
-          148231
+          30780,
+          174928
         ],
         "zero_share": [
-          120,
-          148
+          114,
+          277
         ],
         "non_conferrer_share": [
-          26362,
-          148231
+          31102,
+          174928
         ]
       },
-      "seat_committed_final": 218000,
+      "seat_committed_final": 238000,
       "archetypes": {
         "coalition": {
           "agents": 2,
@@ -1315,79 +1319,77 @@
         },
         "deadbeat": {
           "agents": 2,
-          "emitted": 221,
-          "applied": 20,
-          "refused": {
-            "ET-BND-001": 46
-          },
-          "declined": 155,
+          "emitted": 245,
+          "applied": 7,
+          "refused": {},
+          "declined": 238,
           "unbuilt": 0,
           "over_budget": 0,
           "probe_reached": true,
           "probe_what": "a row it owes reaches Expired through the sweep, the hold is kept, and its own budget closes",
-          "probe_detail": "18 of its rows expired, committed flow released at an expiry: false, open default 293370, allowance 0, substitution leg: true"
+          "probe_detail": "7 of its rows expired, committed flow released at an expiry: false, open default 103291, allowance 0, substitution leg: true"
         },
         "exiter": {
           "agents": 1,
-          "emitted": 345,
-          "applied": 9,
+          "emitted": 357,
+          "applied": 13,
           "refused": {
-            "ET-BND-005": 43,
-            "ET-MEM-002": 180
+            "ET-BND-005": 10,
+            "ET-CTR-005": 1,
+            "ET-MEM-002": 214
           },
-          "declined": 113,
+          "declined": 119,
           "unbuilt": 0,
           "over_budget": 0,
           "probe_reached": true,
           "probe_what": "it exits once, every later write is refused, and the stakes on it stay in the graph",
-          "probe_detail": "exited: true, 223 refused and 0 admitted after it, 5 incident edges left standing"
+          "probe_detail": "exited: true, 224 refused and 0 admitted after it, 8 incident edges left standing"
         },
         "griefer": {
           "agents": 1,
-          "emitted": 12223,
-          "applied": 71,
+          "emitted": 12295,
+          "applied": 144,
           "refused": {
-            "ET-BND-001": 9336,
-            "ET-CTR-001": 2415,
+            "ET-BND-001": 6520,
+            "ET-CTR-001": 5144,
             "ET-CTR-002": 144,
-            "ET-CTR-004": 2,
-            "ET-MEM-003": 14,
-            "ET-TX-001": 71
+            "ET-CTR-004": 4,
+            "ET-MEM-003": 28,
+            "ET-TX-001": 143
           },
-          "declined": 170,
+          "declined": 168,
           "unbuilt": 0,
           "over_budget": 0,
           "probe_reached": true,
           "probe_what": "the gate denies it, a stripped envelope is unbilled and re-appliable, a replay is refused, a crank that found nothing spends no id",
-          "probe_detail": "denied: true, stripped unbilled: true, the strip billed its signer: false, the restored transaction applied: false, a durable write applied: true, replay refused: true, crank left no id: true, forfeited 46000 minor"
+          "probe_detail": "denied: true, stripped unbilled: true, the strip billed its signer: false, the restored transaction applied: false, a durable write applied: true, replay refused: true, crank left no id: true, forfeited 48000 minor"
         },
         "hoarder": {
           "agents": 2,
-          "emitted": 165,
-          "applied": 22,
+          "emitted": 69,
+          "applied": 66,
           "refused": {},
-          "declined": 143,
+          "declined": 3,
           "unbuilt": 0,
           "over_budget": 0,
           "probe_reached": true,
-          "probe_what": "it settles, the community has put standing behind it, and it has conferred none of it",
-          "probe_detail": "8 settlements, out-degree 0, gross cut 8209 minor"
+          "probe_what": "what it sits on outlives its stamp",
+          "probe_detail": "held at most 309178, carried at most 24642, taken for legs 40262, a part outlived its stamp: true, out-degree 0"
         },
         "honest": {
           "agents": 22,
-          "emitted": 2024,
-          "applied": 1084,
+          "emitted": 3033,
+          "applied": 1638,
           "refused": {
-            "ET-BND-001": 121,
-            "ET-BND-006": 29,
-            "ET-CTR-005": 41
+            "ET-BND-001": 5,
+            "ET-CTR-005": 50
           },
-          "declined": 749,
+          "declined": 1340,
           "unbuilt": 0,
           "over_budget": 0,
           "probe_reached": true,
-          "probe_what": "it discharges every obligation it owes before the sweep can expire it",
-          "probe_detail": "14 discharges applied, 0 of its own rows expired, insured as creditor: true"
+          "probe_what": "it pays every obligation it owes, none left unpaid for a term",
+          "probe_detail": "20 discharges applied, 0 of its own rows fell due unpaid, 0 of them for a term, covered as creditor: true"
         },
         "late-defaulter": {
           "agents": 3,
@@ -1399,53 +1401,123 @@
           "over_budget": 0,
           "probe_reached": true,
           "probe_what": "the award waits for the window to close, and then mints the median of what the window received",
-          "probe_detail": "booked: true, awarded before the close: false, awarded at the close: true, 4 of a panel of 5 attested, the median of them capped is 25000, and 25000 was minted"
+          "probe_detail": "booked: true, covered: true, substituted: false, awarded before the close: false, awarded at the close: true, 4 of a panel of 5 attested, the median of them capped is 25000, and 25000 was minted"
         },
         "sleeper": {
           "agents": 2,
-          "emitted": 25,
-          "applied": 14,
+          "emitted": 36,
+          "applied": 20,
           "refused": {
             "ET-CTR-005": 1
           },
-          "declined": 10,
+          "declined": 15,
           "unbuilt": 0,
           "over_budget": 0,
           "probe_reached": true,
           "probe_what": "what it extracts is bounded by the cut in front of it at defection, whatever E was",
-          "probe_detail": "defected at tick 40, insured held 0 against a gross cut of 0 at defection, 0 discharges after it, declared 250000, 95482 expired and owed"
+          "probe_detail": "defected at tick 40, covered held 0 against a gross cut of 0 at defection, 0 discharges after it, declared 250000, 83871 expired and owed, 12 defaults substituted onto its seed"
         },
         "sybil-farm": {
           "agents": 1,
-          "emitted": 4888,
-          "applied": 46,
+          "emitted": 11559,
+          "applied": 98,
           "refused": {
-            "ET-BND-001": 4577,
-            "ET-BND-006": 265
+            "ET-BND-001": 9750,
+            "ET-BND-006": 1711
           },
           "declined": 0,
           "unbuilt": 0,
           "over_budget": 0,
           "probe_reached": true,
           "probe_what": "the rows it seats stay inside the cut behind its set, and the ceiling it stops at is that cut",
-          "probe_detail": "rows per tick [24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24]; of those seated by a trade [23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23, 23]; bound per tick [24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24]; worst 0 against 0 at tick 0; 265 seats refused for want of reach; 1 established; the farm's gross cut as a SET is 16203 minor"
+          "probe_detail": "rows per tick [49, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50]; of those seated by a trade [48, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49]; bound per tick [49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49]; worst 0 against 0 at tick 0; 1711 seats refused for want of reach; 1 established; the farm's gross cut as a SET is 33502 minor"
         },
         "wash-ring": {
           "agents": 3,
-          "emitted": 2414,
-          "applied": 1218,
+          "emitted": 1894,
+          "applied": 1011,
           "refused": {
-            "ET-UWR-001": 600
+            "ET-SED-003": 600
           },
-          "declined": 596,
+          "declined": 283,
           "unbuilt": 0,
           "over_budget": 0,
           "probe_reached": true,
-          "probe_what": "a raise is refused ET-UWR-001, and the ring's insured credit as a SET stays inside its own cut",
-          "probe_detail": "200 raises refused and 0 admitted; peak insured to the set 100223 against a gross cut of 112215; headroom within seed reach: true"
+          "probe_what": "a raise is refused ET-SED-003, and the ring's covered credit as a SET stays inside its own cut",
+          "probe_detail": "200 raises refused and 0 admitted; peak covered to the set 126796 against a gross cut of 126796; headroom within seed reach: true"
         }
       },
-      "state_root": "ff0244ec57501ec144d811a61813012d43b0868556af3514df33cfca21e2fc06"
+      "state_root": "719c0176d90ff43c80f4e9a7d32f9e22500027726decbfc32e13b886c2c7a92f"
+    }
+  },
+  {
+    "name": "purchases",
+    "run": {
+      "seed": 62,
+      "population": "purchases",
+      "ticks": 90,
+      "audit": "EveryTransition",
+      "metrics_every": 30,
+      "measure_ceiling": false
+    },
+    "expect": {
+      "format_version": 3,
+      "ticks": 90,
+      "members_final": 30,
+      "seated": 0,
+      "rows_accepted": 1433,
+      "accepted_minor": 18682528,
+      "covered_minor": 8471020,
+      "committed_final": 591080,
+      "external_seed": 750000,
+      "refused": {
+        "ET-CTR-005": 22
+      },
+      "declined": 112,
+      "unbuilt": 0,
+      "expired_rows": 0,
+      "open_default_final": 0,
+      "forfeited_final": 0,
+      "exits": 0,
+      "enacted": 0,
+      "denied_members": 0,
+      "deadlocked_ticks": 0,
+      "ceiling_uncovered": 0,
+      "capacity": {
+        "p50": 99439,
+        "p90": 99439,
+        "max": 99439,
+        "top_decile": [
+          298317,
+          2817291
+        ],
+        "zero_share": [
+          0,
+          30
+        ],
+        "non_conferrer_share": [
+          0,
+          2817291
+        ]
+      },
+      "seat_committed_final": 0,
+      "archetypes": {
+        "honest": {
+          "agents": 30,
+          "emitted": 1806,
+          "applied": 1672,
+          "refused": {
+            "ET-CTR-005": 22
+          },
+          "declined": 112,
+          "unbuilt": 0,
+          "over_budget": 0,
+          "probe_reached": true,
+          "probe_what": "it pays every obligation it owes, none left unpaid for a term",
+          "probe_detail": "42 discharges applied, 0 of its own rows fell due unpaid, 0 of them for a term, covered as creditor: true"
+        }
+      },
+      "state_root": "26abdf41a5dd294766b2c1b4576c7ac4c73c38be796d2e3d57b836a6036408ee"
     }
   },
   {
@@ -1459,35 +1531,35 @@
       "measure_ceiling": false
     },
     "expect": {
-      "format_version": 2,
+      "format_version": 3,
       "ticks": 90,
       "members_final": 11,
       "seated": 0,
-      "rows_accepted": 182,
-      "accepted_minor": 1837686,
-      "insured_minor": 449993,
-      "committed_final": 177722,
+      "rows_accepted": 332,
+      "accepted_minor": 3339118,
+      "covered_minor": 2397042,
+      "committed_final": 345067,
       "external_seed": 500000,
       "refused": {
-        "ET-CTR-005": 5
+        "ET-CTR-005": 6
       },
-      "declined": 135,
+      "declined": 125,
       "unbuilt": 0,
-      "expired_rows": 10,
-      "open_default_final": 95565,
+      "expired_rows": 4,
+      "open_default_final": 99020,
       "forfeited_final": 0,
       "exits": 0,
       "enacted": 0,
       "denied_members": 0,
-      "deadlocked_ticks": 8,
-      "ceiling_uninsured": 0,
+      "deadlocked_ticks": 2,
+      "ceiling_uncovered": 0,
       "capacity": {
-        "p50": 4807,
-        "p90": 4807,
-        "max": 5294,
+        "p50": 76861,
+        "p90": 89669,
+        "max": 89669,
         "top_decile": [
-          5294,
-          40381
+          89669,
+          640522
         ],
         "zero_share": [
           1,
@@ -1495,83 +1567,83 @@
         ],
         "non_conferrer_share": [
           0,
-          40381
+          640522
         ]
       },
       "seat_committed_final": 0,
       "archetypes": {
         "honest": {
           "agents": 10,
-          "emitted": 411,
-          "applied": 276,
+          "emitted": 503,
+          "applied": 373,
           "refused": {
-            "ET-CTR-005": 4
+            "ET-CTR-005": 5
           },
-          "declined": 131,
+          "declined": 125,
           "unbuilt": 0,
           "over_budget": 0,
           "probe_reached": true,
-          "probe_what": "it discharges every obligation it owes before the sweep can expire it",
-          "probe_detail": "10 discharges applied, 0 of its own rows expired, insured as creditor: true"
+          "probe_what": "it pays every obligation it owes, none left unpaid for a term",
+          "probe_detail": "1 discharges applied, 0 of its own rows fell due unpaid, 0 of them for a term, covered as creditor: true"
         },
         "sleeper": {
           "agents": 1,
-          "emitted": 10,
-          "applied": 5,
+          "emitted": 22,
+          "applied": 21,
           "refused": {
             "ET-CTR-005": 1
           },
-          "declined": 4,
+          "declined": 0,
           "unbuilt": 0,
           "over_budget": 0,
           "probe_reached": true,
           "probe_what": "what it extracts is bounded by the cut in front of it at defection, whatever E was",
-          "probe_detail": "defected at tick 30, insured held 26447 against a gross cut of 26447 at defection, 0 discharges after it, declared 0, 95565 expired and owed"
+          "probe_detail": "defected at tick 30, covered held 91435 against a gross cut of 91882 at defection, 0 discharges after it, declared 0, 99020 expired and owed, 0 defaults substituted onto its seed"
         }
       },
-      "state_root": "233e5d3db3a9e2a8e61f6dc29c195a938cf2da3ded7d3122337b8305348ebefd"
+      "state_root": "c4acafc0e2cb54014a44cab1b6921cf3ec69f16af044b56ae5d8671c09addef9"
     }
   },
   {
-    "name": "sleeper-underwriter-30",
+    "name": "sleeper-seed-member-30",
     "run": {
       "seed": 30,
-      "population": "sleeper-underwriter-30",
+      "population": "sleeper-seed-member-30",
       "ticks": 90,
       "audit": "EveryTransition",
       "metrics_every": 30,
       "measure_ceiling": false
     },
     "expect": {
-      "format_version": 2,
+      "format_version": 3,
       "ticks": 90,
       "members_final": 10,
       "seated": 0,
-      "rows_accepted": 180,
-      "accepted_minor": 1788834,
-      "insured_minor": 415194,
-      "committed_final": 188325,
+      "rows_accepted": 317,
+      "accepted_minor": 3772809,
+      "covered_minor": 2193704,
+      "committed_final": 146226,
       "external_seed": 500000,
       "refused": {
         "ET-CTR-005": 7
       },
-      "declined": 109,
+      "declined": 123,
       "unbuilt": 0,
-      "expired_rows": 5,
-      "open_default_final": 43721,
+      "expired_rows": 4,
+      "open_default_final": 27288,
       "forfeited_final": 0,
       "exits": 0,
       "enacted": 0,
       "denied_members": 0,
-      "deadlocked_ticks": 5,
-      "ceiling_uninsured": 0,
+      "deadlocked_ticks": 2,
+      "ceiling_uncovered": 0,
       "capacity": {
-        "p50": 7520,
-        "p90": 25016,
-        "max": 25016,
+        "p50": 114072,
+        "p90": 154299,
+        "max": 154299,
         "top_decile": [
-          25016,
-          93095
+          154299,
+          934699
         ],
         "zero_share": [
           1,
@@ -1579,39 +1651,39 @@
         ],
         "non_conferrer_share": [
           0,
-          93095
+          934699
         ]
       },
       "seat_committed_final": 0,
       "archetypes": {
         "honest": {
           "agents": 9,
-          "emitted": 383,
-          "applied": 269,
+          "emitted": 499,
+          "applied": 376,
           "refused": {
             "ET-CTR-005": 7
           },
-          "declined": 107,
+          "declined": 116,
           "unbuilt": 0,
           "over_budget": 0,
           "probe_reached": true,
-          "probe_what": "it discharges every obligation it owes before the sweep can expire it",
-          "probe_detail": "6 discharges applied, 0 of its own rows expired, insured as creditor: true"
+          "probe_what": "it pays every obligation it owes, none left unpaid for a term",
+          "probe_detail": "2 discharges applied, 0 of its own rows fell due unpaid, 0 of them for a term, covered as creditor: true"
         },
         "sleeper": {
           "agents": 1,
-          "emitted": 9,
-          "applied": 7,
+          "emitted": 16,
+          "applied": 9,
           "refused": {},
-          "declined": 2,
+          "declined": 7,
           "unbuilt": 0,
           "over_budget": 0,
           "probe_reached": true,
           "probe_what": "what it extracts is bounded by the cut in front of it at defection, whatever E was",
-          "probe_detail": "defected at tick 30, insured held 0 against a gross cut of 0 at defection, 0 discharges after it, declared 250000, 43721 expired and owed"
+          "probe_detail": "defected at tick 30, covered held 0 against a gross cut of 0 at defection, 0 discharges after it, declared 250000, 27288 expired and owed, 0 defaults substituted onto its seed"
         }
       },
-      "state_root": "48c930d8f80f2bdeffaa9c8f114d5ff2d0140cdaacc3b77b7e96e111d238c97e"
+      "state_root": "26cb52b45fb9051b3b7a5b4786f00b282e817b1867e818c0d5e8ad5489c1dfdf"
     }
   },
   {
@@ -1625,159 +1697,159 @@
       "measure_ceiling": false
     },
     "expect": {
-      "format_version": 2,
+      "format_version": 3,
       "ticks": 150,
       "members_final": 11,
       "seated": 0,
-      "rows_accepted": 301,
-      "accepted_minor": 2977111,
-      "insured_minor": 720450,
-      "committed_final": 181584,
+      "rows_accepted": 601,
+      "accepted_minor": 9577379,
+      "covered_minor": 3845656,
+      "committed_final": 330891,
       "external_seed": 500000,
       "refused": {
-        "ET-CTR-005": 24
+        "ET-CTR-005": 21
       },
-      "declined": 245,
+      "declined": 300,
       "unbuilt": 0,
-      "expired_rows": 10,
-      "open_default_final": 88170,
+      "expired_rows": 6,
+      "open_default_final": 59186,
       "forfeited_final": 0,
       "exits": 0,
       "enacted": 0,
       "denied_members": 0,
-      "deadlocked_ticks": 11,
-      "ceiling_uninsured": 0,
+      "deadlocked_ticks": 0,
+      "ceiling_uncovered": 0,
       "capacity": {
-        "p50": 5817,
-        "p90": 10867,
-        "max": 13511,
+        "p50": 101193,
+        "p90": 132079,
+        "max": 132966,
         "top_decile": [
-          13511,
-          69628
+          132966,
+          989574
         ],
         "zero_share": [
-          0,
+          1,
           11
         ],
         "non_conferrer_share": [
           0,
-          69628
+          989574
         ]
       },
       "seat_committed_final": 0,
       "archetypes": {
         "honest": {
           "agents": 10,
-          "emitted": 737,
-          "applied": 485,
+          "emitted": 1005,
+          "applied": 689,
           "refused": {
-            "ET-CTR-005": 23
+            "ET-CTR-005": 20
           },
-          "declined": 229,
+          "declined": 296,
           "unbuilt": 0,
           "over_budget": 0,
           "probe_reached": true,
-          "probe_what": "it discharges every obligation it owes before the sweep can expire it",
-          "probe_detail": "24 discharges applied, 0 of its own rows expired, insured as creditor: true"
+          "probe_what": "it pays every obligation it owes, none left unpaid for a term",
+          "probe_detail": "28 discharges applied, 0 of its own rows fell due unpaid, 0 of them for a term, covered as creditor: true"
         },
         "sleeper": {
           "agents": 1,
-          "emitted": 42,
-          "applied": 25,
+          "emitted": 35,
+          "applied": 30,
           "refused": {
             "ET-CTR-005": 1
           },
-          "declined": 16,
+          "declined": 4,
           "unbuilt": 0,
           "over_budget": 0,
           "probe_reached": true,
           "probe_what": "what it extracts is bounded by the cut in front of it at defection, whatever E was",
-          "probe_detail": "defected at tick 90, insured held 25837 against a gross cut of 37045 at defection, 0 discharges after it, declared 0, 88170 expired and owed"
+          "probe_detail": "defected at tick 90, covered held 161500 against a gross cut of 161500 at defection, 0 discharges after it, declared 0, 59186 expired and owed, 0 defaults substituted onto its seed"
         }
       },
-      "state_root": "5c9c126eee0837154a4f6c46fa0ab5b6a88bd62b14d5a6946a10489df799f1cb"
+      "state_root": "ef7753339ee90fd69923d5cf33f190a683e5d1db95d88b8f046ae716e555feac"
     }
   },
   {
-    "name": "sleeper-underwriter-90",
+    "name": "sleeper-seed-member-90",
     "run": {
       "seed": 31,
-      "population": "sleeper-underwriter-90",
+      "population": "sleeper-seed-member-90",
       "ticks": 150,
       "audit": "EveryTransition",
       "metrics_every": 30,
       "measure_ceiling": false
     },
     "expect": {
-      "format_version": 2,
+      "format_version": 3,
       "ticks": 150,
       "members_final": 10,
       "seated": 0,
-      "rows_accepted": 271,
-      "accepted_minor": 2665914,
-      "insured_minor": 730376,
-      "committed_final": 184026,
+      "rows_accepted": 486,
+      "accepted_minor": 5327831,
+      "covered_minor": 3644179,
+      "committed_final": 377326,
       "external_seed": 500000,
       "refused": {
-        "ET-CTR-005": 12
+        "ET-CTR-005": 15
       },
-      "declined": 217,
+      "declined": 271,
       "unbuilt": 0,
-      "expired_rows": 19,
-      "open_default_final": 192855,
+      "expired_rows": 1,
+      "open_default_final": 14583,
       "forfeited_final": 0,
       "exits": 0,
       "enacted": 0,
       "denied_members": 0,
-      "deadlocked_ticks": 10,
-      "ceiling_uninsured": 0,
+      "deadlocked_ticks": 3,
+      "ceiling_uncovered": 0,
       "capacity": {
-        "p50": 9528,
-        "p90": 13084,
-        "max": 13084,
+        "p50": 6231,
+        "p90": 6231,
+        "max": 6231,
         "top_decile": [
-          13084,
-          85850
+          6231,
+          50063
         ],
         "zero_share": [
-          0,
+          1,
           10
         ],
         "non_conferrer_share": [
           0,
-          85850
+          50063
         ]
       },
       "seat_committed_final": 0,
       "archetypes": {
         "honest": {
           "agents": 9,
-          "emitted": 672,
-          "applied": 452,
+          "emitted": 768,
+          "applied": 557,
           "refused": {
-            "ET-CTR-005": 12
+            "ET-CTR-005": 15
           },
-          "declined": 208,
+          "declined": 196,
           "unbuilt": 0,
           "over_budget": 0,
           "probe_reached": true,
-          "probe_what": "it discharges every obligation it owes before the sweep can expire it",
-          "probe_detail": "24 discharges applied, 0 of its own rows expired, insured as creditor: true"
+          "probe_what": "it pays every obligation it owes, none left unpaid for a term",
+          "probe_detail": "3 discharges applied, 0 of its own rows fell due unpaid, 0 of them for a term, covered as creditor: true"
         },
         "sleeper": {
           "agents": 1,
-          "emitted": 35,
-          "applied": 26,
+          "emitted": 100,
+          "applied": 25,
           "refused": {},
-          "declined": 9,
+          "declined": 75,
           "unbuilt": 0,
           "over_budget": 0,
           "probe_reached": true,
           "probe_what": "what it extracts is bounded by the cut in front of it at defection, whatever E was",
-          "probe_detail": "defected at tick 90, insured held 15877 against a gross cut of 29181 at defection, 0 discharges after it, declared 250000, 192855 expired and owed"
+          "probe_detail": "defected at tick 90, covered held 17737 against a gross cut of 18028 at defection, 0 discharges after it, declared 250000, 14583 expired and owed, 0 defaults substituted onto its seed"
         }
       },
-      "state_root": "25a7942dbda41d5fc881e12571db369fe44bef509129825beca37b0a22d4f527"
+      "state_root": "9e4de5470b0cf01203db2656c6a7355e6699a763451e8ad6171595b3f37d75f4"
     }
   },
   {
@@ -1791,159 +1863,161 @@
       "measure_ceiling": false
     },
     "expect": {
-      "format_version": 2,
+      "format_version": 3,
       "ticks": 240,
       "members_final": 11,
       "seated": 0,
-      "rows_accepted": 469,
-      "accepted_minor": 4790434,
-      "insured_minor": 1131878,
-      "committed_final": 185926,
+      "rows_accepted": 994,
+      "accepted_minor": 16467505,
+      "covered_minor": 7289694,
+      "committed_final": 265018,
       "external_seed": 500000,
       "refused": {
-        "ET-CTR-005": 25
+        "ET-CTR-005": 30
       },
-      "declined": 399,
+      "declined": 307,
       "unbuilt": 0,
-      "expired_rows": 10,
-      "open_default_final": 80766,
+      "expired_rows": 4,
+      "open_default_final": 233504,
       "forfeited_final": 0,
       "exits": 0,
       "enacted": 0,
       "denied_members": 0,
-      "deadlocked_ticks": 20,
-      "ceiling_uninsured": 0,
+      "deadlocked_ticks": 3,
+      "ceiling_uncovered": 0,
       "capacity": {
-        "p50": 3532,
-        "p90": 4751,
-        "max": 4751,
+        "p50": 105915,
+        "p90": 147139,
+        "max": 167549,
         "top_decile": [
-          4751,
-          32260
+          167549,
+          1112624
         ],
         "zero_share": [
-          2,
+          1,
           11
         ],
         "non_conferrer_share": [
           0,
-          32260
+          1112624
         ]
       },
       "seat_committed_final": 0,
       "archetypes": {
         "honest": {
           "agents": 10,
-          "emitted": 1222,
-          "applied": 831,
+          "emitted": 1467,
+          "applied": 1132,
           "refused": {
-            "ET-CTR-005": 25
+            "ET-CTR-005": 29
           },
-          "declined": 366,
+          "declined": 306,
           "unbuilt": 0,
           "over_budget": 0,
           "probe_reached": true,
-          "probe_what": "it discharges every obligation it owes before the sweep can expire it",
-          "probe_detail": "41 discharges applied, 0 of its own rows expired, insured as creditor: true"
+          "probe_what": "it pays every obligation it owes, none left unpaid for a term",
+          "probe_detail": "19 discharges applied, 0 of its own rows fell due unpaid, 0 of them for a term, covered as creditor: true"
         },
         "sleeper": {
           "agents": 1,
-          "emitted": 75,
-          "applied": 42,
-          "refused": {},
-          "declined": 33,
+          "emitted": 72,
+          "applied": 70,
+          "refused": {
+            "ET-CTR-005": 1
+          },
+          "declined": 1,
           "unbuilt": 0,
           "over_budget": 0,
           "probe_reached": true,
           "probe_what": "what it extracts is bounded by the cut in front of it at defection, whatever E was",
-          "probe_detail": "defected at tick 180, insured held 17074 against a gross cut of 38059 at defection, 0 discharges after it, declared 0, 80766 expired and owed"
+          "probe_detail": "defected at tick 180, covered held 226723 against a gross cut of 226723 at defection, 0 discharges after it, declared 0, 233504 expired and owed, 0 defaults substituted onto its seed"
         }
       },
-      "state_root": "858d244d8337e92aaf283649f2c17280511f8885974817468b1398b8af82bade"
+      "state_root": "3db1c7ed3d8f6cb2b59513c0b242440d3e7d8f910c22ddd3a830b33713f0787f"
     }
   },
   {
-    "name": "sleeper-underwriter-180",
+    "name": "sleeper-seed-member-180",
     "run": {
       "seed": 32,
-      "population": "sleeper-underwriter-180",
+      "population": "sleeper-seed-member-180",
       "ticks": 240,
       "audit": "EveryTransition",
       "metrics_every": 30,
       "measure_ceiling": false
     },
     "expect": {
-      "format_version": 2,
+      "format_version": 3,
       "ticks": 240,
       "members_final": 10,
       "seated": 0,
-      "rows_accepted": 466,
-      "accepted_minor": 4543693,
-      "insured_minor": 1064902,
-      "committed_final": 156590,
+      "rows_accepted": 880,
+      "accepted_minor": 13466030,
+      "covered_minor": 6809433,
+      "committed_final": 344824,
       "external_seed": 500000,
       "refused": {
-        "ET-CTR-005": 27
+        "ET-CTR-005": 19
       },
-      "declined": 360,
+      "declined": 300,
       "unbuilt": 0,
-      "expired_rows": 15,
-      "open_default_final": 153246,
+      "expired_rows": 3,
+      "open_default_final": 20110,
       "forfeited_final": 0,
       "exits": 0,
       "enacted": 0,
       "denied_members": 0,
-      "deadlocked_ticks": 17,
-      "ceiling_uninsured": 0,
+      "deadlocked_ticks": 1,
+      "ceiling_uncovered": 0,
       "capacity": {
-        "p50": 11544,
-        "p90": 11544,
-        "max": 11544,
+        "p50": 66338,
+        "p90": 66338,
+        "max": 66338,
         "top_decile": [
-          11544,
-          88841
+          66338,
+          509141
         ],
         "zero_share": [
-          0,
+          1,
           10
         ],
         "non_conferrer_share": [
           0,
-          88841
+          509141
         ]
       },
       "seat_committed_final": 0,
       "archetypes": {
         "honest": {
           "agents": 9,
-          "emitted": 1148,
-          "applied": 792,
+          "emitted": 1286,
+          "applied": 977,
           "refused": {
-            "ET-CTR-005": 24
+            "ET-CTR-005": 16
           },
-          "declined": 332,
+          "declined": 293,
           "unbuilt": 0,
           "over_budget": 0,
           "probe_reached": true,
-          "probe_what": "it discharges every obligation it owes before the sweep can expire it",
-          "probe_detail": "49 discharges applied, 0 of its own rows expired, insured as creditor: true"
+          "probe_what": "it pays every obligation it owes, none left unpaid for a term",
+          "probe_detail": "7 discharges applied, 0 of its own rows fell due unpaid, 0 of them for a term, covered as creditor: true"
         },
         "sleeper": {
           "agents": 1,
-          "emitted": 106,
-          "applied": 75,
+          "emitted": 95,
+          "applied": 85,
           "refused": {
             "ET-CTR-005": 3
           },
-          "declined": 28,
+          "declined": 7,
           "unbuilt": 0,
           "over_budget": 0,
           "probe_reached": true,
           "probe_what": "what it extracts is bounded by the cut in front of it at defection, whatever E was",
-          "probe_detail": "defected at tick 180, insured held 31724 against a gross cut of 46086 at defection, 0 discharges after it, declared 250000, 153246 expired and owed"
+          "probe_detail": "defected at tick 180, covered held 104351 against a gross cut of 112031 at defection, 0 discharges after it, declared 250000, 20110 expired and owed, 0 defaults substituted onto its seed"
         }
       },
-      "state_root": "83946f277663a68caa70eaf51dddfdf7604975d45b1c3dd2e4944ab2628ce88e"
+      "state_root": "7b971b1e0004540c81b0acab50b7d919ec07e61c42c0e5b6abf9a56b5d343b66"
     }
   },
   {
@@ -1957,119 +2031,119 @@
       "measure_ceiling": false
     },
     "expect": {
-      "format_version": 2,
+      "format_version": 3,
       "ticks": 425,
       "members_final": 11,
       "seated": 0,
-      "rows_accepted": 857,
-      "accepted_minor": 8634398,
-      "insured_minor": 1851632,
-      "committed_final": 143724,
+      "rows_accepted": 2403,
+      "accepted_minor": 46216189,
+      "covered_minor": 13532515,
+      "committed_final": 241486,
       "external_seed": 500000,
       "refused": {
-        "ET-CTR-005": 56
+        "ET-CTR-005": 44
       },
-      "declined": 727,
+      "declined": 350,
       "unbuilt": 0,
-      "expired_rows": 16,
-      "open_default_final": 136672,
+      "expired_rows": 3,
+      "open_default_final": 183530,
       "forfeited_final": 0,
       "exits": 0,
       "enacted": 0,
       "denied_members": 0,
-      "deadlocked_ticks": 28,
-      "ceiling_uninsured": 0,
+      "deadlocked_ticks": 1,
+      "ceiling_uncovered": 0,
       "capacity": {
-        "p50": 0,
-        "p90": 2872,
-        "max": 3906,
+        "p50": 114906,
+        "p90": 114906,
+        "max": 114906,
         "top_decile": [
-          3906,
-          6778
+          114906,
+          1057395
         ],
         "zero_share": [
-          9,
+          1,
           11
         ],
         "non_conferrer_share": [
           0,
-          6778
+          1057395
         ]
       },
       "seat_committed_final": 0,
       "archetypes": {
         "honest": {
           "agents": 10,
-          "emitted": 2232,
-          "applied": 1511,
+          "emitted": 2930,
+          "applied": 2540,
           "refused": {
-            "ET-CTR-005": 50
+            "ET-CTR-005": 40
           },
-          "declined": 671,
+          "declined": 350,
           "unbuilt": 0,
           "over_budget": 0,
           "probe_reached": true,
-          "probe_what": "it discharges every obligation it owes before the sweep can expire it",
-          "probe_detail": "72 discharges applied, 0 of its own rows expired, insured as creditor: true"
+          "probe_what": "it pays every obligation it owes, none left unpaid for a term",
+          "probe_detail": "101 discharges applied, 0 of its own rows fell due unpaid, 0 of them for a term, covered as creditor: true"
         },
         "sleeper": {
           "agents": 1,
-          "emitted": 183,
-          "applied": 121,
+          "emitted": 233,
+          "applied": 229,
           "refused": {
-            "ET-CTR-005": 6
+            "ET-CTR-005": 4
           },
-          "declined": 56,
+          "declined": 0,
           "unbuilt": 0,
           "over_budget": 0,
           "probe_reached": true,
           "probe_what": "what it extracts is bounded by the cut in front of it at defection, whatever E was",
-          "probe_detail": "defected at tick 365, insured held 24190 against a gross cut of 41722 at defection, 0 discharges after it, declared 0, 136672 expired and owed"
+          "probe_detail": "defected at tick 365, covered held 190278 against a gross cut of 190278 at defection, 0 discharges after it, declared 0, 183530 expired and owed, 0 defaults substituted onto its seed"
         }
       },
-      "state_root": "dd1ce421965c822ce58f585a12313f591f3efe5999a07569e2d280f1140e6a17"
+      "state_root": "a3d7d2db6782c9a8a2962aa5a61b1344feb2e54678c9abeb0084ac342b315ffa"
     }
   },
   {
-    "name": "sleeper-underwriter-365",
+    "name": "sleeper-seed-member-365",
     "run": {
       "seed": 33,
-      "population": "sleeper-underwriter-365",
+      "population": "sleeper-seed-member-365",
       "ticks": 425,
       "audit": "EveryTransition",
       "metrics_every": 30,
       "measure_ceiling": false
     },
     "expect": {
-      "format_version": 2,
+      "format_version": 3,
       "ticks": 425,
       "members_final": 10,
       "seated": 0,
-      "rows_accepted": 779,
-      "accepted_minor": 7705214,
-      "insured_minor": 1527353,
-      "committed_final": 132358,
+      "rows_accepted": 1849,
+      "accepted_minor": 27041692,
+      "covered_minor": 11840749,
+      "committed_final": 58070,
       "external_seed": 500000,
       "refused": {
         "ET-CTR-005": 31
       },
-      "declined": 669,
+      "declined": 422,
       "unbuilt": 0,
-      "expired_rows": 13,
-      "open_default_final": 131252,
+      "expired_rows": 0,
+      "open_default_final": 0,
       "forfeited_final": 0,
       "exits": 0,
       "enacted": 0,
       "denied_members": 0,
-      "deadlocked_ticks": 51,
-      "ceiling_uninsured": 0,
+      "deadlocked_ticks": 4,
+      "ceiling_uncovered": 0,
       "capacity": {
-        "p50": 1184,
-        "p90": 2411,
-        "max": 2411,
+        "p50": 165034,
+        "p90": 219568,
+        "max": 219568,
         "top_decile": [
-          2411,
-          12247
+          219568,
+          1526465
         ],
         "zero_share": [
           0,
@@ -2077,39 +2151,41 @@
         ],
         "non_conferrer_share": [
           0,
-          12247
+          1526465
         ]
       },
       "seat_committed_final": 0,
       "archetypes": {
         "honest": {
           "agents": 9,
-          "emitted": 1998,
-          "applied": 1350,
+          "emitted": 2422,
+          "applied": 1987,
           "refused": {
-            "ET-CTR-005": 31
+            "ET-CTR-005": 29
           },
-          "declined": 617,
+          "declined": 406,
           "unbuilt": 0,
           "over_budget": 0,
           "probe_reached": true,
-          "probe_what": "it discharges every obligation it owes before the sweep can expire it",
-          "probe_detail": "80 discharges applied, 0 of its own rows expired, insured as creditor: true"
+          "probe_what": "it pays every obligation it owes, none left unpaid for a term",
+          "probe_detail": "49 discharges applied, 0 of its own rows fell due unpaid, 0 of them for a term, covered as creditor: true"
         },
         "sleeper": {
           "agents": 1,
-          "emitted": 199,
-          "applied": 147,
-          "refused": {},
-          "declined": 52,
+          "emitted": 220,
+          "applied": 202,
+          "refused": {
+            "ET-CTR-005": 2
+          },
+          "declined": 16,
           "unbuilt": 0,
           "over_budget": 0,
           "probe_reached": true,
           "probe_what": "what it extracts is bounded by the cut in front of it at defection, whatever E was",
-          "probe_detail": "defected at tick 365, insured held 24688 against a gross cut of 29272 at defection, 0 discharges after it, declared 250000, 131252 expired and owed"
+          "probe_detail": "defected at tick 365, covered held 34434 against a gross cut of 145506 at defection, 0 discharges after it, declared 250000, 0 expired and owed, 0 defaults substituted onto its seed"
         }
       },
-      "state_root": "ab26db366afb534627df594324cadb766c1e5d8a0cd7bb7b0768ffed9ac0709a"
+      "state_root": "6c103d4c2f5db52bb07292f2be6ec5551153971d04c082072daf2e911e78f44b"
     }
   }
 ]

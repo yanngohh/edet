@@ -16,15 +16,15 @@
   const count = (n) => String(n);
   const tracks = [
     {
-      field: "insuredShare",
-      label: "Share of credit the community insures",
+      field: "coveredShare",
+      label: "Share of credit the community covers",
       eyebrow: "WHAT THE STAKES CARRY",
       fmt: pct,
       color: "var(--mint)",
       unit: "% of what is owed",
       icon: "shield",
       description:
-        "Insured at acceptance, which only falls — measured over the AMOUNT outstanding, not the number of rows. A community starts at zero: the first trades are uninsured, and capacity is the residue of repaying them.",
+        "Covered at acceptance, which only falls — measured over the AMOUNT outstanding, not the number of rows. A community starts at zero: the first trades are uncovered, and capacity is the residue of repaying them.",
     },
     {
       field: "capacity",
@@ -35,7 +35,40 @@
       unit: "credit units",
       icon: "network",
       description:
-        "The sum of what every member may borrow insured — a maximum flow over the stakes, which are written only by discharge.",
+        "The sum of what every member may borrow covered — a maximum flow over the stakes, which are written only by discharge.",
+    },
+    {
+      field: "negativeDebt",
+      label: "Negative debt held",
+      eyebrow: "WHAT THE COMMUNITY OWES ITS MEMBERS",
+      fmt: money,
+      color: "var(--mint)",
+      unit: "credit units",
+      icon: "people",
+      description:
+        "The sum of every member's negative debt: what the community owes them in kind, spendable with any member. It is written by a covered purchase together with the buyer's debt to the community, and spent paying debts down, so it is the other face of what members owe the community.",
+    },
+    {
+      field: "levyLent",
+      label: "Lent by the levy, owed back",
+      eyebrow: "THE LEVY",
+      fmt: money,
+      color: "var(--coral)",
+      unit: "credit units",
+      icon: "shield",
+      description:
+        "What members' negative debt has lent to the members who stood behind a default (its seed members, or the member that invited the defaulter) and left their share unpaid past its date, a slice each day over the term after it, in proportion to what each held that day, and not yet handed back. It comes back as those members sell, through the reserve. Zero until such a share goes unpaid.",
+    },
+    {
+      field: "reserveHeld",
+      label: "The reserve",
+      eyebrow: "THE LEVY",
+      fmt: money,
+      color: "var(--lavender)",
+      unit: "credit units",
+      icon: "shield",
+      description:
+        "Negative debt nobody holds: what members paid back on the shares of defaults the levy lent them, and what would have reached an account that left. At each day's boundary it hands back to the members the levy took from, by what each lent, then lends a share that fell due before any member is touched.",
     },
     {
       field: "refused",
@@ -57,29 +90,18 @@
       unit: "credit units / day",
       icon: "link",
       description:
-        "What outstanding fell by, whatever discharged it: a settlement, a cure, a part payment, netting between two people or a ring the sweep closed. The tape does not say which — an act names a contract only when it opened one — so this names no cause. Inferred by comparing snapshots.",
-    },
-    {
-      field: "handedOn",
-      label: "Debts that changed hands",
-      eyebrow: "WHAT THE LEDGER DID ITSELF",
-      fmt: count,
-      color: "var(--lavender)",
-      unit: "contracts a day",
-      icon: "link",
-      description:
-        "A contract taken over by another debtor — a transfer, or a sale's cascade. The row closes and a new one opens in the successor's name, so this counts the closing. Inferred by comparing snapshots.",
+        "What outstanding fell by, whatever discharged it: a repayment in full or in part, the netting a sale to one's creditor makes, or a ring the sweep closed. The tape does not say which — a repayment names a contract only to say whom it pays, and nets whatever is due soonest — so this names no cause. Inferred by comparing snapshots.",
     },
     {
       field: "substituted",
-      label: "Underwriters stepping in",
+      label: "Seed members stepping in",
       eyebrow: "WHAT THE LEDGER DID ITSELF",
       fmt: count,
       color: "var(--coral)",
       unit: "contracts a day",
       icon: "shield",
       description:
-        "A contract whose creditor changed: the subrogation leg of an insured default, where the underwriter takes over the claim. The substitution leg opens new contracts instead and is not counted here. Inferred by comparing snapshots.",
+        "A contract whose creditor changed: the subrogation leg of a covered default, where the seed member takes over the claim. The substitution leg opens new contracts instead and is not counted here. Inferred by comparing snapshots.",
     },
     {
       field: "expiredToday",
@@ -90,7 +112,7 @@
       unit: "contracts a day",
       icon: "shield",
       description:
-        "Contracts the morning sweep found unpaid past maturity, whether or not a cure or an underwriter closed them again before the day ended. The close-of-day figures elsewhere miss those; this does not.",
+        "Contracts the morning sweep found unpaid past maturity, whether or not a late repayment or a seed member closed them again before the day ended. The close-of-day figures elsewhere miss those; this does not.",
     },
     {
       field: "pending",
@@ -121,7 +143,7 @@
       unit: "credit units / day",
       icon: "network",
       description:
-        "Original value of rows accepted for the first time. A row a handover or a cascade reopened under the same original is not counted again. The first snapshot may include earlier credit.",
+        "Original value of rows accepted for the first time. A seed member's subrogated piece, reopened under the same original, is not counted again. The first snapshot may include earlier credit.",
     },
     {
       field: "cashPaid",
@@ -133,7 +155,7 @@
       icon: "activity",
       g: true,
       description:
-        "Successful cash payments and cash moved by applied actions. Income and household bills are excluded.",
+        "Cash paid between people, which the ledger does not see and which pays no debt on it: a day's trade nobody recorded on edet, paid by the buyer when the day ended, and any payment made by hand. Income and household bills are excluded.",
     },
     {
       field: "priceIndex",
@@ -164,31 +186,20 @@
       description: "Accounts present on the ledger, including members who are not active.",
     },
     {
-      field: "cashOffers",
-      label: "Offers paid in cash",
-      eyebrow: "GENERATED CHOICES",
-      fmt: (x) => x,
-      color: "var(--gold)",
-      unit: "offers / day",
-      g: true,
-      description:
-        "Offers with cash selected as the payment method, including unsuccessful attempts.",
-    },
-    {
-      field: "valueOffers",
-      label: "Offers paid in value",
+      field: "repayOffers",
+      label: "Repayments offered",
       eyebrow: "GENERATED CHOICES",
       fmt: (x) => x,
       color: "var(--mint)",
       unit: "offers / day",
       g: true,
       description:
-        "Offers with value selected as the payment method, including unsuccessful attempts.",
+        "Offers to pay a debt by a sale to its creditor, including those never signed and those the ledger refused. In a town with money and no goods a repayment is the two signatures and nothing else; where a town's sales take goods and hours, a repayment takes them as any sale does.",
     },
   ];
   // **What does not move with the cursor is computed once.** Every one of
   // these — the scale, the whole-run path, the centred mean — depends on the
-  // run and not on the day, and rebuilding all fifteen on every arrow key was
+  // run and not on the day, and rebuilding every track on every arrow key was
   // ~2.5 ms of a step spent redrawing lines that had not changed.
   $: shapes = tracks.map((track) => {
     const values = series.map((s) => s[track.field]);
@@ -218,8 +229,8 @@
       .join(" ");
     return { ...track, lo, hi, values, y, path, all: path(values.length), mean: smoothPath, smooth };
   });
-  // **No empty cell at the end of the grid.** Sixteen tracks in three
-  // columns leave one alone on the last row; the first few are drawn two to a
+  // **No empty cell at the end of the grid.** Tracks in three columns can
+  // leave one or two alone on the last row; the first few are drawn two to a
   // row instead, as many as it takes for the rest to fill three-column rows
   // exactly: four of them when the count is one past a multiple of three,
   // two when it is two past. In the two-column layout the first track spans

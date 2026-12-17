@@ -3,7 +3,7 @@
 //! API. Every assertion here says "the attack FAILS". If any of these panic,
 //! the corresponding fix did not land.
 
-use edet_node::block::{dev_seed, pubkey_of, sign_tx, Block};
+use edet_node::block::{dev_secret, pubkey_of, sign_tx, Block};
 use edet_node::replica::{Replica, ReplicaError};
 use edet_state::tx::Tx;
 use edet_state::types::Party;
@@ -14,8 +14,8 @@ const CHAIN: &str = "edet-dev";
 fn genesis(n: u8) -> State {
     let mut st = State::default();
     for i in 0..n {
-        let id = st.add_underwriter(vec![pubkey_of(&dev_seed(i))], 25_000.0).expect("member");
-        st.set_consensus_key(id, edet_node::block::pubkey_of(&edet_node::block::dev_consensus_seed(id as u8)))
+        let id = st.add_seed_member(vec![pubkey_of(&dev_secret(i))], 25_000.0).expect("member");
+        st.set_consensus_key(id, edet_node::block::pubkey_of(&edet_node::block::dev_consensus_secret(id as u8)))
             .expect("consensus key");
         st.set_genesis_validator(id, 1).expect("validator");
     }
@@ -81,16 +81,10 @@ fn the_cosigned_settlement_replay_is_refused() {
 
     let accept = sign_tx(
         CHAIN,
-        Tx::Accept {
-            debtor: Party::Member(0),
-            creditor: Party::Member(1),
-            amount: 40.0,
-            maturity_epochs: 30,
-            arb: None,
-        },
+        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 40.0, maturity_epochs: 30, arb: None },
         nonce(1),
         30,
-        &[dev_seed(0), dev_seed(1)],
+        &[dev_secret(0), dev_secret(1)],
     )
     .expect("sign");
     let app0 = r.app_hash();
@@ -99,8 +93,8 @@ fn the_cosigned_settlement_replay_is_refused() {
         .expect("the obligation is booked");
     let cid = *r.state.contracts.keys().next().expect("one contract");
 
-    let settle = sign_tx(CHAIN, Tx::Settle { contract: cid, amount: 10.0 }, nonce(2), 30, &[dev_seed(0), dev_seed(1)])
-        .expect("sign");
+    let settle =
+        sign_tx(CHAIN, Tx::repayment(0, 1, 10.0), nonce(2), 30, &[dev_secret(0), dev_secret(1)]).expect("sign");
 
     let app1 = r.app_hash();
     r.commit_block(&Block { height: 2, time_secs: 86_400, app_hash: app1, txs: vec![settle.clone()] })
@@ -140,16 +134,10 @@ fn the_same_tx_four_times_in_one_block_applies_once() {
     let mut r = Replica::new(genesis(2));
     let accept = sign_tx(
         CHAIN,
-        Tx::Accept {
-            debtor: Party::Member(0),
-            creditor: Party::Member(1),
-            amount: 40.0,
-            maturity_epochs: 30,
-            arb: None,
-        },
+        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 40.0, maturity_epochs: 30, arb: None },
         nonce(3),
         30,
-        &[dev_seed(0), dev_seed(1)],
+        &[dev_secret(0), dev_secret(1)],
     )
     .expect("sign");
     let app0 = r.app_hash();
@@ -157,8 +145,8 @@ fn the_same_tx_four_times_in_one_block_applies_once() {
         .expect("commit");
     let cid = *r.state.contracts.keys().next().expect("one contract");
 
-    let settle = sign_tx(CHAIN, Tx::Settle { contract: cid, amount: 10.0 }, nonce(4), 30, &[dev_seed(0), dev_seed(1)])
-        .expect("sign");
+    let settle =
+        sign_tx(CHAIN, Tx::repayment(0, 1, 10.0), nonce(4), 30, &[dev_secret(0), dev_secret(1)]).expect("sign");
     let app1 = r.app_hash();
     let outcomes = r
         .commit_block(&Block { height: 2, time_secs: 86_400, app_hash: app1, txs: vec![settle; 4] })
@@ -178,16 +166,10 @@ fn replay_after_cache_pruning_is_refused_as_expired() {
     let mut r = Replica::new(genesis(2));
     let accept = sign_tx(
         CHAIN,
-        Tx::Accept {
-            debtor: Party::Member(0),
-            creditor: Party::Member(1),
-            amount: 40.0,
-            maturity_epochs: 30,
-            arb: None,
-        },
+        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 40.0, maturity_epochs: 30, arb: None },
         nonce(5),
         30,
-        &[dev_seed(0), dev_seed(1)],
+        &[dev_secret(0), dev_secret(1)],
     )
     .expect("sign");
     let app0 = r.app_hash();
@@ -195,10 +177,16 @@ fn replay_after_cache_pruning_is_refused_as_expired() {
         .expect("commit");
     let contracts_after_first = r.state.contracts.len();
 
-    // Advance well past the transaction's not_after_epoch so its id is pruned.
-    let app1 = r.app_hash();
-    r.commit_block(&Block { height: 2, time_secs: 200 * 86_400, app_hash: app1, txs: Vec::new() })
-        .expect("advance");
+    // Run well past the transaction's not_after_epoch so its id is pruned: a
+    // block a day, since a block days after the last is a halt, and a halt
+    // pauses the window with the ledger (`State::pauses`).
+    let last_day = accept.not_after_epoch + 2;
+    for day in 2..=last_day {
+        let app = r.app_hash();
+        r.commit_block(&Block { height: day, time_secs: day * 86_400, app_hash: app, txs: Vec::new() })
+            .expect("advance");
+    }
+    assert!(r.state.epoch > accept.not_after_epoch, "precondition: the window has closed");
     assert!(
         !r.state.is_applied(&accept.id(CHAIN).unwrap(), accept.not_after_epoch),
         "precondition: the id should have been pruned from the cache"
@@ -206,7 +194,7 @@ fn replay_after_cache_pruning_is_refused_as_expired() {
 
     let app2 = r.app_hash();
     let outcome = r
-        .commit_block(&Block { height: 3, time_secs: 200 * 86_400, app_hash: app2, txs: vec![accept] })
+        .commit_block(&Block { height: last_day + 1, time_secs: last_day * 86_400, app_hash: app2, txs: vec![accept] })
         .expect("block commits");
     assert!(outcome[0].is_err(), "ATTACK STILL LIVE: a pruned-cache replay was applied");
     assert_eq!(
@@ -221,16 +209,10 @@ fn replay_after_cache_pruning_is_refused_as_expired() {
 fn a_signature_is_bound_to_its_chain() {
     let stx = sign_tx(
         "chain-a",
-        Tx::Accept {
-            debtor: Party::Member(0),
-            creditor: Party::Member(1),
-            amount: 40.0,
-            maturity_epochs: 30,
-            arb: None,
-        },
+        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 40.0, maturity_epochs: 30, arb: None },
         nonce(6),
         30,
-        &[dev_seed(0), dev_seed(1)],
+        &[dev_secret(0), dev_secret(1)],
     )
     .expect("sign");
     assert!(stx.verify("chain-a"), "must verify on its own chain");

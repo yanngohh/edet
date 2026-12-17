@@ -21,7 +21,7 @@
         <IconButton
             class="material-icons"
             aria-label={$_('common.back', { default: 'Back' })}
-            on:click={() => dispatch('close')}
+            onclick={() => dispatch('close')}
         >
             arrow_back
         </IconButton>

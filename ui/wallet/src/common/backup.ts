@@ -6,7 +6,7 @@
  * ciphertext of the device's identity material, keyed by a passphrase
  * through scrypt. There is no source chain to carry any more — ledger state
  * lives on the community's nodes — so the payload is exactly what cannot be
- * recomputed: the seed ring (identities held on this device), local
+ * recomputed: the secret ring (identities held on this device), local
  * nicknames, and the acting identity.
  *
  * Envelope (plaintext JSON, sanity-checkable before any decrypt attempt):
@@ -17,13 +17,21 @@
  *   }
  *
  * Decrypted payload (JSON):
- *   { schema_version: 2, seeds: {id: number[32]}, nicknames: {id: string},
- *     actor: number | null }
+ *   { schema_version: 2, seeds: {slot: number[32]}, nicknames: {id: string},
+ *     nicknames_by_chain?: {chain: {id: string}}, actor: number | null }
+ *
+ * `seeds` is the ring as the vault holds it (`vault.ts::SecretRing`): a slot
+ * is a member id, `pending`, or a key kept from a member slot written over.
+ *
+ * `nicknames` is the names of the chain the device read when it wrote the
+ * backup, which is all a backup without `nicknames_by_chain` ever carried; a
+ * backup that carries both is read by chain, and the flat map is for a reader
+ * that knows only it.
  *
  * A wrong passphrase fails AEAD authentication (BackupDecryptError) — no
  * separate fingerprint is needed. The recovery phrase itself is never part
  * of a backup; a phrase-derived identity is restorable from the phrase
- * alone, and the backup exists for the seeds that have no phrase (members
+ * alone, and the backup exists for the secrets that have no phrase (members
  * admitted or rotated from this device) plus local labels.
  */
 
@@ -41,6 +49,11 @@ const SALT_LEN = 16;
  *  lighter params explicitly. */
 export const DEFAULT_KDF = { N: 2 ** 15, r: 8, p: 1 } as const;
 
+/** What an imported envelope may ask of this device: scrypt's working set is
+ *  128 * N * r bytes, and the work grows with p. */
+export const KDF_MAX_MEMORY_BYTES = 256 * 2 ** 20;
+export const KDF_MAX_PARALLELISM = 4;
+
 export interface KdfParams {
     N: number;
     r: number;
@@ -49,8 +62,12 @@ export interface KdfParams {
 
 export interface BackupPayload {
     schema_version: number;
+    /** The secret ring. `seeds` is the file format's name for it, which
+     *  every backup already written carries. */
     seeds: Record<number, number[]>;
     nicknames: Record<number, string>;
+    /** Every chain's names, where the writer filed them per chain. */
+    nicknames_by_chain?: Record<string, Record<number, string>>;
     actor: number | null;
 }
 
@@ -76,6 +93,37 @@ export class BackupDecryptError extends Error {
         super(message);
         this.name = 'BackupDecryptError';
     }
+}
+
+/**
+ * **A backup whose key-derivation settings this device refuses to run**: an
+ * edet backup in every other respect, so the page names the settings rather
+ * than calling the file foreign. `cost` is a setting that would ask more
+ * memory or work of this device than it allows (`KDF_MAX_MEMORY_BYTES`,
+ * `KDF_MAX_PARALLELISM`, the ceilings on `N` and `r`); `range` is one missing,
+ * not a number, or below what scrypt takes. Refused before any key is
+ * derived. Still a `BackupFormatError`, so a caller that knows only that one
+ * refuses it as before.
+ */
+export class BackupKdfError extends BackupFormatError {
+    readonly refused: 'cost' | 'range';
+    constructor(message: string, refused: 'cost' | 'range') {
+        super(message);
+        this.name = 'BackupKdfError';
+        this.refused = refused;
+    }
+}
+
+/** Why an import was refused, as the page words it. */
+export type ImportRefusal = 'wrong-passphrase' | 'kdf-cost' | 'kdf-range' | 'not-a-backup';
+
+/** What `decodeBackup` threw, read as the refusal the page shows; `null` for
+ *  anything else, which the page shows as it came. */
+export function importRefusal(e: unknown): ImportRefusal | null {
+    if (e instanceof BackupDecryptError) return 'wrong-passphrase';
+    if (e instanceof BackupKdfError) return e.refused === 'cost' ? 'kdf-cost' : 'kdf-range';
+    if (e instanceof BackupFormatError) return 'not-a-backup';
+    return null;
 }
 
 function toBase64(bytes: Uint8Array): string {
@@ -131,9 +179,20 @@ export function parseEnvelope(text: string): BackupEnvelope {
     if (raw.kdf?.algo !== 'scrypt' || raw.cipher !== 'xchacha20poly1305') {
         throw new BackupFormatError('unsupported backup algorithms');
     }
-    // Refuse absurd KDF parameters (memory-bomb envelopes).
-    if (!(raw.kdf.N >= 2 && raw.kdf.N <= 2 ** 22) || !(raw.kdf.r >= 1 && raw.kdf.r <= 32) || !(raw.kdf.p >= 1 && raw.kdf.p <= 4)) {
-        throw new BackupFormatError('unreasonable KDF parameters');
+    // Refuse absurd KDF parameters (memory-bomb and time-bomb envelopes): the
+    // scrypt working set is 128 * N * r bytes, and the work grows with p.
+    const { N, r, p } = raw.kdf;
+    if (!(N >= 2 && N <= 2 ** 22) || !(r >= 1 && r <= 32) || !(p >= 1)) {
+        // Over a ceiling with every floor met is a cost; anything else is out
+        // of the range scrypt takes.
+        const overCeiling = N >= 2 && r >= 1 && p >= 1 && (N > 2 ** 22 || r > 32);
+        throw new BackupKdfError('unreasonable KDF parameters', overCeiling ? 'cost' : 'range');
+    }
+    if (128 * N * r > KDF_MAX_MEMORY_BYTES) {
+        throw new BackupKdfError('KDF memory over the 256 MiB bound', 'cost');
+    }
+    if (p > KDF_MAX_PARALLELISM) {
+        throw new BackupKdfError('KDF parallelism over the bound of 4', 'cost');
     }
     return raw as BackupEnvelope;
 }

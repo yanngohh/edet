@@ -19,9 +19,10 @@
  * differs, and the seller sees an ordinary purchase request.
  *
  * What a code cannot do: it names ONE seller, so nobody else can complete it;
- * it expires with `not_after_epoch`; and the buyer's signature covers exactly
- * the fields it carries, so a code altered in transit fails verification
- * rather than booking something else.
+ * it expires with `not_after_epoch`, which reaches no further than the
+ * ledger's longest window (`NOT_AFTER_WINDOW_EPOCHS`); and the buyer's
+ * signature covers exactly the fields it carries, so a code altered in transit
+ * fails verification rather than booking something else.
  */
 
 import { writable } from 'svelte/store';
@@ -29,24 +30,19 @@ import { writable } from 'svelte/store';
 import type { ArbTermsView, Party, SignedTx, Tx } from './api';
 import { asKey, asMember, partyKeyHex, partyMember } from './api';
 import { hexToBytes, verifyDigest } from './crypto';
-import { toHex, txDigestLocal } from './txdigest';
-import { lsGet, lsSet } from '../common/safeStorage';
-
-/** Which transition the code carries: the cascade `Sale`, or a plain
- *  `Accept` where arbitration terms are pinned. */
-export type OfferLane = 'sale' | 'accept';
+import { actingKeyFiling, filedUnder, fileUnder, keyFilingNow, type KeyFiling } from './filing';
+import { toHex, txDigestLocal, windowTooLong } from './txdigest';
 
 /** A signed purchase, as the code carries it. */
 export interface Offer {
     chainId: string;
-    lane: OfferLane;
     /** The seller: a member by id, or by one of their keys when the buyer
      *  could not look the id up. The node resolves a key to its holder. */
     seller: Party;
     buyerKeyHex: string;
     amount: number;
     maturityEpochs: number;
-    /** Accept lane only; `null` on the sale lane. */
+    /** The arbitration panel the buyer named, or `null`. */
     arb: ArbTermsView | null;
     nonce: number[];
     notAfterEpoch: number;
@@ -72,18 +68,21 @@ function unb64url(s: string): string | null {
 /** The transaction a code stands for, rebuilt field by field. */
 export function offerTx(o: Offer): Tx {
     const buyer = asKey(Array.from(hexToBytes(o.buyerKeyHex)));
-    if (o.lane === 'sale') {
-        return { Sale: { seller: o.seller, buyer, amount: o.amount, maturity_epochs: o.maturityEpochs } };
-    }
-    return { Accept: { debtor: buyer, creditor: o.seller, amount: o.amount, maturity_epochs: o.maturityEpochs, arb: o.arb } };
+    return { Sale: { seller: o.seller, buyer, amount: o.amount, maturity_epochs: o.maturityEpochs, arb: o.arb } };
 }
+
+/**
+ * The code's format. A code is a signature over one encoding of one
+ * transaction, so a code in another format is not one this device can check:
+ * it is refused as unreadable rather than verified against the wrong bytes.
+ */
+const FORMAT = '2';
 
 /** `edet://buy?…`: the text behind the QR, and what a chat message carries. */
 export function encodeOffer(o: Offer): string {
     const q = new URLSearchParams();
-    q.set('v', '1');
+    q.set('v', FORMAT);
     q.set('c', o.chainId);
-    q.set('t', o.lane);
     const id = partyMember(o.seller);
     q.set('s', id !== null ? `m${id}` : `k${partyKeyHex(o.seller)}`);
     // The shortest decimal that round-trips the double: `Number()` of it is
@@ -91,7 +90,7 @@ export function encodeOffer(o: Offer): string {
     // digests to the same bytes.
     q.set('a', String(o.amount));
     q.set('m', String(o.maturityEpochs));
-    if (o.lane === 'accept' && o.arb) q.set('arb', b64url(JSON.stringify(o.arb)));
+    if (o.arb) q.set('arb', b64url(JSON.stringify(o.arb)));
     q.set('n', toHex(Uint8Array.from(o.nonce)));
     q.set('e', String(o.notAfterEpoch));
     q.set('k', o.buyerKeyHex.toLowerCase());
@@ -130,9 +129,8 @@ export function parseOffer(raw: string): Offer | null {
     const m = raw.trim().match(SCHEME);
     if (!m) return null;
     const q = new URLSearchParams(m[1]);
-    if (q.get('v') !== '1') return null;
+    if (q.get('v') !== FORMAT) return null;
     const chainId = q.get('c');
-    const lane = q.get('t');
     const s = q.get('s') ?? '';
     const a = q.get('a') ?? '';
     const mat = q.get('m') ?? '';
@@ -141,7 +139,6 @@ export function parseOffer(raw: string): Offer | null {
     const k = (q.get('k') ?? '').toLowerCase();
     const g = (q.get('g') ?? '').toLowerCase();
     if (chainId === null || chainId === '') return null;
-    if (lane !== 'sale' && lane !== 'accept') return null;
     let seller: Party;
     if (/^m\d{1,18}$/.test(s)) seller = asMember(Number(s.slice(1)));
     else if (/^k[0-9a-f]{64}$/i.test(s)) seller = asKey(Array.from(hexToBytes(s.slice(1).toLowerCase())));
@@ -150,11 +147,10 @@ export function parseOffer(raw: string): Offer | null {
     if (!/^[0-9.eE+-]+$/.test(a) || !Number.isFinite(amount) || !(amount > 0)) return null;
     if (!/^\d{1,9}$/.test(mat)) return null;
     if (!HEX(32).test(n) || !/^\d{1,12}$/.test(e) || !HEX(64).test(k) || !HEX(128).test(g)) return null;
-    const arb = lane === 'accept' ? parseArb(q.get('arb')) : null;
+    const arb = parseArb(q.get('arb'));
     if (arb === undefined) return null;
     return {
         chainId,
-        lane,
         seller,
         buyerKeyHex: k,
         amount,
@@ -167,7 +163,7 @@ export function parseOffer(raw: string): Offer | null {
 }
 
 /** Why a code was refused, in the order the checks run. */
-export type OfferProblem = 'chain' | 'signature' | 'not-for-me' | 'expired';
+export type OfferProblem = 'chain' | 'signature' | 'not-for-me' | 'expired' | 'too-long';
 
 /** A code this device checked and may sign. */
 export interface VerifiedOffer {
@@ -185,16 +181,25 @@ export interface OfferContext {
     /** The chain this device signs for: the network's declaration, checked
      *  against the node, never the code's own claim. */
     chainId: string;
-    epoch: number;
-    /** This device's member id, if seated, and its signing key. */
-    me: { member: number | null; keyHex: string };
+    /** The ledger's epoch as last read; unknown before the first read, which
+     *  judges neither end of the window. */
+    epoch: number | undefined;
+    /** This device's member id, if seated, and its signing key; and, where
+     *  the ledger serves them, every key that names this member (`keys` and
+     *  `retired_keys`): after a rotation a buyer names the seller by the key
+     *  the account was seated with, which the pay code carries (`o=`). */
+    me: { member: number | null; keyHex: string; keys?: readonly string[] };
 }
 
 /**
  * **Does this code say what it will sign?** The digest is recomputed from
  * the rebuilt envelope and the buyer's signature checked against it, so the
  * trade shown for review is the trade the buyer consented to and nothing
- * else. The seller named must be this device, and the window still open.
+ * else. The seller named must be this device, and the window still open and
+ * no longer than the ledger admits: `not_after_epoch` is in epochs, as the
+ * ledger's own clock counts them, and one further ahead than
+ * `NOT_AFTER_WINDOW_EPOCHS` past the epoch is refused by every ledger
+ * (`ET-TX-003`), so a code reaching past it is one no seller can complete.
  */
 export function verifyOffer(o: Offer, ctx: OfferContext): { ok: true; verified: VerifiedOffer } | { ok: false; problem: OfferProblem } {
     if (o.chainId !== ctx.chainId) return { ok: false, problem: 'chain' };
@@ -202,32 +207,43 @@ export function verifyOffer(o: Offer, ctx: OfferContext): { ok: true; verified: 
     const digest = txDigestLocal(ctx.chainId, tx, o.nonce, o.notAfterEpoch);
     if (!verifyDigest(o.signature, digest, hexToBytes(o.buyerKeyHex))) return { ok: false, problem: 'signature' };
     const sellerId = partyMember(o.seller);
-    const forMe =
-        sellerId !== null ? ctx.me.member !== null && sellerId === ctx.me.member : partyKeyHex(o.seller) === ctx.me.keyHex.toLowerCase();
+    const sellerKey = partyKeyHex(o.seller)?.toLowerCase() ?? null;
+    const ownKey = sellerKey !== null && sellerKey === ctx.me.keyHex.toLowerCase();
+    // **A key that names this member and is not the one it signs with**: the
+    // key the account was seated with, which a buyer names it by after a
+    // rotation. The ledger resolves it to the account, which signs with the
+    // key it holds now, so this device signs as the member.
+    const namesMe =
+        !ownKey && sellerKey !== null && ctx.me.member !== null && (ctx.me.keys ?? []).some((k) => k.toLowerCase() === sellerKey);
+    const forMe = sellerId !== null ? ctx.me.member !== null && sellerId === ctx.me.member : ownKey || namesMe;
     if (!forMe) return { ok: false, problem: 'not-for-me' };
-    if (o.notAfterEpoch < ctx.epoch) return { ok: false, problem: 'expired' };
+    if (ctx.epoch !== undefined && o.notAfterEpoch < ctx.epoch) return { ok: false, problem: 'expired' };
+    if (windowTooLong(o.notAfterEpoch, ctx.epoch)) return { ok: false, problem: 'too-long' };
     return {
         ok: true,
-        verified: { offer: o, tx, digestHex: toHex(digest), buyer: asKey(Array.from(hexToBytes(o.buyerKeyHex))), me: o.seller },
+        verified: {
+            offer: o,
+            tx,
+            digestHex: toHex(digest),
+            buyer: asKey(Array.from(hexToBytes(o.buyerKeyHex))),
+            me: namesMe && ctx.me.member !== null ? asMember(ctx.me.member) : o.seller,
+        },
     };
 }
 
 /**
  * The envelope the seller submits: both signatures over the one digest, in
- * the order the transition names its parties (`tx.sale` / `tx.accept` plans
- * sign in that order too).
+ * the order the transition names its parties — the seller, then the buyer,
+ * as a `tx.sale` plan signs.
  */
 export function offerEnvelope(v: VerifiedOffer, myKey: number[], mySignature: number[]): SignedTx {
     const buyerKey = Array.from(hexToBytes(v.offer.buyerKeyHex));
-    const mine: [number[], number[]] = [myKey, mySignature];
-    const theirs: [number[], number[]] = [buyerKey, v.offer.signature];
-    const [first, second] = v.offer.lane === 'sale' ? [mine, theirs] : [theirs, mine];
     return {
         tx: v.tx as unknown as Record<string, unknown>,
         nonce: v.offer.nonce,
         not_after_epoch: v.offer.notAfterEpoch,
-        signers: [first[0], second[0]],
-        signatures: [first[1], second[1]],
+        signers: [myKey, buyerKey],
+        signatures: [mySignature, v.offer.signature],
     };
 }
 
@@ -236,7 +252,6 @@ export function offerEnvelope(v: VerifiedOffer, myKey: number[], mySignature: nu
 /** A code this device produced and may need to show again. */
 export interface OpenOffer {
     payload: string;
-    lane: OfferLane;
     seller: Party;
     amount: number;
     maturityEpochs: number;
@@ -249,15 +264,11 @@ export interface OpenOffer {
 
 const OFFERS_KEY = 'edet.offers';
 
-function loadOffers(): OpenOffer[] {
-    const raw = lsGet(OFFERS_KEY);
-    if (!raw) return [];
-    try {
-        const list = JSON.parse(raw);
-        return Array.isArray(list) ? list.filter((o) => typeof o?.payload === 'string') : [];
-    } catch {
-        return [];
-    }
+function loadOffers(filing: KeyFiling | null): OpenOffer[] {
+    const list = filedUnder(OFFERS_KEY, filing);
+    // A stored code this device cannot read back is one no seller can
+    // complete either, so it is not shown as waiting.
+    return Array.isArray(list) ? list.filter((o) => typeof o?.payload === 'string' && parseOffer(o.payload) !== null) : [];
 }
 
 /**
@@ -265,22 +276,76 @@ function loadOffers(): OpenOffer[] {
  * device because the node never sees them: a member who has not scanned yet
  * needs the code shown again, and a code the holder loses is a purchase that
  * silently never happens.
+ *
+ * **The acting key's codes, and no other's**: filed under the key that signed
+ * them and the chain this device declares (`filing.ts::keyFilingNow`), so an
+ * identity on the device is shown the codes it signed, and keeps them once
+ * the ledger seats it under a number. A list stored in any other shape is
+ * shown to nobody.
  */
-export const myOffers = writable<OpenOffer[]>(loadOffers());
-myOffers.subscribe((list) => lsSet(OFFERS_KEY, JSON.stringify(list)));
+export const myOffers = writable<OpenOffer[]>([], (set) => actingKeyFiling().subscribe((filing) => set(loadOffers(filing))));
+
+/** Change the acting key's codes, and write them back under it; with no key
+ *  to file them under, nothing is kept. */
+function changeOffers(change: (list: OpenOffer[]) => OpenOffer[]): void {
+    const filing = keyFilingNow();
+    if (filing === null) return;
+    const list = loadOffers(filing);
+    const next = change(list);
+    if (next === list) return;
+    fileUnder(OFFERS_KEY, filing, next);
+    myOffers.set(next);
+}
 
 export function rememberOffer(o: OpenOffer): void {
-    myOffers.update((list) => [o, ...list.filter((x) => x.payload !== o.payload)]);
+    changeOffers((list) => [o, ...list.filter((x) => x.payload !== o.payload)]);
 }
 
 /** Forgetting is local: a seller who already holds the code can still complete it. */
 export function forgetOffer(payload: string): void {
-    myOffers.update((list) => list.filter((x) => x.payload !== payload));
+    changeOffers((list) => list.filter((x) => x.payload !== payload));
+}
+
+/**
+ * **The digest a code's trade commits under**, recomputed from the code
+ * itself: the one the buyer signed, which the node also keys the trade's
+ * outcome on (`/tx/outcome/:hash`, `SignedTx::id`). Null for a code this
+ * device cannot read back.
+ */
+export function offerDigestHex(o: OpenOffer): string | null {
+    const parsed = parseOffer(o.payload);
+    if (!parsed) return null;
+    return toHex(txDigestLocal(parsed.chainId, offerTx(parsed), parsed.nonce, parsed.notAfterEpoch));
+}
+
+/** What a node says became of a code's trade. */
+export type OfferOutcome = { status: 'ok' } | { status: 'rejected'; code?: string } | { status: 'pending' | 'unknown' };
+
+/**
+ * **The codes the ledger has decided**, read off what the nodes answer for
+ * each code's digest: `ok` once the seller's signature completed it and the
+ * trade committed, `rejected` when it committed and the ledger refused it.
+ * A code still waiting, or one no node remembers, stays: the outcome window
+ * is bounded and in memory, so a node restarted since says `unknown`, and
+ * the list asks every node it reads from before it gives up.
+ */
+export function settledOffers(
+    list: OpenOffer[],
+    outcomeOf: (digestHex: string) => OfferOutcome | undefined,
+): { offer: OpenOffer; outcome: OfferOutcome }[] {
+    const out: { offer: OpenOffer; outcome: OfferOutcome }[] = [];
+    for (const offer of list) {
+        const digest = offerDigestHex(offer);
+        if (!digest) continue;
+        const outcome = outcomeOf(digest);
+        if (outcome && (outcome.status === 'ok' || outcome.status === 'rejected')) out.push({ offer, outcome });
+    }
+    return out;
 }
 
 /** Drop the codes whose window has closed; nothing can complete them now. */
 export function pruneOffers(epoch: number): void {
-    myOffers.update((list) => (list.some((o) => o.notAfterEpoch < epoch) ? list.filter((o) => o.notAfterEpoch >= epoch) : list));
+    changeOffers((list) => (list.some((o) => o.notAfterEpoch < epoch) ? list.filter((o) => o.notAfterEpoch >= epoch) : list));
 }
 
 /** Codes scanned on this device and not yet signed or discarded. Session only. */

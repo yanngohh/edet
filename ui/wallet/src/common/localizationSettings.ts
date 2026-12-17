@@ -46,7 +46,7 @@ localizationSettings.subscribe(settings => {
  * Has the user explicitly acknowledged their locale preferences?
  *
  * This is separate from whether the store has a value — on first run the
- * store is seeded with browser defaults so the rest of the UI can render,
+ * store starts with browser defaults so the rest of the UI can render,
  * but we still want a locale-setup step in onboarding so the user picks
  * their language before anything else. The flag persists across sessions.
  */

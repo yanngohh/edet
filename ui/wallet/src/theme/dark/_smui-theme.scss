@@ -1,10 +1,10 @@
 @use 'sass:color';
 
-@use '@material/theme/color-palette';
+@use '@smui/common/theme/color-palette';
 
 
 // Svelte Colors! (Dark Theme)
-@use '@material/theme/index' as theme with (
+@use '@smui/common/theme/index' as theme with (
   $primary: #ff3e00,
   $secondary: #7B1FA2,
   $surface: color-palette.$grey-900,

@@ -2,10 +2,10 @@
 //! running while the app is not in front of the member.
 //!
 //! **The rule signs in the WebView.** `ui/wallet/src/lib/autosign.ts` polls the
-//! pending pool over `fetch` and signs with the seed held in that JavaScript
+//! pending pool over `fetch` and signs with the secret held in that JavaScript
 //! context; no signature crosses IPC. So the whole of this file is about
 //! keeping that page alive, and it holds no logic about what to sign — that
-//! stays where the seed is.
+//! stays where the secret is.
 //!
 //! Two platforms, two different things in the way:
 //!
@@ -18,13 +18,15 @@
 //!     is armed, and the `edet-background` plugin runs the service that keeps
 //!     the process off that list.
 //!
-//! Neither reaches past Doze, and nothing here tries to: an unplugged,
-//! stationary device with the screen off has its network suspended for every
-//! app outside the battery-optimisation allowlist, foreground service or not.
-//! `open_battery_settings` takes the member to the OS screen where that
-//! exemption is theirs to grant; the wallet acquires no wake lock (the
-//! `WAKE_LOCK` permission in the merged manifest is the notification plugin's,
-//! for the scheduled notifications this client does not use).
+//! Doze does not cut the network of a process holding that service (a handset
+//! left unplugged and still in deep idle, outside the battery-optimisation
+//! allowlist, announced every request), but the device still sleeps between
+//! wake-ups and the page's poll comes late; nothing here tries to stop that.
+//! `open_battery_settings` takes the member to the OS screen where the
+//! exemption is theirs to grant, for the phones that stop background apps;
+//! the wallet acquires no wake lock (the notification plugin's `WAKE_LOCK`, for
+//! the scheduled notifications this client does not use, is removed in the
+//! `edet-background` manifest, and so is its boot receiver).
 //!
 //! Concrete `Wry` rather than a `Runtime` parameter throughout, because the
 //! tray icon is stored in app state and `run()` builds exactly one runtime.
@@ -122,6 +124,23 @@ pub fn disarm(app: &AppHandle) -> Result<(), String> {
     }
 }
 
+/// **A secret is on screen, or no longer is**: a recovery phrase, a backup.
+/// On Android the window is `FLAG_SECURE` while one is, and whenever the app
+/// is away (`MainActivity`), so an ordinary screen — a pay QR — can be
+/// captured by its member. Nothing elsewhere: no other platform this client
+/// runs on has such a flag.
+pub fn secure_window(app: &AppHandle, on: bool) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        crate::android_background::secure_window(app, on)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, on);
+        Ok(())
+    }
+}
+
 /// What the platform's own chrome is covering, in CSS pixels.
 ///
 /// Zero everywhere but Android: every other platform this client runs on
@@ -148,7 +167,7 @@ pub fn system_insets(app: &AppHandle) -> Result<Insets, String> {
     }
 }
 
-/// Is this device still going to suspend edet's network under Doze?
+/// Is edet still under battery optimisation, or has the member exempted it?
 ///
 /// `false` everywhere but Android, where there is no such thing to be subject
 /// to — the client asks this to decide whether the member has anything left to
@@ -165,7 +184,7 @@ pub fn battery_optimised(app: &AppHandle) -> Result<bool, String> {
     }
 }
 
-/// Android's battery-optimisation list, where edet can be exempted from Doze.
+/// Android's battery-optimisation list, where edet can be exempted from it.
 pub fn open_battery_settings(app: &AppHandle) -> Result<(), String> {
     #[cfg(target_os = "android")]
     {

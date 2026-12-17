@@ -1,0 +1,12 @@
+# The compiler of every build in this tree, the validator's included: the
+# version `flake.nix` pins, held together by `just toolchain-check`. `src-tauri`
+# is outside the workspace and inside this directory, so rustup finds this file
+# from there too.
+#
+# The aarch64 target is `just arm-pins`': the kernel suite and the swarm
+# corpus built for a second architecture and held to the same pins.
+[toolchain]
+channel = "1.90.0"
+profile = "minimal"
+components = ["clippy", "rustfmt"]
+targets = ["aarch64-unknown-linux-musl"]

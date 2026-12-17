@@ -14,12 +14,12 @@
 //! refusal for exactly that reason.
 //!
 //! **A role is a signature.** There is no `Role::Beneficiary` and no
-//! `Role::Arbiter`, because neither signs anything an emitter could compose:
-//! `ApproveSupporter` carries only the beneficiary's own signature, and an
-//! arbiter's attestation carries an AMOUNT that is the arbiter's own
-//! judgement — an ask would carry the emitter's, which is the collusion the
-//! late-defaulter archetype exists to measure rather than to perform. An
-//! honest panel member attests on its own initiative, in `act`.
+//! `Role::Arbiter`, because neither signs anything an emitter could compose: a
+//! beneficiary signs nothing at all, and an arbiter's attestation carries an
+//! AMOUNT that is the arbiter's own judgement — an ask would carry the
+//! emitter's, which is the collusion the late-defaulter archetype exists to
+//! measure rather than to perform. An honest panel member attests on its own
+//! initiative, in `act`.
 
 use edet_state::errors::Code;
 use edet_state::state::State;
@@ -67,7 +67,6 @@ pub enum Role {
     Creditor,
     Buyer,
     Seller,
-    NewDebtor,
     Guardian,
 }
 
@@ -82,6 +81,11 @@ pub struct Ask {
 
 #[derive(Clone, Debug)]
 pub enum Intent {
+    /// A purchase on credit, named from the creditor's side: the `creditor`
+    /// sells to the `debtor`, who pays from its balance, then by going
+    /// negative as far as the community covers it, then by an IOU the
+    /// creditor holds. The loan of a book of claims, as a balance ledger
+    /// records it.
     Lend {
         creditor: AgentRef,
         debtor: AgentRef,
@@ -95,17 +99,13 @@ pub enum Intent {
         amount_minor: u64,
         term: u64,
     },
-    Settle {
+    /// The debtor of `contract` sells to its creditor for no term: a
+    /// repayment when it nets entirely against IOUs, earliest due first;
+    /// otherwise an ordinary purchase by the creditor, whose payment pays down
+    /// what the debtor owes, to anybody.
+    Repay {
         contract: ContractId,
         amount_minor: u64,
-    },
-    Cure {
-        contract: ContractId,
-        amount_minor: u64,
-    },
-    Transfer {
-        contract: ContractId,
-        new_debtor: MemberId,
     },
     Extend {
         contract: ContractId,
@@ -115,16 +115,12 @@ pub enum Intent {
         contract: ContractId,
     },
     Declare {
-        supply_minor: u64,
+        seed_minor: u64,
     },
     Exit,
     Propose(ProposalKind),
     Assent(ProposalId),
     ListBeneficiaries(Vec<(MemberId, f64)>),
-    ApproveSupporter {
-        supporter: MemberId,
-        approved: bool,
-    },
     ArbAttest {
         contract: ContractId,
         amount_minor: u64,
@@ -146,7 +142,9 @@ pub enum Intent {
     RotateFinalize {
         member: MemberId,
     },
-    SetConsensusKey(Option<Key>),
+    /// Register `keys::consensus_key(i)` for the ACTOR with the proof its
+    /// secret gives (`keys::consensus_proof`), or retire the registration.
+    SetConsensusKey(Option<usize>),
     ForfeitBonds {
         member: MemberId,
     },
@@ -184,9 +182,7 @@ impl Intent {
         match self {
             Intent::Lend { .. } => "Lend",
             Intent::Sell { .. } => "Sell",
-            Intent::Settle { .. } => "Settle",
-            Intent::Cure { .. } => "Cure",
-            Intent::Transfer { .. } => "Transfer",
+            Intent::Repay { .. } => "Repay",
             Intent::Extend { .. } => "Extend",
             Intent::MarkExpired { .. } => "MarkExpired",
             Intent::Declare { .. } => "Declare",
@@ -194,7 +190,6 @@ impl Intent {
             Intent::Propose(_) => "Propose",
             Intent::Assent(_) => "Assent",
             Intent::ListBeneficiaries(_) => "ListBeneficiaries",
-            Intent::ApproveSupporter { .. } => "ApproveSupporter",
             Intent::ArbAttest { .. } => "ArbAttest",
             Intent::RegisterGuardians { .. } => "RegisterGuardians",
             Intent::RotateRequest { .. } => "RotateRequest",
@@ -232,8 +227,7 @@ pub struct AgentLog {
     pub intent: Intent,
     pub envelope: Option<crate::driver::Envelope>,
     pub outcome: Outcome,
-    /// The row an `Accept` or a `Sale` booked, read off `next_contract`
-    /// before the apply.
+    /// The row a `Sale` booked, read off `next_contract` before the apply.
     pub contract: Option<ContractId>,
 }
 
@@ -242,11 +236,9 @@ pub struct AgentLog {
 pub struct Asked {
     pub ask: Ask,
     pub key: Key,
-    /// Whether a decline kills the intent or only drops the key. The
-    /// creditor's signature on a `Transfer` is the one optional case: the
-    /// ledger refuses the uninsured swap without it and takes the insured one
-    /// without, so which it needed is the ledger's answer and not the
-    /// adapter's.
+    /// Whether a decline kills the intent or only drops the key: a guardian's
+    /// signature toward a threshold is the optional case, since the ledger
+    /// counts how many arrived.
     pub required: bool,
 }
 
@@ -310,9 +302,9 @@ pub fn compose(st: &State, world: &World, actor: MemberId, intent: &Intent) -> C
         Intent::Lend { creditor, debtor, amount_minor, term, arb } => {
             b.side(creditor, Role::Creditor, true);
             b.side(debtor, Role::Debtor, true);
-            Tx::Accept {
-                debtor: party(st, debtor),
-                creditor: party(st, creditor),
+            Tx::Sale {
+                seller: party(st, creditor),
+                buyer: party(st, debtor),
                 amount: State::from_minor(*amount_minor),
                 maturity_epochs: *term,
                 arb: arb.clone(),
@@ -326,22 +318,19 @@ pub fn compose(st: &State, world: &World, actor: MemberId, intent: &Intent) -> C
                 buyer: party(st, buyer),
                 amount: State::from_minor(*amount_minor),
                 maturity_epochs: *term,
+                arb: None,
             }
         }
-        Intent::Settle { contract, amount_minor } => {
-            if let Some((d, c)) = parties(*contract) {
+        Intent::Repay { contract, amount_minor } => match parties(*contract) {
+            Some((d, c)) => {
                 b.member(d, Role::Debtor, true);
                 b.member(c, Role::Creditor, true);
+                Tx::repayment(d, c, State::from_minor(*amount_minor))
             }
-            Tx::Settle { contract: *contract, amount: State::from_minor(*amount_minor) }
-        }
-        Intent::Cure { contract, amount_minor } => {
-            if let Some((d, c)) = parties(*contract) {
-                b.member(d, Role::Debtor, true);
-                b.member(c, Role::Creditor, true);
-            }
-            Tx::Cure { contract: *contract, amount: State::from_minor(*amount_minor) }
-        }
+            // A contract the ledger does not hold: a repayment between nobody,
+            // which the ledger refuses like any unknown member.
+            None => Tx::repayment(MemberId::MAX, MemberId::MAX, State::from_minor(*amount_minor)),
+        },
         Intent::Extend { contract, new_maturity_epoch } => {
             if let Some((d, c)) = parties(*contract) {
                 b.member(d, Role::Debtor, true);
@@ -349,22 +338,14 @@ pub fn compose(st: &State, world: &World, actor: MemberId, intent: &Intent) -> C
             }
             Tx::Extend { contract: *contract, new_maturity_epoch: *new_maturity_epoch }
         }
-        Intent::Transfer { contract, new_debtor } => {
-            if let Some((d, c)) = parties(*contract) {
-                b.member(d, Role::Debtor, true);
-                b.member(c, Role::Creditor, false);
-            }
-            b.member(*new_debtor, Role::NewDebtor, true);
-            Tx::Transfer { contract: *contract, new_debtor: *new_debtor }
-        }
         // The two permissionless cranks carry no signature to defer, and
         // `bond::due` answers `Free` from the schedule before it asks who
         // would pay.
         Intent::MarkExpired { contract } => Tx::MarkExpired { contract: *contract },
         Intent::ForfeitBonds { member } => Tx::ForfeitBonds { member: *member },
-        Intent::Declare { supply_minor } => {
+        Intent::Declare { seed_minor } => {
             b.signers.extend(me);
-            Tx::DeclareSupply { member: actor, supply: State::from_minor(*supply_minor) }
+            Tx::DeclareSeed { member: actor, seed: State::from_minor(*seed_minor) }
         }
         Intent::Exit => {
             b.signers.extend(me);
@@ -381,10 +362,6 @@ pub fn compose(st: &State, world: &World, actor: MemberId, intent: &Intent) -> C
         Intent::ListBeneficiaries(entries) => {
             b.signers.extend(me);
             Tx::ListBeneficiaries { supporter: actor, entries: entries.clone() }
-        }
-        Intent::ApproveSupporter { supporter, approved } => {
-            b.signers.extend(me);
-            Tx::ApproveSupporter { beneficiary: actor, supporter: *supporter, approved: *approved }
         }
         Intent::ArbAttest { contract, amount_minor } => {
             b.signers.extend(me);
@@ -411,6 +388,9 @@ pub fn compose(st: &State, world: &World, actor: MemberId, intent: &Intent) -> C
                     }
                 }
             }
+            // **The new keys co-sign** (`ET-ROT-008`): the agent that mints
+            // them holds them, so they are signers of its own envelope.
+            b.signers.extend(new_keys.iter().copied());
             Tx::RotateRequest { member: *member, new_keys: new_keys.clone() }
         }
         Intent::RotateVeto => {
@@ -418,9 +398,19 @@ pub fn compose(st: &State, world: &World, actor: MemberId, intent: &Intent) -> C
             Tx::RotateVeto { member: actor }
         }
         Intent::RotateFinalize { member } => Tx::RotateFinalize { member: *member },
-        Intent::SetConsensusKey(key) => {
+        Intent::SetConsensusKey(registered) => {
             b.signers.extend(me);
-            Tx::SetConsensusKey { member: actor, key: *key }
+            // The proof binds the chain and the actor's address; a row with
+            // none proves nothing, and the ledger refuses it for that.
+            let address = st.members.get(&actor).and_then(|m| m.address).unwrap_or_default();
+            match registered {
+                Some(i) => Tx::SetConsensusKey {
+                    member: actor,
+                    key: Some(crate::keys::consensus_key(*i)),
+                    proof: crate::keys::consensus_proof(*i, &st.chain_id, &address),
+                },
+                None => Tx::SetConsensusKey { member: actor, key: None, proof: [0u8; 64] },
+            }
         }
         Intent::Dud => {
             b.signers.extend(me);
@@ -489,14 +479,14 @@ impl Build<'_> {
 
 /// **Is this an ask to be PAID?**
 ///
-/// A creditor countersigning a settlement or a cure has nothing to weigh: the
-/// money is coming to them. Every archetype says yes to this, whatever else it
-/// does, because a strategy that refused it would strand its own counterparty
-/// inside a default the ledger then reports as theirs — and every figure about
-/// that member afterwards would be about the refusal rather than about them.
+/// A creditor countersigning a repayment or an extension has nothing to weigh: it
+/// is being paid what it is owed, in kind, or given more time to be. Every
+/// archetype says yes to this, whatever else it does, because a strategy that
+/// refused it would strand its own counterparty inside a default the ledger
+/// then reports as theirs — and every figure about that member afterwards
+/// would be about the refusal rather than about them.
 pub fn is_payment_to_me(ask: &Ask) -> bool {
-    matches!(ask.role, Role::Creditor)
-        && matches!(ask.intent, Intent::Settle { .. } | Intent::Cure { .. } | Intent::Extend { .. })
+    matches!(ask.role, Role::Creditor) && matches!(ask.intent, Intent::Repay { .. } | Intent::Extend { .. })
 }
 
 /// The contract id an intent's transaction would book, read off

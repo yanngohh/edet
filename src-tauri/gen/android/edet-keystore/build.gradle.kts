@@ -21,7 +21,6 @@ android {
     defaultConfig {
         // Android Keystore's AES-GCM `KeyGenParameterSpec` API needs API 23+.
         minSdk = 23
-        consumerProguardFiles("consumer-rules.pro")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -35,8 +34,8 @@ android {
     // target cannot read a library at a higher one — Kotlin refuses with
     // "Cannot inline bytecode built with JVM target 17 into bytecode that is
     // being built with JVM target 1.8". The other direction is fine, which is
-    // why `:tauri-android` and `:tauri-plugin-shell` staying at 8 costs
-    // nothing: we consume them, they do not consume us.
+    // why `:tauri-android` staying at 8 costs nothing: we consume it, it does
+    // not consume us.
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

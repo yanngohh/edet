@@ -1,37 +1,27 @@
 \section{Conclusion}
 \label{sec:conclusion}
 
-A credit community must decide how much to stand behind each of its members, and every
-mechanism for deciding this tends toward the same failure: the decision becomes a
-process, the process accumulates rules, and the rules accumulate exceptions until nobody
-can say what the system guarantees.
+Every mechanism for deciding how much a credit community stands behind each member tends to
+become a process of rules and exceptions, until nobody can say what it guarantees. This
+design makes the decision an equation, capacity (\S\ref{sec:standing}), and its security
+results follow from max-flow/min-cut, not from a policy: identities are free and worthless,
+fabricated trade is void rather than detected, a colluder passes on exactly what they hold,
+and attacking costs what participating costs (\S\ref{sec:security}).
 
-This design makes the decision an equation. Capacity is the maximum flow from a
-community's underwriters to an account, over directed stakes that creditors have placed
-and that nobody can place beyond what they may confer, with outstanding credit reserving
-the flow that justified it, and an underwriter is any member who has declared a liability
-they will stand behind. Admission, reputation, credit limits and Sybil resistance are that
-one quantity, and the security results follow from max-flow/min-cut rather than from a
-policy anybody has to enforce: identities are free and worthless, fabricated trade is
-arithmetically void rather than detected, a colluding member passes on exactly what they
-hold, and no configuration of identities, volumes, timing or collusion converts real
-commitment into more credit than it is worth, so attacking costs what participating costs
-(\S\ref{sec:security}).
+What it costs is four things. A newcomer needs an inviter, or a member buying from it, willing
+to stand behind a first purchase. Capacity is a claim on others' present willingness: it can
+fall through no fault of its holder, and it follows a collapse late, a peak stake decaying at
+the voted rate. Under contention the cut bounds the total while ordering decides who draws
+it. And the medium serves only among its members: it is not accepted by strangers, is a store
+of value only at the community's risk, and is not saveable alone.
 
-What it costs: a newcomer needs somebody willing to take a first uninsured risk, and no
-mechanism supplies that willingness; capacity can fall through no fault of its holder,
-being a claim on others' present willingness rather than a possession; allocation under
-contention is first-come-first-served, so the total is bounded correctly while who gets it
-is decided by ordering; and the medium is not money --- not accepted by strangers, not a
-store of value across decades, not saveable by anybody acting alone.
+A trading member acts through the purchase and, to pay another ledger, the corridor's send
+and the mirror it signs; the other transitions belong to key custody, seed members and
+validators, or to nobody. The one consent a client cannot carry is a seller's, selling past
+the buyer's capacity on an IOU it bears alone.
 
-The boundary this design does not cross is economic, and narrower than the one usually
-drawn here. It guarantees that a community's medium cannot be inflated by an adversary,
-that its books balance, that its losses are bounded by what its members agreed to bear,
-and that its unit can be re-denominated without disturbing a single real position. It does
-not have to make anybody want to \emph{hold} the medium, because nobody holds it: a sale
-discharges before it creates, so a member who owes is paid by ceasing to owe. What it
-cannot supply is the condition that makes this true --- enough of what a community buys
-being available from within it --- a fact about the community, knowable before anybody
-founds anything. Nor can it seed a community that underwrote nothing at genesis: zero is
-absorbing, and the ceremony is the only door.
+The design guarantees a medium no adversary can inflate, books that balance, losses bounded
+by what members agreed to bear, and a re-denomination moving no real position by more than a
+minor unit. It cannot supply the condition its medium needs, that enough of what a community
+buys is available within it; nor can it seed a community that underwrote nothing at
+genesis: zero is absorbing, and the ceremony is the only door.

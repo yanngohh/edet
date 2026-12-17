@@ -1,7 +1,7 @@
 /**
  * Client-side verification of state-root inclusion proofs.
  *
- * The verifying half of `crates/state/src/root.rs`, which is the normative
+ * The verifying half of `crates/state/src/root/`, which is the normative
  * source: every constant, preimage layout and fold rule here reimplements
  * that file byte for byte, and any format change lands there first. The
  * design is the paper's §Implementation, deciding
@@ -43,11 +43,11 @@ import { sha256 } from '@noble/hashes/sha2';
 import { hexToBytes } from './crypto';
 
 /**
- * The sections, in the exact order of `Section::ALL` in `root.rs`. A
+ * The sections, in the exact order of `Section::ALL` in `root/`. A
  * section's position in this list is its index in the top tree, and it is
  * derived from the section's NAME here, never read from the proof.
  */
-export const SECTIONS = ['members', 'contracts', 'proposals', 'validators', 'stakes', 'replay', 'ledger'] as const;
+export const SECTIONS = ['members', 'contracts', 'proposals', 'validators', 'stakes', 'replay', 'ledger', 'corridors'] as const;
 export type Section = (typeof SECTIONS)[number];
 
 /**
@@ -55,7 +55,7 @@ export type Section = (typeof SECTIONS)[number];
  *
  * A SEPARATE map from the order above, and the two do NOT agree: `stakes`,
  * `replay` and `ledger` sit at positions 4, 5 and 6 and carry tags 5, 6 and
- * 4. The node assigns tags by an explicit `match` precisely so that
+ * 4 (`corridors`, appended last, sits at 7 with tag 7). The node assigns tags by an explicit `match` precisely so that
  * reordering the enum cannot silently renumber them, and a client that
  * derived one from the other would throw that guarantee away — computing
  * leaf hashes nobody committed to, while every members-section fixture went
@@ -77,10 +77,11 @@ export const SECTION_TAG: Record<Section, number> = {
     stakes: 5,
     replay: 6,
     ledger: 4,
+    corridors: 7,
 };
 
 /**
- * RFC 6962 leaf/inner separation, as in `root.rs`: without distinct
+ * RFC 6962 leaf/inner separation, as in `root/`: without distinct
  * prefixes an inner node's preimage could be presented as a leaf, which is
  * a known inclusion-proof forgery.
  */
@@ -92,14 +93,14 @@ const INNER_PREFIX = 0x01;
  * node. It is where a section's leaf COUNT is bound — see `sectionHash`.
  */
 const SECTION_PREFIX = 0x02;
-/** Pinned to `LEAF_DOMAIN` in `root.rs`; a bump there is a new format. */
+/** Pinned to `LEAF_DOMAIN` in `root/`; a bump there is a new format. */
 const LEAF_DOMAIN = new TextEncoder().encode('edet-leaf-v3');
-/** Pinned to `SECTION_DOMAIN` in `root.rs`. */
+/** Pinned to `SECTION_DOMAIN` in `root/`. */
 const SECTION_DOMAIN = new TextEncoder().encode('edet-section-v1');
 
 /**
  * One record's proof, decoded from the wire. Field meanings are those of
- * `InclusionProof` in `root.rs`; byte fields arrive as hex strings and are
+ * `InclusionProof` in `root/`; byte fields arrive as hex strings and are
  * held decoded here.
  */
 export interface InclusionProof {
@@ -114,7 +115,7 @@ export interface InclusionProof {
     /**
      * The salt disclosed for this one leaf in this one epoch. It lets the
      * leaf hash be recomputed without `root_salt`, and unblinds nothing
-     * else — see `leaf_salt` in `root.rs`.
+     * else — see `leaf_salt` in `root/`.
      */
     leafSalt: Uint8Array;
     /** Sibling hashes, leaf up to its section's leaves root. */
@@ -123,7 +124,7 @@ export interface InclusionProof {
     sectionPath: Uint8Array[];
 }
 
-/** A u64 as 8 big-endian bytes — `be_len`/`to_be_bytes` in `root.rs`. */
+/** A u64 as 8 big-endian bytes — `be_len`/`to_be_bytes` in `root/`. */
 function be64(n: number): Uint8Array {
     const out = new Uint8Array(8);
     new DataView(out.buffer).setBigUint64(0, BigInt(n));
@@ -131,7 +132,7 @@ function be64(n: number): Uint8Array {
 }
 
 /**
- * The leaf preimage, laid out exactly as `leaf_hash` in `root.rs`: every
+ * The leaf preimage, laid out exactly as `leaf_hash` in `root/`: every
  * fixed-width component at a fixed offset, every variable-length component
  * preceded by its u64 big-endian length. The framing is what makes the
  * preimage injective — the key/value boundary cannot slide — and `index`
@@ -159,7 +160,7 @@ function leafHash(salt: Uint8Array, tag: number, index: number, key: Uint8Array,
 }
 
 /**
- * A section's root — `section_hash` in `root.rs`: its tag, its leaf COUNT,
+ * A section's root — `section_hash` in `root/`: its tag, its leaf COUNT,
  * and the root of its leaves.
  *
  * The count is bound here and nowhere else. Which side each sibling sits on
@@ -188,7 +189,7 @@ function innerHash(left: Uint8Array, right: Uint8Array): Uint8Array {
 /**
  * Fold one node up a promotion tree of `count` leaves from position
  * `index`, consuming exactly the siblings the tree's shape dictates —
- * `fold_path` in `root.rs`, shape rule and all. `null` when the claimed
+ * `fold_path` in `root/`, shape rule and all. `null` when the claimed
  * shape and the supplied siblings disagree: an out-of-range index, a
  * missing sibling, or one left over. A leftover sibling is a forgery
  * attempt, not padding.
@@ -311,7 +312,7 @@ export function parseProof(json: unknown): InclusionProof | null {
 }
 
 /**
- * Check a proof against a root — `verify` in `root.rs`. Needs nothing else:
+ * Check a proof against a root — `verify` in `root/`. Needs nothing else:
  * no node, no ledger, no secret.
  *
  * Two folds and one section hash, each against a shape the proof does not

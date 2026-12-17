@@ -7,9 +7,8 @@ license.workspace = true
 
 [dependencies]
 edet-kernel = { path = "../kernel" }
-libm = { workspace = true }
 serde = { workspace = true }
-# The state root (`root.rs`): this crate defines the commitment to its own
+# The state root (`root/`): this crate defines the commitment to its own
 # state, so the hash and the canonical record encoding live with the type
 # they commit to — which is also what lets the exhaustive `State`
 # destructuring there act as a compile-time completeness check.
@@ -20,6 +19,21 @@ bincode = { workspace = true }
 # their own hashes commit to whatever the machine's core count is
 # (`root::record_leaves`).
 rayon = { workspace = true }
+# A corridor's evidence is a partner validator's signature over an attested
+# answer (`attest`), and whether it verifies is a validity rule every replica
+# computes alike: the check lives with the state machine, not the node. Ed25519
+# verification is deterministic.
+ed25519-dalek = { version = "3", default-features = false }
+# The evidence body is JSON, the partner's served view: parsed here, unknown
+# fields ignored, so the state learns only what a transition claims.
+serde_json = { workspace = true }
+# Structured fuzzing (`fuzz/`): `Tx` and every type it reaches derive
+# `Arbitrary` behind the feature, which only that crate turns on. No node, no
+# validator and no other crate in the tree links it.
+arbitrary = { version = "1", features = ["derive"], optional = true }
+
+[features]
+arbitrary = ["dep:arbitrary"]
 
 [dev-dependencies]
 # **One driver, not two.** The state suite's `Chain` is `edet_swarm::Driver`
@@ -35,6 +49,12 @@ rayon = { workspace = true }
 # `crates/state/src` may name `edet_swarm`** — a unit test that did would hold
 # two `State` types that do not unify.
 edet-swarm = { path = "../swarm" }
+# **The state's shape, traced** (`tests/shape.rs`): the descriptor of every
+# type the snapshot holds, pinned per shape in `shapes/`, so a change of shape
+# nobody froze and converted fails here, and a frozen shape is held to the
+# descriptor traced off the build that wrote it. Tests only: nothing a node
+# runs links it.
+serde-reflection = "0.6.0"
 # The wire form the node's `/tx` endpoint and every client speak. A retired
 # transition comes back through a client or a stored transaction rather than
 # through a call site the compiler can see, so `alphabet.rs` gates the

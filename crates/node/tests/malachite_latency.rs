@@ -12,18 +12,19 @@
 //! same relays forwarding again, after which upstream's re-dial brings the
 //! link back with nobody restarted.
 //!
-//! Three probes. The ordinary two, in `just engine-test`, assert liveness at
-//! 50 ms one way under the stall rule of `common::Budget`, and that a
-//! partition heals. The measurement,
+//! Four probes. The ordinary three, in `just engine-test`, assert liveness at
+//! 50 ms one way under the stall rule of `common::Budget`, that a partition
+//! heals, and that an idle chain is paced as a chain. The measurement,
 //! `#[ignore]`d and run by `just latency`, prints the block interval at 0,
 //! 50 and 150 ms one way — a RATIO to read in one sitting, never a figure to
-//! quote from another day. Both count the blocks a fresh chain commits while
-//! its epoch catches up to the clock, which are unpaced, so what they measure
-//! is the consensus round trips and not the one-second pacing of an empty
-//! block on a live chain.
+//! quote from another day. It and the liveness probe count empty blocks with
+//! the pacing turned off (`EDET_EMPTY_BLOCK_MS=0`), so what they measure is
+//! the consensus round trips and not the one-second pacing of an empty block
+//! on a live chain, which `an_idle_chain_commits_about_one_empty_block_a_second`
+//! holds.
 //!
-//! Consensus base ports 27600, 27640 and 27680, relays at 27700, 27740 and
-//! 27800–27815, clear of every other harness and of Fedora's `passim` at
+//! Consensus base ports 27600, 27640, 27680 and 28140, relays at 27700, 27740
+//! and 27800–27815, clear of every other harness and of Fedora's `passim` at
 //! 27500.
 #![cfg(feature = "malachite")]
 
@@ -99,7 +100,7 @@ fn always_up() -> Arc<AtomicBool> {
 /// The peer id testnet node `j` dials with, which every peer entry names
 /// so that `load_config` can say which side of the pair dials.
 fn dev_peer_id(j: usize) -> multiaddr::PeerId {
-    edet_node::engine_node::peer_id_of_seed(&edet_node::block::dev_consensus_seed(j as u8))
+    edet_node::engine_node::peer_id_of_secret(&edet_node::block::dev_consensus_secret(j as u8))
 }
 
 fn route_through_relays(home: &Path, nodes: usize, relay_base: u16) {
@@ -130,7 +131,7 @@ fn interval_at(name: &str, consensus_base: u16, relay_base: u16, delay: Duration
         rt.spawn(relay(relay_base + i, consensus_base + i, delay, always_up()));
     }
     let live: Vec<usize> = (0..4).collect();
-    let cluster = spawn_env(&home, &live, |_| Vec::new(), &[]);
+    let cluster = spawn_env(&home, &live, |_| Vec::new(), &[("EDET_EMPTY_BLOCK_MS", "0".to_string())]);
     await_height(&home, &live, 3, Budget::within(180)).map_err(|why| format!("never reached height 3: {why}"))?;
     let started = Instant::now();
     await_height(&home, &live, 3 + blocks, Budget::within(600))
@@ -255,6 +256,41 @@ fn a_federation_fifty_milliseconds_apart_still_commits() {
     let per_block = interval_at("malachite-latency-50", 27600, 27700, Duration::from_millis(50), 10)
         .unwrap_or_else(|why| panic!("at 50 ms one way: {why}"));
     eprintln!("50 ms one way: {per_block:.2} s per block");
+}
+
+/// **An idle CHAIN commits an empty block a second, not an idle proposer.**
+/// Four validators a loopback apart, nothing submitted, the epoch caught up:
+/// the heights they commit over a window are the pacing and nothing else.
+///
+/// Mutation that bites: time the interval from this node's own last
+/// PROPOSAL rather than from the last commit. Each proposer then waits out
+/// its own second while the other three propose, and the chain commits about
+/// four empty blocks a second — one per validator.
+#[test]
+fn an_idle_chain_commits_about_one_empty_block_a_second() {
+    const CONSENSUS: u16 = 28140;
+    const WINDOW: Duration = Duration::from_secs(20);
+    let home = scratch("malachite-pacing");
+    let env = [("EDET_CONSENSUS_BASE_PORT", CONSENSUS.to_string())];
+    run_cli_env(&["malachite", "testnet", "--home", home.to_str().unwrap(), "--nodes", "4"], &env);
+    let live: Vec<usize> = (0..4).collect();
+    let cluster = spawn_env(&home, &live, |_| Vec::new(), &[]);
+    // Past the catch-up: a fresh chain climbs `MAX_EPOCH_ADVANCE_PER_BLOCK`
+    // epochs a block, a handful of blocks from genesis to the clock.
+    await_height(&home, &live, 10, Budget::within(180))
+        .unwrap_or_else(|why| panic!("the cluster never reached height 10: {why}"));
+    let from = height_of(&home, 0);
+    std::thread::sleep(WINDOW);
+    let to = height_of(&home, 0);
+    drop(cluster);
+    let per_second = (to - from) as f64 / WINDOW.as_secs_f64();
+    eprintln!("idle four-validator chain: {} blocks in {:?}, {per_second:.2} a second", to - from, WINDOW);
+    assert!(to > from, "an idle chain still commits empty blocks, which is what advances its epoch");
+    assert!(
+        per_second <= 1.25,
+        "an idle chain must commit at most about one empty block a second, whoever proposes: {per_second:.2}"
+    );
+    let _ = std::fs::remove_dir_all(&home);
 }
 
 /// **The block interval across latencies**, three in one sitting so the

@@ -1,6 +1,6 @@
 //! edet desktop/mobile client.
 //!
-//! A signing client, and nothing more. It holds the member's seeds, signs
+//! A signing client, and nothing more. It holds the member's keys, signs
 //! with them, and reads and submits over the HTTP surface of an `edet-node`
 //! chosen by the member (`ui/wallet/src/lib/networks.ts`). It runs no consensus and
 //! stores no ledger.
@@ -23,7 +23,8 @@
 //!
 //! Trusting one remote node is not the deal: `views::head` publishes the
 //! state commitment so a client can put the same question to several nodes
-//! and compare, which is why a network is a SET of node URLs rather than one.
+//! and compare, and the acceptance rule asks every declared node before it
+//! signs, which is why a network is a SET of node URLs rather than one.
 
 #[cfg(target_os = "android")]
 mod android_background;
@@ -32,7 +33,7 @@ mod android_keystore;
 mod background;
 
 // --- OS keychain: custody of the identity-vault device key -----------------
-// The UI's vault (ui/wallet/src/common/vault.ts) encrypts the Ed25519 seed ring with
+// The UI's vault (ui/wallet/src/common/vault.ts) encrypts the Ed25519 secret ring with
 // a 32-byte device key. On desktop and iOS that key lives here — the platform
 // keychain — which is what makes the vault genuine at-rest protection.
 // Keyring calls block, so they run on the blocking pool.
@@ -106,7 +107,7 @@ async fn keychain_set_device_key(value: String) -> Result<(), String> {
 // Same shape as `keychain_get_device_key` / `keychain_set_device_key` above
 // (a hex string in, the same hex string out) so `ui/wallet/src/common/vault.ts`
 // needs only a new branch, not a new call convention — see the doc comment
-// on `android_keystore` and the paper's §Implementation.
+// on `android_keystore` and README.md, "Known and bounded".
 // Defined unconditionally (like the keychain commands) so
 // `generate_handler!` below doesn't need a cfg-gated variant; only the
 // Android body does real work — the non-Android branch symmetrically
@@ -150,6 +151,31 @@ async fn keystore_set_device_key(app: tauri::AppHandle, value: String) -> Result
     }
 }
 
+// --- the device credential: a fresh proof before an act that outlives the session ---
+// Exporting every key, changing or removing the vault passphrase, replacing a
+// held key and moving to another chain each ask for a fresh proof
+// (`ui/wallet/src/lib/reauth.ts`): the vault passphrase where one is set, and
+// otherwise the device's own screen lock, through the keystore plugin's
+// `BiometricPrompt`. Off Android there is no system prompt to ask, so this
+// answers `unavailable:` and the client asks for a confirmation of its own.
+
+#[tauri::command]
+async fn device_confirm(app: tauri::AppHandle, title: String, subtitle: String) -> Result<bool, String> {
+    #[cfg(target_os = "android")]
+    {
+        // The prompt waits on the member, so — like every plugin call here —
+        // the blocking channel receive runs on the blocking pool.
+        tauri::async_runtime::spawn_blocking(move || android_keystore::confirm_device_credential(&app, title, subtitle))
+            .await
+            .map_err(|e| e.to_string())?
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, title, subtitle);
+        Err("unavailable: no device credential prompt on this platform".into())
+    }
+}
+
 // --- background mode: the rule going on deciding while the app is behind ----
 // The acceptance rule signs in the WebView (`ui/wallet/src/lib/autosign.ts`), so
 // every one of these commands is about keeping that page alive — a tray on
@@ -182,6 +208,11 @@ async fn background_open_battery_settings(app: tauri::AppHandle) -> Result<(), S
     background::open_battery_settings(&app)
 }
 
+#[tauri::command]
+async fn background_secure_window(app: tauri::AppHandle, on: bool) -> Result<(), String> {
+    background::secure_window(&app, on)
+}
+
 // Required by Tauri on mobile: Android (and iOS) launch straight into the
 // native library via JNI rather than through `main.rs`'s `fn main`, so
 // `run()` needs to be marked as the mobile entry point. This is the one bit
@@ -191,9 +222,7 @@ async fn background_open_battery_settings(app: tauri::AppHandle) -> Result<(), S
 // keystore plugin aside.
 #[cfg_attr(any(target_os = "android", target_os = "ios"), tauri::mobile_entry_point)]
 pub fn run() {
-    let builder = tauri::Builder::default()
-        .plugin(tauri_plugin_shell::init())
-        .plugin(tauri_plugin_notification::init());
+    let builder = tauri::Builder::default().plugin(tauri_plugin_notification::init());
     #[cfg(target_os = "android")]
     let builder = builder.plugin(android_keystore::init()).plugin(android_background::init());
     // The close button is a HIDE while background mode is armed, and the
@@ -253,11 +282,13 @@ pub fn run() {
             keychain_set_device_key,
             keystore_get_device_key,
             keystore_set_device_key,
+            device_confirm,
             background_arm,
             background_disarm,
             background_battery_optimised,
             background_system_insets,
-            background_open_battery_settings
+            background_open_battery_settings,
+            background_secure_window
         ])
         .run(tauri::generate_context!())
         .expect("error while running the edet client");

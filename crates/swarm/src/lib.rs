@@ -12,12 +12,18 @@
 //! variance than people do, and adoption and attack are both tail phenomena,
 //! so a figure it produced would describe the generator. **The model
 //! generates, the kernel judges.**
+//!
+//! `adversary` is the one module that is not a population: the commit path's
+//! adversarial input generator, written over `rng::Entropy` so the state suite
+//! draws it from a seed and the fuzz crate from a fuzzer's bytes.
 
+pub mod adversary;
 pub mod archetypes;
 pub mod corpus;
 pub mod driver;
 pub mod intent;
 pub mod keys;
+pub mod loss;
 pub mod metrics;
 pub mod population;
 pub mod rng;

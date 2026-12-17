@@ -9,14 +9,15 @@
 //! belongs here, because this is the only harness in the crate that commits
 //! anything — `serve::tests` keeps the half that needs no consensus.
 //!
-//! Five tests, five distinct claims:
+//! Six tests, six distinct claims:
 //!
 //! 1. `a_browser_client_reads_and_submits_over_http_against_a_malachite_node`
 //!    (solo validator) — the end-to-end UI claim: `GET /health`, `POST /tx`
 //!    with a real Ed25519-signed transaction, then the committed outcome and
 //!    the resulting state read back over HTTP. Plus the two router-shape
 //!    assertions that keep `serve::http`'s surface honest: `/p2p/tx` IS
-//!    served (the mempool-gossip ingress) and `/p2p/propose` is NOT. That
+//!    served (the mempool-gossip ingress, admitting no post but a
+//!    validator's) and `/p2p/propose` is NOT. That
 //!    second one is a tripwire on a mistake this crate must not make again —
 //!    a build that could
 //!    carry a dev consensus whose propose/vote gossip rode the same HTTP
@@ -36,8 +37,9 @@
 //! 3. `a_submission_is_gossiped_to_every_configured_client_peer` — the
 //!    mempool-gossip claim, deterministically: the node's peer list points at
 //!    a plain TCP socket THIS TEST owns, so a `POST /tx` must show up there as
-//!    a `POST /p2p/tx` carrying that exact transaction, with consensus unable
-//!    to have delivered it by any other route. Without this hop a transaction
+//!    a `POST /p2p/tx` carrying that exact transaction, signed by the
+//!    validator's consensus key over what it sent, with consensus unable to
+//!    have delivered it by any other route. Without this hop a transaction
 //!    could only ever be proposed by the one node it was submitted to —
 //!    Malachite gossips consensus messages, never the mempool.
 //!
@@ -52,6 +54,12 @@
 //!    the outcome claim, on the engine: a transaction can pass the ingress and
 //!    still be refused by `apply` inside the block that commits it, which is
 //!    silent to the submitter unless `/tx/outcome/:hash` says so.
+//!
+//! 6. `a_process_holding_no_validator_key_is_refused_at_p2p_and_the_set_still_decides`
+//!    — the admission claim on real validators: two of three run, so nothing
+//!    can commit, and a process holding no validator key posts to one's
+//!    `/p2p/tx` and is refused while a submission to the other reaches it by
+//!    the signed gossip; the third starts and the set decides.
 //!
 //! Gated behind `--features malachite` (slow git deps; experimental engine),
 //! so a default `cargo test --workspace` never runs it:
@@ -69,7 +77,7 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use edet_node::block::{dev_seed, sign_tx, SignedTx};
+use edet_node::block::{dev_secret, sign_tx, SignedTx};
 
 mod common;
 use common::{await_epoch_settled, await_health};
@@ -88,6 +96,10 @@ const GOSSIP_PORT: u16 = 7421;
 /// one's node fails the next in a way that reads like a consensus fault.
 const PENDING_PORT: u16 = 7451;
 const OUTCOME_PORT: u16 = 7461;
+/// The three validators of the admission test, and their testnet's consensus
+/// base (28940..28942), both clear of every other harness's.
+const ADMISSION_PORTS: [u16; 3] = [7541, 7542, 7543];
+const ADMISSION_CONSENSUS_BASE: usize = 28940;
 
 /// Consensus (libp2p) ports for the solo homes below — distinct from each
 /// other and from `write_solo_home`'s default, so these tests may run in
@@ -152,7 +164,7 @@ impl Drop for Nodes {
 /// Spawn `edet-node malachite` for each index, each serving its client API on
 /// `ports[i]`. `homes[i]` is that node's own home directory (the solo layout
 /// puts config directly under the home; a testnet puts it under `home/<i>`);
-/// `peers` is the slot-indexed tx-gossip list every node is given (empty for
+/// `peers` is the tx-gossip list every node is given, in any order (empty for
 /// no gossip at all).
 fn spawn(homes: &[PathBuf], ports: &[u16], indices: &[usize], peers: &[String]) -> Nodes {
     let joined = peers.join(",");
@@ -190,13 +202,21 @@ async fn get_json(client: &reqwest::Client, port: u16, path: &str) -> serde_json
         .unwrap_or_else(|e| panic!("GET {path} on :{port} returned non-JSON: {e}"))
 }
 
+/// What became of `hash`, read as founder 0, a validator of this dev chain: an
+/// outcome is told to the ones who signed the transaction and to validators
+/// (`views::tx_outcome`), and a poll that asserts a hash is unknown or still
+/// pending is only a claim when its caller is one of them.
+async fn founder_outcome(client: &reqwest::Client, port: u16, hash: &str) -> serde_json::Value {
+    common::outcome_as(client, port, edet_node::block::DEV_CHAIN_ID, 0, &dev_secret(0), hash).await
+}
+
 /// Poll `GET /tx/outcome/<hash>` on `port` until the node reports a recorded
 /// COMMIT outcome (`ok`/`rejected` — `pending` is still only mempool), and
 /// return that status. `None` on timeout.
 async fn await_committed(client: &reqwest::Client, port: u16, hash: &str, timeout: Duration) -> Option<String> {
     let start = Instant::now();
     loop {
-        let v = get_json(client, port, &format!("/tx/outcome/{hash}")).await;
+        let v = founder_outcome(client, port, hash).await;
         match v.get("status").and_then(|s| s.as_str()) {
             Some("ok") => return Some("ok".into()),
             Some("rejected") => {
@@ -217,16 +237,16 @@ fn next_accept_nonce() -> [u8; 16] {
     edet_node::block::counter_nonce(COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
 }
 
-/// A real Ed25519-signed trial-sized Accept between two dev founders — the
-/// same `dev_seed`/`sign_tx` convention every other harness in this crate
+/// A real Ed25519-signed trial-sized Sale between two dev founders — the
+/// same `dev_secret`/`sign_tx` convention every other harness in this crate
 /// uses, so the node's verified ingress (`serve::submit`) accepts it.
 /// `not_after_epoch` is the caller's to pick — see
 /// `submit_accept_and_await_commit`'s doc comment for why a wall-clock
 /// PREDICTION of it is unsafe on this node.
 fn signed_accept(debtor: u64, creditor: u64, amount: f64, not_after_epoch: u64) -> SignedTx {
-    let tx = Tx::Accept {
-        debtor: Party::Member(debtor),
-        creditor: Party::Member(creditor),
+    let tx = Tx::Sale {
+        seller: Party::Member(creditor),
+        buyer: Party::Member(debtor),
         amount,
         maturity_epochs: 30,
         arb: None,
@@ -236,9 +256,61 @@ fn signed_accept(debtor: u64, creditor: u64, amount: f64, not_after_epoch: u64) 
         tx,
         next_accept_nonce(),
         not_after_epoch,
-        &[dev_seed(debtor as u8), dev_seed(creditor as u8)],
+        &[dev_secret(debtor as u8), dev_secret(creditor as u8)],
     )
-    .expect("sign the Accept")
+    .expect("sign the Sale")
+}
+
+/// The headers of a `/p2p/tx` post of `body` signed by the consensus key
+/// `secret` on the dev chain, bound to no recipient (`serve::p2p_digest`).
+fn p2p_signed(secret: [u8; 32], body: &[u8]) -> Vec<(&'static str, String)> {
+    use ed25519_dalek::Signer;
+    let sk = ed25519_dalek::SigningKey::from_bytes(&secret);
+    let hex = |b: &[u8]| -> String { b.iter().map(|x| format!("{x:02x}")).collect() };
+    let nonce = next_accept_nonce();
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("wall clock after the unix epoch")
+        .as_secs();
+    let digest = edet_node::serve::p2p_digest(
+        edet_node::block::DEV_CHAIN_ID,
+        None,
+        ts,
+        &nonce,
+        "POST",
+        "/p2p/tx",
+        &edet_node::serve::body_digest(body),
+    );
+    vec![
+        (edet_node::serve::P2P_KEY_HEADER, hex(&sk.verifying_key().to_bytes())),
+        (edet_node::serve::P2P_SIG_HEADER, hex(&sk.sign(&digest).to_bytes())),
+        (edet_node::serve::P2P_TS_HEADER, ts.to_string()),
+        (edet_node::serve::P2P_NONCE_HEADER, hex(&nonce)),
+    ]
+}
+
+/// POST `body` to `/p2p/tx` on `port` with `headers`: the status and the
+/// reason code a refusal carries.
+async fn post_p2p(
+    client: &reqwest::Client,
+    port: u16,
+    body: &[u8],
+    headers: &[(&'static str, String)],
+) -> (reqwest::StatusCode, Option<String>) {
+    let mut req = client
+        .post(url(port, "/p2p/tx"))
+        .header("content-type", "application/json")
+        .body(body.to_vec());
+    for (name, value) in headers {
+        req = req.header(*name, value);
+    }
+    let res = req.send().await.expect("POST /p2p/tx");
+    let code = res
+        .headers()
+        .get(edet_node::serve::P2P_REFUSED_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .map(String::from);
+    (res.status(), code)
 }
 
 /// (see `malachite_app.rs`'s identical comment): this
@@ -298,7 +370,7 @@ async fn submit_accept_and_await_commit(
         // the whole budget is a handful of attempts, well under `A`.)
         let queued = queued.get("queued").and_then(|q| q.as_bool());
         if queued != Some(true) {
-            assert!(attempt > 1, "the signed Accept must pass the ingress on the first attempt (got {queued:?})");
+            assert!(attempt > 1, "the signed Sale must pass the ingress on the first attempt (got {queued:?})");
             return (format!("ingress refused retry {attempt} — allowance spent, and it never committed"), hash);
         }
 
@@ -329,18 +401,18 @@ async fn a_browser_client_reads_and_submits_over_http_against_a_malachite_node()
     let home = std::env::temp_dir().join(format!("edet-malachite-http-solo-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&home);
     // 1 sole validator (reaches quorum alone) + 1 extra member, so an
-    // Accept(0 -> 1) has two real member ids as parties.
+    // Sale(0 -> 1) has two real member ids as parties.
     edet_node::engine_node::write_solo_home_on(&home, 1, SOLO_CONSENSUS_PORT).expect("write the solo node home");
 
     // No `--client-peers`: a solo validator has nowhere to gossip to, which
     // also keeps this test's claims about the router shape uncontaminated.
     let _nodes = spawn(std::slice::from_ref(&home), &[SOLO_PORT], &[0], &[]);
-    let client = reqwest::Client::new();
+    let client = common::client();
     await_health(&client, &[SOLO_PORT], Duration::from_secs(30)).await;
 
     // --- submit over HTTP, exactly as the UI does ---------------------------
     let (status, _hash) = submit_accept_and_await_commit(&client, SOLO_PORT, 0, 1, 40.0, COMMIT_BUDGET).await;
-    assert_eq!(status, "ok", "the submitted Accept must commit cleanly");
+    assert_eq!(status, "ok", "the submitted Sale must commit cleanly");
 
     // The committed effect is readable over the same HTTP API. An anonymous
     // read gets the pow2-bucketed amount (authenticated reads §Standing), not the
@@ -357,14 +429,13 @@ async fn a_browser_client_reads_and_submits_over_http_against_a_malachite_node()
     // The engine must commit through `NodeCore::commit_decided`, not around
     // it. `committed` is incremented there and nowhere else, so a `Decided`
     // handler that applied the block directly against the replica would leave
-    // this at 0 while the height climbed — which is exactly the state this
-    // node shipped in, and the reason a rotated-out device kept its read
-    // access until its session token's TTL ran out.
+    // this at 0 while the height climbed, and skip every other post-commit
+    // duty with it.
     //
     // This assertion is half of that gate: it pins down that the engine goes
     // THROUGH `commit_decided`;
     // `serve::core::tests::the_decided_commit_path_runs_the_post_commit_bookkeeping`
-    // pins down what `commit_decided` then does (the session sweep).
+    // pins down what `commit_decided` then does (the replay window's sweep).
     // Neither alone is enough; together they cover the path.
     let head = get_json(&client, SOLO_PORT, "/head").await;
     assert!(
@@ -372,36 +443,29 @@ async fn a_browser_client_reads_and_submits_over_http_against_a_malachite_node()
         "the engine must commit through NodeCore::commit_decided, which is what counts commits (got {head})"
     );
 
-    // --- router shape: the gossip ingress IS served, the dev consensus's
-    // propose/vote surface is NOT (see `serve::http::client_router`) ---------
-    // Anchored AFTER `await_epoch_settled`, not on a raw `/network` read.
-    //
-    // "The epoch has long since stabilized"
-    // because the first Accept had committed, and that is not what a commit
-    // proves: `submit_accept_and_await_commit` RETRIES past a stale window, so
-    // it can succeed while the epoch is still climbing its 10,000-per-block
-    // catch-up. This half of the test does not retry, so it inherited the race
-    // — measured, once, as `ET-TX-002` on the gossiped transaction, a failure
-    // about clocks reported against the router. There is a helper for exactly
-    // this and the only fix needed was to call it.
-    let epoch = await_epoch_settled(&client, SOLO_PORT, COMMIT_BUDGET).await;
-    let gossiped = signed_accept(1, 0, 20.0, epoch + edet_kernel::constants::MAX_TX_LIFETIME_EPOCHS);
-    let gossip_hash = edet_node::block::hex32(&gossiped.hash().expect("tx hash"));
-    let wire = serde_json::json!({ "kind": "Tx", "tx": gossiped });
-    let resp = client
-        .post(url(SOLO_PORT, "/p2p/tx"))
-        .json(&wire)
-        .send()
-        .await
-        .expect("POST /p2p/tx");
-    assert!(resp.status().is_success(), "/p2p/tx must be served: it is how a peer's submission reaches this mempool");
+    // --- router shape: the gossip ingress IS served, and admits no post but
+    // a validator's; the dev consensus's propose/vote surface is NOT (see
+    // `serve::http::client_router`) ------------------------------------------
+    let stx = signed_accept(1, 0, 20.0, edet_kernel::constants::MAX_TX_LIFETIME_EPOCHS);
+    let body = serde_json::to_vec(&serde_json::json!({ "kind": "Tx", "tx": stx })).expect("a body");
     assert_eq!(
-        await_committed(&client, SOLO_PORT, &gossip_hash, COMMIT_BUDGET)
-            .await
-            .as_deref(),
-        Some("ok"),
-        "a transaction arriving by tx gossip must be committed like any other",
+        post_p2p(&client, SOLO_PORT, &body, &[]).await,
+        (reqwest::StatusCode::UNAUTHORIZED, Some("p2p-no-credential".to_string())),
+        "/p2p/tx is served, and a post nobody signed is refused"
     );
+    assert_eq!(
+        post_p2p(&client, SOLO_PORT, &body, &p2p_signed([0x5A; 32], &body)).await,
+        (reqwest::StatusCode::FORBIDDEN, Some("p2p-not-in-set".to_string())),
+        "and one a key outside the set signed"
+    );
+    assert_eq!(
+        post_p2p(&client, SOLO_PORT, &body, &p2p_signed(edet_node::block::dev_consensus_secret(0), &body)).await,
+        (reqwest::StatusCode::FORBIDDEN, Some("p2p-own-key".to_string())),
+        "and the node's own post, reflected"
+    );
+    let hash = edet_node::block::hex32(&stx.hash().expect("tx hash"));
+    let outcome = founder_outcome(&client, SOLO_PORT, &hash).await;
+    assert_eq!(outcome["status"], "unknown", "what was refused never reached the mempool: {outcome}");
 
     let propose = client
         .post(url(SOLO_PORT, "/p2p/propose"))
@@ -436,7 +500,7 @@ async fn a_transaction_submitted_to_one_node_is_committed_and_agreed_by_both() {
 
     let homes: Vec<PathBuf> = (0..2).map(|i| home.join(i.to_string())).collect();
     let _nodes = spawn(&homes, &CLUSTER_PORTS, &[0, 1], &peer_urls(&CLUSTER_PORTS));
-    let client = reqwest::Client::new();
+    let client = common::client();
     await_health(&client, &CLUSTER_PORTS, Duration::from_secs(30)).await;
 
     // Submit to node 1 only. Malachite gossips consensus messages, not the
@@ -471,46 +535,104 @@ async fn a_transaction_submitted_to_one_node_is_committed_and_agreed_by_both() {
         "node 0 must show the booked obligation from the tx submitted to node 1 (got {m0})",
     );
 
+    // **Each validator's node signs what it answers with the consensus key
+    // the ledger names for it** (`edet_node::attest`): asked with a nonce,
+    // both answer signed, each by a different key of the set, over the exact
+    // bytes they served — what a wallet counts power with.
+    let mut signers = std::collections::BTreeSet::new();
+    for &port in &CLUSTER_PORTS {
+        let (key, set) = attested_network(&client, port).await;
+        assert!(set.contains(&key), "node :{port} signed with a key the set it serves does not list");
+        signers.insert(key);
+    }
+    assert_eq!(signers.len(), 2, "each validator signs as itself");
+
     drop(_nodes);
     let _ = std::fs::remove_dir_all(&home);
 }
 
-/// Accept ONE connection on a bound listener and return the raw HTTP request
-/// (head + body), answering `200` so the sender's client sees a clean
-/// exchange. Runs on its own thread: it must be listening while the async test
-/// makes the call that triggers it.
-fn capture_one_request(listener: std::net::TcpListener) -> std::sync::mpsc::Receiver<String> {
+/// `/network` read with a nonce: the key that signed it, checked over the
+/// bytes that arrived, and the consensus keys of the set it serves.
+async fn attested_network(client: &reqwest::Client, port: u16) -> (String, std::collections::BTreeSet<String>) {
+    use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+    use edet_node::attest::{attest_digest, ATTEST_HEADER, NONCE_HEADER};
+    let unhex = |s: &str| -> Vec<u8> {
+        (0..s.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+            .collect()
+    };
+    let nonce = [0x3cu8; 16];
+    let res = client
+        .get(url(port, "/network"))
+        .header(NONCE_HEADER, "3c".repeat(16))
+        .send()
+        .await
+        .expect("GET /network");
+    let header = res
+        .headers()
+        .get(ATTEST_HEADER)
+        .unwrap_or_else(|| panic!("node :{port} answered unsigned"))
+        .to_str()
+        .unwrap()
+        .to_string();
+    let body = res.bytes().await.unwrap().to_vec();
+    let view: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let parts: Vec<&str> = header.split('.').collect();
+    let height: u64 = parts[0].parse().unwrap();
+    let key = VerifyingKey::from_bytes(&unhex(parts[1]).try_into().unwrap()).unwrap();
+    let sig = Signature::from_slice(&unhex(parts[2])).unwrap();
+    let chain = view["chain_id"].as_str().unwrap();
+    key.verify(&attest_digest(chain, height, "GET", "/network", &nonce, &body), &sig)
+        .unwrap_or_else(|_| panic!("node :{port}'s signature does not verify over what it served"));
+    let set = view["validator_set"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["key"].as_str().unwrap().to_string())
+        .collect();
+    (parts[1].to_string(), set)
+}
+
+/// Accept every connection on a bound listener and send each raw HTTP request
+/// (head + body) as it completes, answering `200` so the sender's client sees a
+/// clean exchange. Runs on its own thread: it must be listening while the
+/// async test makes the call that triggers it.
+fn capture_requests(listener: std::net::TcpListener) -> std::sync::mpsc::Receiver<String> {
     use std::io::{Read, Write};
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let Ok((mut sock, _)) = listener.accept() else { return };
-        let _ = sock.set_read_timeout(Some(Duration::from_secs(5)));
-        // Read until the body is complete per Content-Length (the sender is
-        // reqwest with a JSON body, so the header is always present).
-        let mut raw = Vec::new();
-        let mut buf = [0u8; 4096];
-        loop {
-            match sock.read(&mut buf) {
-                Ok(0) | Err(_) => break,
-                Ok(n) => raw.extend_from_slice(&buf[..n]),
-            }
-            let text = String::from_utf8_lossy(&raw).to_string();
-            if let Some((head, body)) = text.split_once("\r\n\r\n") {
-                let len: usize = head
-                    .lines()
-                    .find_map(|l| {
-                        l.strip_prefix("content-length: ")
-                            .or_else(|| l.strip_prefix("Content-Length: "))
-                    })
-                    .and_then(|v| v.trim().parse().ok())
-                    .unwrap_or(0);
-                if body.len() >= len {
-                    break;
+        while let Ok((mut sock, _)) = listener.accept() {
+            let _ = sock.set_read_timeout(Some(Duration::from_secs(5)));
+            // Read until the body is complete per Content-Length (none on a
+            // GET, which is complete at its head).
+            let mut raw = Vec::new();
+            let mut buf = [0u8; 4096];
+            loop {
+                match sock.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => raw.extend_from_slice(&buf[..n]),
+                }
+                let text = String::from_utf8_lossy(&raw).to_string();
+                if let Some((head, body)) = text.split_once("\r\n\r\n") {
+                    let len: usize = head
+                        .lines()
+                        .find_map(|l| {
+                            l.strip_prefix("content-length: ")
+                                .or_else(|| l.strip_prefix("Content-Length: "))
+                        })
+                        .and_then(|v| v.trim().parse().ok())
+                        .unwrap_or(0);
+                    if body.len() >= len {
+                        break;
+                    }
                 }
             }
+            let _ = sock.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}");
+            if tx.send(String::from_utf8_lossy(&raw).to_string()).is_err() {
+                return;
+            }
         }
-        let _ = sock.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\n{}");
-        let _ = tx.send(String::from_utf8_lossy(&raw).to_string());
     });
     rx
 }
@@ -527,15 +649,17 @@ async fn a_submission_is_gossiped_to_every_configured_client_peer() {
     let _ = std::fs::remove_dir_all(&home);
     edet_node::engine_node::write_solo_home_on(&home, 1, GOSSIP_CONSENSUS_PORT).expect("write the solo node home");
 
-    // Slot 0 is this node's own client API (its own slot is skipped when
-    // gossiping — `serve::Config::peers`); slot 1 is the test's socket.
+    // The test's socket, then this node's own client API — own entry LAST, so
+    // a node that skipped the entry at its member id's position (0 here)
+    // would skip the socket and post to itself. It is skipped by address
+    // (`serve::driver::gossip_targets`).
     let sink = std::net::TcpListener::bind("127.0.0.1:0").expect("bind the peer sink");
     let sink_port = sink.local_addr().expect("sink addr").port();
-    let captured = capture_one_request(sink);
+    let captured = capture_requests(sink);
 
-    let peers = vec![format!("http://127.0.0.1:{GOSSIP_PORT}"), format!("http://127.0.0.1:{sink_port}")];
+    let peers = vec![format!("http://127.0.0.1:{sink_port}"), format!("http://127.0.0.1:{GOSSIP_PORT}")];
     let _nodes = spawn(std::slice::from_ref(&home), &[GOSSIP_PORT], &[0], &peers);
-    let client = reqwest::Client::new();
+    let client = common::client();
     await_health(&client, &[GOSSIP_PORT], Duration::from_secs(30)).await;
 
     // This test asserts only that the tx is GOSSIPED, never that it commits
@@ -555,16 +679,53 @@ async fn a_submission_is_gossiped_to_every_configured_client_peer() {
         .expect("JSON");
     assert_eq!(queued.get("queued").and_then(|q| q.as_bool()), Some(true));
 
-    let request = tokio::task::spawn_blocking(move || captured.recv_timeout(Duration::from_secs(20)))
-        .await
-        .expect("join the capture thread")
-        .expect("the node never gossiped the submitted transaction to its configured peer");
+    // A validator asks a peer's `/head` for the key to bind its posts to
+    // before it posts; this socket names none, so the post is bound to no
+    // recipient.
+    let request = tokio::task::spawn_blocking(move || loop {
+        let request = captured
+            .recv_timeout(Duration::from_secs(20))
+            .expect("the node never gossiped the submitted transaction to its configured peer");
+        if request.starts_with("POST ") {
+            return request;
+        }
+    })
+    .await
+    .expect("join the capture thread");
 
     let (head, body) = request.split_once("\r\n\r\n").expect("a well-formed HTTP request");
     assert!(
         head.starts_with("POST /p2p/tx "),
         "the gossip must go to the peer's tx endpoint, got request head:\n{head}"
     );
+    // Signed by this validator's consensus key over what it sent.
+    let header = |name: &str| -> String {
+        head.lines()
+            .find_map(|l| l.to_lowercase().strip_prefix(&format!("{name}: ")).map(str::to_string))
+            .unwrap_or_else(|| panic!("no {name} on the gossip post:\n{head}"))
+    };
+    let unhex = |s: &str| -> Vec<u8> {
+        (0..s.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+            .collect()
+    };
+    let key = ed25519_dalek::SigningKey::from_bytes(&edet_node::block::dev_consensus_secret(0)).verifying_key();
+    assert_eq!(unhex(&header(edet_node::serve::P2P_KEY_HEADER)), key.to_bytes(), "it names the validator's key");
+    let nonce: [u8; 16] = unhex(&header(edet_node::serve::P2P_NONCE_HEADER)).try_into().expect("a nonce");
+    let ts: u64 = header(edet_node::serve::P2P_TS_HEADER).parse().expect("a timestamp");
+    let sig = ed25519_dalek::Signature::from_slice(&unhex(&header(edet_node::serve::P2P_SIG_HEADER))).expect("a sig");
+    let digest = edet_node::serve::p2p_digest(
+        edet_node::block::DEV_CHAIN_ID,
+        None,
+        ts,
+        &nonce,
+        "POST",
+        "/p2p/tx",
+        &edet_node::serve::body_digest(body.as_bytes()),
+    );
+    use ed25519_dalek::Verifier;
+    key.verify(&digest, &sig).expect("the post is signed over the bytes it carried");
     let wire: serde_json::Value = serde_json::from_str(body).expect("the gossip body must be JSON");
     assert_eq!(wire.get("kind").and_then(|k| k.as_str()), Some("Tx"), "gossip body: {wire}");
     let gossiped: SignedTx = serde_json::from_value(wire["tx"].clone()).expect("the gossiped tx must deserialize");
@@ -594,17 +755,12 @@ async fn a_co_signed_multi_party_proposal_commits() {
     edet_node::engine_node::write_solo_home_on(&home, 1, PENDING_CONSENSUS_PORT).expect("write the solo node home");
 
     let _nodes = spawn(std::slice::from_ref(&home), &[PENDING_PORT], &[0], &[]);
-    let client = reqwest::Client::new();
+    let client = common::client();
     await_health(&client, &[PENDING_PORT], Duration::from_secs(30)).await;
     let epoch = await_epoch_settled(&client, PENDING_PORT, COMMIT_BUDGET).await;
 
-    let tx = Tx::Accept {
-        debtor: Party::Member(0),
-        creditor: Party::Member(1),
-        amount: 40.0,
-        maturity_epochs: 30,
-        arb: None,
-    };
+    let tx =
+        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 40.0, maturity_epochs: 30, arb: None };
     let nonce = next_accept_nonce();
     let not_after_epoch = epoch + edet_kernel::constants::MAX_TX_LIFETIME_EPOCHS;
 
@@ -642,7 +798,7 @@ async fn a_co_signed_multi_party_proposal_commits() {
 }
 
 /// On the engine: passing the ingress is not the same as being applied. A
-/// self-deal Accept is validly signed by its one party, so ingress cannot
+/// self-deal Sale is validly signed by its one party, so ingress cannot
 /// refuse it, and `apply` rejects it inside the block that commits it —
 /// invisible to the submitter unless `/tx/outcome/:hash` reports it, with the
 /// exact ET code.
@@ -653,12 +809,12 @@ async fn a_commit_time_rejection_is_reported_at_tx_outcome_with_its_et_code() {
     edet_node::engine_node::write_solo_home_on(&home, 1, OUTCOME_CONSENSUS_PORT).expect("write the solo node home");
 
     let _nodes = spawn(std::slice::from_ref(&home), &[OUTCOME_PORT], &[0], &[]);
-    let client = reqwest::Client::new();
+    let client = common::client();
     await_health(&client, &[OUTCOME_PORT], Duration::from_secs(30)).await;
 
     // A hash nothing was ever submitted under reads as unknown, not as some
     // default outcome.
-    let unknown = get_json(&client, OUTCOME_PORT, &format!("/tx/outcome/{}", "0".repeat(64))).await;
+    let unknown = founder_outcome(&client, OUTCOME_PORT, &"0".repeat(64)).await;
     assert_eq!(
         unknown.get("status").and_then(|s| s.as_str()),
         Some("unknown"),
@@ -666,19 +822,14 @@ async fn a_commit_time_rejection_is_reported_at_tx_outcome_with_its_et_code() {
     );
 
     let epoch = await_epoch_settled(&client, OUTCOME_PORT, COMMIT_BUDGET).await;
-    let self_deal = Tx::Accept {
-        debtor: Party::Member(0),
-        creditor: Party::Member(0),
-        amount: 10.0,
-        maturity_epochs: 30,
-        arb: None,
-    };
+    let self_deal =
+        Tx::Sale { seller: Party::Member(0), buyer: Party::Member(0), amount: 10.0, maturity_epochs: 30, arb: None };
     let stx = sign_tx(
         edet_node::block::DEV_CHAIN_ID,
         self_deal,
         next_accept_nonce(),
         epoch + edet_kernel::constants::MAX_TX_LIFETIME_EPOCHS,
-        &[dev_seed(0)],
+        &[dev_secret(0)],
     )
     .expect("sign the self-deal");
     let hash = edet_node::block::hex32(&stx.hash().expect("tx hash"));
@@ -700,7 +851,7 @@ async fn a_commit_time_rejection_is_reported_at_tx_outcome_with_its_et_code() {
 
     let start = Instant::now();
     loop {
-        let v = get_json(&client, OUTCOME_PORT, &format!("/tx/outcome/{hash}")).await;
+        let v = founder_outcome(&client, OUTCOME_PORT, &hash).await;
         match v.get("status").and_then(|s| s.as_str()) {
             Some("rejected") => {
                 assert_eq!(
@@ -710,7 +861,7 @@ async fn a_commit_time_rejection_is_reported_at_tx_outcome_with_its_et_code() {
                 );
                 break;
             }
-            Some("ok") => panic!("a self-deal Accept must not apply cleanly: {v}"),
+            Some("ok") => panic!("a self-deal Sale must not apply cleanly: {v}"),
             _ => {}
         }
         assert!(
@@ -733,7 +884,7 @@ fn sign_pending(member: u8, tx: &Tx, nonce: [u8; 16], not_after_epoch: u64) -> s
     use ed25519_dalek::{Signer, SigningKey};
     let digest = edet_node::block::tx_digest(edet_node::block::DEV_CHAIN_ID, tx, &nonce, not_after_epoch)
         .expect("digest the proposal");
-    let sk = SigningKey::from_bytes(&dev_seed(member));
+    let sk = SigningKey::from_bytes(&dev_secret(member));
     serde_json::json!({
         "tx": tx,
         "nonce": nonce,
@@ -755,4 +906,113 @@ async fn post_json(client: &reqwest::Client, port: u16, path: &str, body: &serde
         .json()
         .await
         .unwrap_or_else(|e| panic!("POST {path} on :{port} returned non-JSON: {e}"))
+}
+
+/// **A process holding no validator key is refused at `/p2p/`, and the set
+/// still gossips and decides.** Three validators, two of them started, so no
+/// block can commit and whatever reaches a mempool got there by the gossip
+/// and by nothing else. A process holding no key of the set posts to node
+/// 0's `/p2p/tx` unsigned and signed with a key of its own, and is refused
+/// both times with the reason named; the envelope never reaches node 0's
+/// mempool. A submission to node 1 does, carried by node 1's post, which node
+/// 0 admits on node 1's signature. Then the third validator starts and a
+/// submission to node 1 commits at node 0.
+///
+/// Decided by the code, never by the box's speed: nothing can commit before
+/// the third starts, so the pending outcome is the gossip's alone.
+#[tokio::test]
+async fn a_process_holding_no_validator_key_is_refused_at_p2p_and_the_set_still_decides() {
+    let home = std::env::temp_dir().join(format!("edet-malachite-http-admission-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    run_cli(
+        &["malachite", "testnet", "--home", home.to_str().unwrap(), "--nodes", "3"],
+        &[("EDET_CONSENSUS_BASE_PORT", ADMISSION_CONSENSUS_BASE.to_string())],
+    );
+    let homes: Vec<PathBuf> = (0..3).map(|i| home.join(i.to_string())).collect();
+    let peers = peer_urls(&ADMISSION_PORTS);
+    let mut nodes = spawn(&homes, &ADMISSION_PORTS, &[0, 1], &peers);
+    let client = common::client();
+    await_health(&client, &ADMISSION_PORTS[..2], Duration::from_secs(30)).await;
+    let [p0, p1, _] = ADMISSION_PORTS;
+
+    let stranger = signed_accept(0, 1, 11.0, edet_kernel::constants::MAX_TX_LIFETIME_EPOCHS);
+    let body = serde_json::to_vec(&serde_json::json!({ "kind": "Tx", "tx": stranger })).expect("a body");
+    assert_eq!(
+        post_p2p(&client, p0, &body, &[]).await,
+        (reqwest::StatusCode::UNAUTHORIZED, Some("p2p-no-credential".to_string())),
+        "a post nobody signed"
+    );
+    assert_eq!(
+        post_p2p(&client, p0, &body, &p2p_signed([0x77; 32], &body)).await,
+        (reqwest::StatusCode::FORBIDDEN, Some("p2p-not-in-set".to_string())),
+        "a post a key outside the set signed"
+    );
+
+    let gossiped = signed_accept(1, 0, 12.0, edet_kernel::constants::MAX_TX_LIFETIME_EPOCHS);
+    let hash = edet_node::block::hex32(&gossiped.hash().expect("tx hash"));
+    let queued: serde_json::Value = client
+        .post(url(p1, "/tx"))
+        .json(&gossiped)
+        .send()
+        .await
+        .expect("POST /tx")
+        .json()
+        .await
+        .expect("JSON");
+    assert_eq!(queued["queued"], true, "node 1 takes the submission: {queued}");
+    let start = Instant::now();
+    loop {
+        let outcome = founder_outcome(&client, p0, &hash).await;
+        if outcome["status"] == "pending" {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(60),
+            "node 1's signed gossip never reached node 0's mempool: {outcome}"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let refused = edet_node::block::hex32(&stranger.hash().expect("tx hash"));
+    let outcome = founder_outcome(&client, p0, &refused).await;
+    assert_eq!(outcome["status"], "unknown", "what the stranger posted never reached it: {outcome}");
+
+    // The third validator: the set has its quorum and decides.
+    let mut third = spawn(&homes, &ADMISSION_PORTS, &[2], &peers);
+    nodes.0.append(&mut third.0);
+    await_health(&client, &ADMISSION_PORTS, Duration::from_secs(30)).await;
+    let (status, hash) = submit_accept_and_await_commit(&client, p1, 0, 1, 40.0, COMMIT_BUDGET).await;
+    assert_eq!(status, "ok", "the set decides");
+    assert_eq!(
+        await_committed(&client, p0, &hash, COMMIT_BUDGET).await.as_deref(),
+        Some("ok"),
+        "and node 0 commits what node 1 was given"
+    );
+
+    drop(nodes);
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+/// **A start naming `--cluster-token` is refused, before it reads its home.**
+/// An operator who believes a token guards `/p2p/` must learn at the start
+/// that none does: a node that ignored the flag would boot with the operator
+/// still believing it.
+///
+/// Mutation that bites: drop the refusal from `main.rs`; the start fails for
+/// want of a home instead, saying nothing of the flag.
+#[test]
+fn a_start_naming_the_cluster_token_is_refused() {
+    let home = std::env::temp_dir().join(format!("edet-malachite-http-token-{}", std::process::id()));
+    for flags in [&["--cluster-token", "s3cr3t"][..], &["--cluster-token=s3cr3t"][..]] {
+        let out = Command::new(bin())
+            .args(["malachite", "--home", home.to_str().unwrap(), "--client-port", "7544"])
+            .args(flags)
+            .output()
+            .expect("run edet-node");
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success(), "{flags:?}: the start is refused");
+        assert!(
+            said.contains("--cluster-token is gone") && said.contains("validators' signatures"),
+            "{flags:?}: the refusal says why, in one line: {said}"
+        );
+    }
 }

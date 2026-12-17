@@ -42,12 +42,15 @@
 </script>
 
 <div class="profile">
-  <div class="profile-header"><span class="avatar" class:underwriter={row?.supply > 0}>{initials(name)}</span><div><div class="eyebrow">{row?.supply > 0 ? 'COMMUNITY UNDERWRITER' : row ? 'COMMUNITY MEMBER' : 'IN THE TOWN, NO ACCOUNT'}</div><h2>{name}</h2><span>{row ? `Member ${row.id} · ${row.status}` : `No account on the ledger · waiting since day ${facts.since}`} {#if p?.founder}· Founder{/if}</span></div></div>
+  <div class="profile-header"><span class="avatar" class:seed-member={row?.seed > 0}>{initials(name)}</span><div><div class="eyebrow">{row?.seed > 0 ? 'COMMUNITY SEED MEMBER' : row ? 'COMMUNITY MEMBER' : 'IN THE TOWN, NO ACCOUNT'}</div><h2>{name}</h2><span>{row ? `Member ${row.id} · ${row.status}` : `No account on the ledger · waiting since day ${facts.since}`} {#if p?.founder}· Founder{/if}</span></div></div>
   {#if !row}<div class="waiting-note"><Icon name="info" size={14} />The ledger has no row for them on this day. What is shown is the town's: their household, {#if facts.sponsor != null}the offer from {shortName(data.run, facts.sponsor)} that introduced them, {/if}and their own words.</div>{/if}
   {#if row?.open_default > 0}<div class="default-note"><Icon name="info" size={14} />In default · {money(row.open_default)} credit units</div>{/if}
   <p class="card">{p?.card || 'Their card has not been written.'} <span class="g" use:hint={"A generated persona, not a description of a real person"}>ⓖ</span></p>
   <div class="person-stats"><div><span>Credit capacity</span><strong>{row ? money(row.capacity) : '–'}</strong><small>individual ceiling</small></div><div><span>Outstanding debt</span><strong>{row ? money(row.debt) : '–'}</strong><small>credit units</small></div><div><span>Cash on hand</span><strong>{purse ? money(purse.cash) : '–'}</strong><small>separate cash economy</small></div><div><span>Unpaid bills</span><strong class:coral-text={purse?.arrears > 0}>{purse ? money(purse.arrears) : '–'}</strong><small>cash units</small></div></div>
-  {#if row?.supply > 0}<div class="profile-fact"><Icon name="shield" size={14} /><span>Declared supply</span><strong>{money(row.supply)}</strong></div>{/if}
+  {#if row?.negative_debt > 0}<div class="profile-fact" use:hint={"What the community owes them in kind, spendable with any member"}><Icon name="people" size={14} /><span>Negative debt</span><strong>{money(row.negative_debt)}</strong></div>{/if}
+  {#if row?.levied > 0}<div class="profile-fact" use:hint={"What their negative debt lent a member that left its share of a default unpaid (a seed member, or the member that invited the defaulter); it comes back as that member sells"}><Icon name="shield" size={14} /><span>Lent by the levy, owed back to them</span><strong>{money(row.levied)}</strong></div>{/if}
+  {#if row?.owed_back > 0}<div class="profile-fact coral-text" use:hint={"Their share of a default they stood behind, lent by the reserve and members' negative debt; their sales pay it back first"}><Icon name="shield" size={14} /><span>Owes back to members</span><strong>{money(row.owed_back)}</strong></div>{/if}
+  {#if row?.seed > 0}<div class="profile-fact"><Icon name="shield" size={14} /><span>Declared seed</span><strong>{money(row.seed)}</strong></div>{/if}
   {#if row}<div class="profile-fact"><Icon name="link" size={14} /><span>Connected backings</span><strong>{connections.length}</strong></div>{/if}
   {#if facts.sponsor != null}<div class="profile-fact"><Icon name="people" size={14} /><span>Introduced by</span><strong>{shortName(data.run, facts.sponsor)}</strong></div>{/if}
   {#if flow}
@@ -58,12 +61,12 @@
         <p class="flow-note">The paths the community's backings take to reach them, and the most those paths could carry. It is <em>above</em> the capacity on the left, and often far above it: credit already drawn reserves its flow, and the ledger's figure is what is left. The tape carries the stakes but not the reservations, so this says by what route, never how much is free.</p>
         {#each flow.carrying.slice(0, 7) as arc}
           <div class="flow-arc">
-            <span>{arc.from == null ? 'a declared supply' : shortName(data.run, day.members.find((m) => m.id === arc.from)?.person)} → {shortName(data.run, day.members.find((m) => m.id === arc.to)?.person)}</span>
+            <span>{arc.from == null ? 'a declared seed' : shortName(data.run, day.members.find((m) => m.id === arc.from)?.person)} → {shortName(data.run, day.members.find((m) => m.id === arc.to)?.person)}</span>
             <strong>{money(arc.used)}<small> of {money(arc.of)}</small></strong>
           </div>
         {/each}
       {:else}
-        <p class="flow-note">No stake reaches them yet, so the community underwrites nothing for them. An uninsured trade, repaid, is what writes the first one.</p>
+        <p class="flow-note">No stake reaches them yet, so the community covers nothing for them. An uncovered trade, repaid, is what writes the first one.</p>
       {/if}
     </div>
   {/if}

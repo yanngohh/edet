@@ -50,7 +50,11 @@ export function formatTime(timestampMs: number): string {
     return date.toLocaleString('en-US', options);
 }
 
-/** Format a number with localized decimal and thousand separators. */
+/**
+ * Format a number with localized decimal and thousand separators. A negative
+ * value keeps its leading `-` ahead of every separator, in both formats — the
+ * one sign the wallet shows a negative debt with (`display.ts::debtFigure`).
+ */
 export function formatNumber(value: number | string, decimals: number = 2): string {
     const settings = get(localizationSettings);
 

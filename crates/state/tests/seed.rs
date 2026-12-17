@@ -1,24 +1,24 @@
 //! Growing the seed (the paper's §Governance).
 //!
-//! A supply can be seated by a ceremony and by nothing else — genesis, or an
+//! A seed can be seated by a ceremony and by nothing else — genesis, or an
 //! amendment through the existing `Propose`/`Assent`. Without this transition
 //! the ledger's external-commitment door would close at genesis, permanently,
-//! for everyone: a founder could not raise their supply, a newcomer bringing
+//! for everyone: a founder could not raise their seed, a newcomer bringing
 //! backing from outside would have no transition to arrive through, and a
-//! co-op forming in year three could never have underwriters at all.
+//! co-op forming in year three could never have seed members at all.
 //! Externality is the one property no set of signatures can prove (§Security),
 //! so the repair is not a proof but a repeatable ceremony.
 //!
 //! **The sharpest probe in this file is the one about conferred capacity.**
 //! Standing the community itself hands a member is worth nothing here: not a
-//! declaration, not a vote, not a unit of amendment headroom. A `DeclareSupply`
+//! declaration, not a vote, not a unit of amendment headroom. A `DeclareSeed`
 //! that admitted a raise up to the declarer's own capacity would buy a coalition
-//! 2000x the seed in insured credit, issued to sybils it controls, with every
+//! 2000x the seed in covered credit, issued to sybils it controls, with every
 //! invariant satisfied. Everything else here is a consequence.
 
 mod common;
 
-use common::{key, Chain, SUPPLY};
+use common::{key, Chain, SEED};
 use edet_state::errors::*;
 use edet_state::state::State;
 use edet_state::tx::Tx;
@@ -67,48 +67,48 @@ fn amend(c: &mut Chain, author: MemberId, amount: f64, assenters: &[MemberId]) -
     pid
 }
 
-fn supply_of(c: &Chain, id: MemberId) -> f64 {
-    State::from_minor(c.st.underwriters.get(&id).copied().unwrap_or(0))
+fn seed_of(c: &Chain, id: MemberId) -> f64 {
+    State::from_minor(c.st.seed_members.get(&id).copied().unwrap_or(0))
 }
 
-/// A member's ceremony-seated supply — the same map as `supply_of`, since
-/// every supply is ceremony-seated. Kept as a separate reading because the two
+/// A member's ceremony-seated seed — the same map as `seed_of`, since
+/// every seed is ceremony-seated. Kept as a separate reading because the two
 /// answer different questions.
 fn external_of(c: &Chain, id: MemberId) -> f64 {
-    supply_of(c, id)
+    seed_of(c, id)
 }
 
 // ------------------------------------------------------------ the ceremony --
 
 /// The door the capacity cap cannot open. A member nobody has backed may
 /// declare exactly nothing — that cap is Sybil-critical and stays — and the
-/// community can still seat them as an underwriter, because a ceremony is a
+/// community can still seat them as a seed member, because a ceremony is a
 /// different act from a declaration.
 #[test]
-fn an_amendment_seats_an_underwriter_the_capacity_cap_never_could() {
+fn an_amendment_seats_a_seed_member_the_capacity_cap_never_could() {
     let mut c = Chain::founded(4, 2);
     assert_eq!(c.cap(4), 0.0, "nobody has backed them");
-    // Refused at the write gate — a supply raise is bonded, and a key
+    // Refused at the write gate — a seed raise is bonded, and a key
     // with nothing behind it has nothing to reserve. The capacity cap below it
-    // is the same answer one layer in: `ET_UWR_ABOVE_CAPACITY` is what it gets
+    // is the same answer one layer in: `ET_SED_ABOVE_CAPACITY` is what it gets
     // once somebody has backed it enough to afford the question at all.
-    c.err(Tx::DeclareSupply { member: 4, supply: 100.0 }, &[key(4)], ET_BOND_EXHAUSTED);
+    c.err(Tx::DeclareSeed { member: 4, seed: 100.0 }, &[key(4)], ET_BOND_EXHAUSTED);
 
-    amend(&mut c, 4, 100.0, &[0, 1]);
-    assert_eq!(supply_of(&c, 4), 100.0, "the ceremony seats them");
+    amend(&mut c, 4, 100.0, &[0, 1, 2]);
+    assert_eq!(seed_of(&c, 4), 100.0, "the ceremony seats them");
     assert_eq!(external_of(&c, 4), 100.0, "and records the commitment as external");
 
     // And it is a real source arc: standing now flows from them like anyone's.
     c.back(4, 5, 100.0);
-    assert_eq!(c.cap(5), 100.0, "the amended supply reaches a member through ordinary trade");
+    assert_eq!(c.cap(5), 100.0, "the amended seed reaches a member through ordinary trade");
 }
 
 /// A ledger that underwrote nothing cannot amend its way into a seed. Zero is
 /// absorbing, and stays absorbing by two independent routes — the rate base is
-/// a fraction of nothing, and a community with no declared supply has no
+/// a fraction of nothing, and a community with no declared seed has no
 /// governance denominator either, so no proposal of any kind can be enacted.
 ///
-/// The write itself never even lands: with no supply anywhere, no signer has
+/// The write itself never even lands: with no seed anywhere, no signer has
 /// bond headroom, so the proposal is refused at the gate. All three are the
 /// free-signature bound in different clothes.
 #[test]
@@ -120,13 +120,13 @@ fn a_ledger_that_underwrote_nothing_cannot_amend_its_way_into_a_seed() {
         &[key(0), key(1)],
         ET_BOND_EXHAUSTED,
     );
-    assert!(c.st.underwriters.is_empty());
+    assert!(c.st.seed_members.is_empty());
     assert_eq!(c.st.external_seed(), 0.0);
 }
 
 /// **The consent is the author's own signature, and there is no other way to
-/// give it.** A supply is a standing consent to inherit debts (§Recourse), so an
-/// amendment naming somebody else would volunteer a member to underwrite. The
+/// give it.** A seed is a standing consent to inherit debts (§Recourse), so an
+/// amendment naming somebody else would volunteer a member as a seed member. The
 /// kind names nobody: its beneficiary is its author, structurally, so a
 /// proposal the beneficiary did not sign is not a proposal at all.
 #[test]
@@ -160,24 +160,25 @@ fn only_an_amendment_may_be_proposed_by_a_member_with_no_standing() {
     );
 }
 
-/// An amendment is a decision of the community, at the same bar as every other
-/// governance act: below Θ_adopt of the external seed (§Governance) nothing moves, and
-/// the assent that carries it enacts it.
+/// An amendment is a decision of the community, at the bar for the acts that
+/// move the vote itself: below two thirds of the external seed (§Governance)
+/// nothing moves, and the assent that carries it enacts it. Half is not enough,
+/// because an amendment adds to the weight the next vote is counted in.
 #[test]
 fn an_amendment_needs_the_communitys_assent() {
     let mut c = Chain::founded(4, 1);
-    let pid = amend(&mut c, 4, 100.0, &[0]);
-    assert!(!c.st.proposals[&pid].enacted, "one of four underwriters is below the bar");
-    assert_eq!(supply_of(&c, 4), 0.0);
+    let pid = amend(&mut c, 4, 100.0, &[0, 1]);
+    assert!(!c.st.proposals[&pid].enacted, "two of four seed members are half, below the bar");
+    assert_eq!(seed_of(&c, 4), 0.0);
 
-    c.ok(Tx::Assent { member: 1, proposal: pid }, &[key(1)]);
-    assert!(c.st.proposals[&pid].enacted, "two carry it");
-    assert_eq!(supply_of(&c, 4), 100.0);
+    c.ok(Tx::Assent { member: 2, proposal: pid }, &[key(2)]);
+    assert!(c.st.proposals[&pid].enacted, "three carry it");
+    assert_eq!(seed_of(&c, 4), 100.0);
 }
 
 /// **A member may not assent their own amendment.** The author is the
-/// beneficiary, and the governance weight counts an assenting underwriter's
-/// own declared supply — so without this a dominant underwriter would vote
+/// beneficiary, and the governance weight counts an assenting seed member's
+/// own declared seed — so without this a dominant seed member would vote
 /// their own raise through on the strength of the quantity the raise enlarges,
 /// each one carrying the next more easily.
 ///
@@ -188,17 +189,23 @@ fn an_amendment_needs_the_communitys_assent() {
 #[test]
 fn a_member_may_not_assent_their_own_amendment() {
     let mut c = Chain::founded(4, 0);
-    c.err(Tx::DeclareSupply { member: 0, supply: SUPPLY + 100.0 }, &[key(0)], ET_UWR_ABOVE_CAPACITY);
+    c.err(Tx::DeclareSeed { member: 0, seed: SEED + 100.0 }, &[key(0)], ET_SED_ABOVE_CAPACITY);
 
     let pid = c.st.next_proposal;
     c.ok(Tx::Propose { author: 0, kind: ProposalKind::SeedAmendment { amount: 100.0 } }, &[key(0)]);
     c.err(Tx::Assent { member: 0, proposal: pid }, &[key(0)], ET_SEED_CONFLICTED);
     assert!(!c.st.proposals[&pid].assents.contains(&0), "and the vote is refused, not silently discounted");
 
+    // The author abstains rather than voting no: the bar is more than two
+    // thirds of the seed the vote is measured against, the other three's.
     c.ok(Tx::Assent { member: 1, proposal: pid }, &[key(1)]);
+    assert!(!c.st.proposals[&pid].enacted, "one of the other three is a third");
     c.ok(Tx::Assent { member: 2, proposal: pid }, &[key(2)]);
-    assert_eq!(supply_of(&c, 0), SUPPLY + 100.0, "the community can raise a founder the founder cannot");
-    assert_eq!(external_of(&c, 0), SUPPLY + 100.0, "and the whole of it is external");
+    assert!(!c.st.proposals[&pid].enacted, "two of the other three are two thirds of it, a tie");
+    c.ok(Tx::Assent { member: 3, proposal: pid }, &[key(3)]);
+    assert!(c.st.proposals[&pid].enacted, "all three carry it");
+    assert_eq!(seed_of(&c, 0), SEED + 100.0, "the community can raise a founder the founder cannot");
+    assert_eq!(external_of(&c, 0), SEED + 100.0, "and the whole of it is external");
 }
 
 /// And the obvious way around that rule — assent from a second identity the
@@ -222,13 +229,14 @@ fn an_author_gains_nothing_by_assenting_from_a_second_identity() {
     c.err(Tx::Assent { member: 5, proposal: pid }, &[key(5)], ET_GOV_NO_MANDATE);
     assert!(!c.st.proposals[&pid].enacted, "a key outside the electorate carries nothing");
     assert!(c.st.proposals[&pid].assents.is_empty(), "and leaves no trace, however many keys try");
-    assert_eq!(supply_of(&c, 4), 0.0);
+    assert_eq!(seed_of(&c, 4), 0.0);
 
     // What carries it is members the community has actually put something
     // behind, which is the whole of the mechanism.
     c.ok(Tx::Assent { member: 0, proposal: pid }, &[key(0)]);
     c.ok(Tx::Assent { member: 1, proposal: pid }, &[key(1)]);
-    assert_eq!(supply_of(&c, 4), 100.0);
+    c.ok(Tx::Assent { member: 2, proposal: pid }, &[key(2)]);
+    assert_eq!(seed_of(&c, 4), 100.0);
 }
 
 // -------------------------------------------------------------- the bound --
@@ -239,22 +247,22 @@ fn an_author_gains_nothing_by_assenting_from_a_second_identity() {
 ///
 /// Under a capacity-capped declaration the scene ends in a declared total of
 /// 64× the seed: each joiner
-/// backed by every underwriter so far, declaring exactly the capacity that
+/// backed by every seed member so far, declaring exactly the capacity that
 /// bought — the same shape as the 4096× in twelve joiners. That inflation was
 /// called real and harmless on its own, on the argument that what those
 /// members can owe TOGETHER stays at the seed. Measuring who the credit goes to
-/// instead of who declared it gives 2000× the seed in ledger-labelled insured
+/// instead of who declared it gives 2000× the seed in ledger-labelled covered
 /// credit. So the declaration is refused at the door, and the joiners' capacity
-/// buys them nothing anywhere: not a supply, not a vote, and not a unit of
+/// buys them nothing anywhere: not a seed, not a vote, and not a unit of
 /// amendment headroom.
 #[test]
 fn conferred_capacity_never_reaches_the_amendment_door() {
     let mut c = Chain::founded(1, 6);
     let external_before = c.st.external_seed();
     let headroom_before = edet_state::seed::headroom(&c.st);
-    assert_eq!(external_before, SUPPLY);
+    assert_eq!(external_before, SEED);
 
-    // Each joiner is backed by every underwriter so far, so its capacity is
+    // Each joiner is backed by every seed member so far, so its capacity is
     // their sum. Nothing here is an attack: every step is an ordinary trade.
     // The declaration that would follow is the first refusal.
     for j in 1..=6u64 {
@@ -263,7 +271,7 @@ fn conferred_capacity_never_reaches_the_amendment_door() {
         }
         let cap = c.cap(j);
         assert!(cap > 0.0, "the joiner really does hold capacity — that is what made this work");
-        c.err(Tx::DeclareSupply { member: j, supply: cap }, &[key(j as usize)], ET_UWR_ABOVE_CAPACITY);
+        c.err(Tx::DeclareSeed { member: j, seed: cap }, &[key(j as usize)], ET_SED_ABOVE_CAPACITY);
     }
 
     assert_eq!(c.st.external_seed(), external_before, "the roll is the founder's seed, and only that");
@@ -274,22 +282,82 @@ fn conferred_capacity_never_reaches_the_amendment_door() {
     );
 
     // The bound answers to the seed, and to nothing the community told itself.
-    let over = headroom_before + 1.0;
+    // An amendment for exactly what the founder's seed admits is on the record.
     let pid = c.st.next_proposal;
-    c.ok(Tx::Propose { author: 1, kind: ProposalKind::SeedAmendment { amount: over } }, &[key(1)]);
+    c.ok(Tx::Propose { author: 1, kind: ProposalKind::SeedAmendment { amount: headroom_before } }, &[key(1)]);
 
     // Second: the joiner with the largest capacity in the community holds no
-    // supply, and since the weight became the external seed (§Governance) it
+    // seed, and since the weight became the external seed (§Governance) it
     // carries no vote at all — the assent is refused outright, so the rate
     // bound is never even consulted.
     c.err(Tx::Assent { member: 6, proposal: pid }, &[key(6)], ET_GOV_NO_MANDATE);
     assert!(!c.st.proposals[&pid].enacted, "conferred standing must not carry a proposal one step");
 
-    // Third, and the one this probe was written for: the founder — who holds
-    // the whole external seed — CAN carry it, and the rate bound refuses on
-    // the amount. So the door is shut by arithmetic even for the electorate
-    // that is entitled to open it.
-    c.err(Tx::Assent { member: 0, proposal: pid }, &[key(0)], ET_SEED_RATE);
+    // Third, and the one this probe was written for: one unit over what the
+    // founder's seed admits is refused on the amount, at the proposal, so the
+    // door is shut by arithmetic even for the electorate that is entitled to
+    // open it, and nothing is on the record for anybody to assent to.
+    let next = c.st.next_proposal;
+    c.err(
+        Tx::Propose { author: 1, kind: ProposalKind::SeedAmendment { amount: headroom_before + 1.0 } },
+        &[key(1)],
+        ET_SEED_RATE,
+    );
+    assert_eq!(c.st.next_proposal, next, "a refused proposal leaves no row");
+}
+
+/// **An amendment above what an epoch may admit at all is refused when it is
+/// proposed**, at the whole epoch's ceiling (what the rate times the opening
+/// seed allows) and not at what this epoch has left: that is spent by other
+/// amendments and returns at the boundary, so it is asked where the amendment
+/// enacts. Without the proposal-time check such an amendment is recorded,
+/// gathers assents, and is refused only at the assent that would carry it — a
+/// quorum assenting to what cannot pass.
+#[test]
+fn an_amendment_above_what_an_epoch_may_admit_is_refused_when_proposed() {
+    let mut c = Chain::founded(2, 2);
+    let allowance = beta(&c) * 2.0 * SEED;
+    assert_eq!(edet_state::seed::headroom(&c.st), allowance);
+
+    let next = c.st.next_proposal;
+    c.err(
+        Tx::Propose { author: 3, kind: ProposalKind::SeedAmendment { amount: allowance + 0.01 } },
+        &[key(3), key(0)],
+        ET_SEED_RATE,
+    );
+    assert_eq!(c.st.next_proposal, next, "a refused proposal leaves no row");
+
+    // Exactly the allowance is admissible, and enacts: so the refusal above
+    // was the amount, not the machinery.
+    let pid = amend(&mut c, 3, allowance, &[0, 1]);
+    assert!(c.st.proposals[&pid].enacted);
+
+    // What the epoch has LEFT is not asked at the proposal: it is spent to
+    // the unit, and an amendment for the whole allowance is still on the
+    // record, to be asked again where it enacts.
+    assert_eq!(edet_state::seed::headroom(&c.st), 0.0);
+    c.ok(Tx::Propose { author: 2, kind: ProposalKind::SeedAmendment { amount: allowance } }, &[key(2), key(0)]);
+}
+
+/// **The same size is asked at every assent**, because the roll can shrink
+/// after a proposal is written (a founder lowers its seed) and the assents
+/// below the bar are recorded without anything enacting: the ceiling that
+/// admitted the proposal is then no longer there, and an assent banked now
+/// would be a vote on something that cannot pass.
+#[test]
+fn an_assent_to_an_amendment_the_roll_can_no_longer_admit_is_refused() {
+    let mut c = Chain::founded(3, 1);
+    let allowance = beta(&c) * 3.0 * SEED;
+    let pid = c.st.next_proposal;
+    c.ok(Tx::Propose { author: 3, kind: ProposalKind::SeedAmendment { amount: allowance } }, &[key(3), key(0)]);
+
+    // A founder lowers its seed: the opening seed, and with it the ceiling, falls.
+    c.ok(Tx::DeclareSeed { member: 0, seed: SEED * 0.01 }, &[key(0)]);
+    assert!(edet_state::seed::headroom(&c.st) < allowance, "the ceiling fell under the proposal");
+
+    // One founder's assent is below the bar, so before this check it was banked.
+    c.err(Tx::Assent { member: 1, proposal: pid }, &[key(1)], ET_SEED_RATE);
+    assert!(c.st.proposals[&pid].assents.is_empty(), "a refused assent is not banked");
 }
 
 /// The bound binds per epoch and releases at the boundary: amendments inside
@@ -299,14 +367,14 @@ fn conferred_capacity_never_reaches_the_amendment_door() {
 #[test]
 fn the_rate_bound_binds_per_epoch_and_releases_at_the_boundary() {
     let mut c = Chain::founded(2, 2);
-    let seed = 2.0 * SUPPLY;
+    let seed = 2.0 * SEED;
     let allowance = beta(&c) * seed;
     assert_eq!(edet_state::seed::headroom(&c.st), allowance);
 
     // Three quarters of the epoch's allowance, endorsed.
     let first = allowance * 0.75;
     amend(&mut c, 2, first, &[0, 1]);
-    assert_eq!(supply_of(&c, 2), first);
+    assert_eq!(seed_of(&c, 2), first);
     assert_eq!(edet_state::seed::headroom(&c.st), allowance - first, "the epoch has this much left");
 
     // A second amendment for more than the remainder cannot enact.
@@ -315,7 +383,7 @@ fn the_rate_bound_binds_per_epoch_and_releases_at_the_boundary() {
     c.ok(Tx::Assent { member: 0, proposal: pid }, &[key(0)]);
     c.err(Tx::Assent { member: 1, proposal: pid }, &[key(1)], ET_SEED_RATE);
     assert!(!c.st.proposals[&pid].assents.contains(&1), "a refused assent is not banked");
-    assert_eq!(supply_of(&c, 3), 0.0);
+    assert_eq!(seed_of(&c, 3), 0.0);
 
     // One that fits does.
     let pid_small = amend(&mut c, 3, allowance * 0.25, &[0, 1]);
@@ -335,42 +403,37 @@ fn the_rate_bound_binds_per_epoch_and_releases_at_the_boundary() {
 
 /// What the bound is honestly worth, measured rather than asserted: at β
 /// pinned to its constitutional ceiling, a community that assents to every
-/// amendment it can, every epoch, multiplies its declared external seed by a
-/// bounded and unremarkable factor over a month.
+/// amendment it can, every epoch, compounds its declared external seed at β an
+/// epoch — 4.3× in thirty epochs, and about 5×10⁷ in a year.
 ///
-/// This is the residual risk §Governance states in the open — a capacity-majority
-/// plus inattentive lenders can inflate slowly — with the "slowly" turned into
-/// a number. Nothing here is a defence against a community lying to itself;
-/// what the bound buys is that the lie takes 30 public, attributable steps
-/// during which lenders can simply stop delivering goods.
-///
-/// Two beneficiaries take turns and assent each other, which is not a trick:
-/// each amendment enlarges the declared total, so a fixed coalition is diluted
-/// by the very seed it admits and stalls below Θ_adopt within a few epochs.
-/// **Amending is self-limiting under the governance weight as well as under
-/// the rate**, and this is the arrangement that keeps the harder of the two
-/// bounds — the rate — the one actually being measured.
+/// This is the residual risk §Governance states in the open, with its size
+/// turned into a number: the rate bounds how FAST the roll grows and nothing
+/// about where it stops. What it buys is that every step is a ceremony carried
+/// by two thirds of the seed, public and attributable, during which lenders
+/// can stop delivering goods against the figure. It is not self-limiting: the
+/// authors rotate here so that no single one ever holds the third that would
+/// let the rest fall below the bar, which is exactly what a coalition that
+/// meant it would do.
 #[test]
 fn a_month_of_maximum_amendment_is_bounded_and_public() {
-    let mut c = Chain::founded(2, 2);
+    let mut c = Chain::founded(2, 6);
     let (_, ceiling) = edet_state::params::Params::safe_range(ParamKey::SeedRate);
     c.st.params.seed_rate = ceiling;
     let seed = c.st.external_seed();
+    let authors: Vec<MemberId> = (2..8).collect();
 
     for epoch in 1..=30u64 {
-        let (author, other) = if epoch % 2 == 0 { (2, 3) } else { (3, 2) };
+        let author = authors[(epoch as usize) % authors.len()];
+        let others: Vec<MemberId> = (0..8).filter(|&m| m != author).collect();
         let take = edet_state::seed::headroom(&c.st);
-        let pid = amend(&mut c, author, take, &[0, 1, other]);
+        let pid = amend(&mut c, author, take, &others);
         assert!(c.st.proposals[&pid].enacted, "epoch {epoch}: the community assented to everything it could");
         c.goto(epoch);
     }
     let growth = c.st.external_seed() / seed;
-    assert!(
-        (growth - 4.32).abs() < 0.01,
-        "30 epochs at the ceiling must stay a slow leak rather than an explosion: {growth}x"
-    );
+    assert!((growth - 4.32).abs() < 0.01, "30 epochs at the ceiling compound at β: {growth}x");
     // And every unit of it is somebody's declared liability, not a figure.
-    let endorsed = supply_of(&c, 2) + supply_of(&c, 3);
+    let endorsed: f64 = authors.iter().map(|&a| seed_of(&c, a)).sum();
     assert!((endorsed - (c.st.external_seed() - seed)).abs() < 1e-6);
 }
 
@@ -378,29 +441,29 @@ fn a_month_of_maximum_amendment_is_bounded_and_public() {
 
 /// **An amendment endorses a §Recourse liability, and the liability is real.** That
 /// is why substitution had to be built first: without it an amendment endorses
-/// vapor. Measured end to end — the community seats an underwriter who has
+/// vapor. Measured end to end — the community seats a seed member who has
 /// never traded, credit flows through them, the debtor defaults, and the
-/// creditor's claim lands on the underwriter as an ordinary debt they now owe
+/// community's loss lands on the seed member as an ordinary debt it now owes
 /// in goods and services.
 #[test]
 fn an_amendment_endorses_a_liability_that_actually_lands() {
     let mut c = Chain::founded(4, 3);
     let (u, debtor, creditor) = (4, 5, 6);
-    amend(&mut c, u, 200.0, &[0, 1]);
+    amend(&mut c, u, 200.0, &[0, 1, 2]);
     c.back(u, debtor, 200.0);
 
     let cid = c.lend(creditor, debtor, 200.0);
-    assert!(c.st.contracts[&cid].insured, "the amended supply insures it");
+    assert!(c.st.contracts[&cid].covered, "the amended seed covers it");
     c.default_on(cid);
 
-    assert_eq!(owed_to(&c, debtor, creditor), 0.0, "the creditor is whole");
-    assert!((owed_to(&c, u, creditor) - 200.0).abs() < 1e-9, "and the endorsed underwriter owes it");
+    assert_eq!(owed_to(&c, debtor, creditor), 0.0, "the seller was paid at the sale");
+    assert!((owed_to(&c, u, u) - 200.0).abs() < 1e-9, "and the endorsed seed member owes the community the loss");
     assert!((owed_to(&c, debtor, u) - 200.0).abs() < 1e-9, "with the defaulter's debt subrogated to them");
 }
 
 /// An amendment adds exactly what it says to the cut, and no more. The set
-/// form is the security statement: everyone drawing through the amended supply
-/// can owe, together, what that supply carries — not what it carries times the
+/// form is the security statement: everyone drawing through the amended seed
+/// can owe, together, what that seed carries — not what it carries times the
 /// number of them.
 ///
 /// Tested at the quantifier the theorem uses, because every defect this model
@@ -409,7 +472,7 @@ fn an_amendment_endorses_a_liability_that_actually_lands() {
 fn an_amendment_moves_the_cut_by_exactly_what_it_endorsed() {
     let mut c = Chain::founded(4, 4);
     let before = c.st.gross_capacity_of_set(&[5, 6, 7]);
-    amend(&mut c, 4, 100.0, &[0, 1]);
+    amend(&mut c, 4, 100.0, &[0, 1, 2]);
     for d in [5, 6, 7] {
         c.back(4, d, 100.0);
         assert_eq!(c.cap(d), 100.0, "the limit propagates undiminished to each of them");
@@ -417,7 +480,7 @@ fn an_amendment_moves_the_cut_by_exactly_what_it_endorsed() {
     assert_eq!(
         c.st.gross_capacity_of_set(&[5, 6, 7]),
         before + 100.0,
-        "but simultaneous use is one supply, however many draw on it"
+        "but simultaneous use is one seed, however many draw on it"
     );
 }
 
@@ -427,22 +490,22 @@ fn an_amendment_moves_the_cut_by_exactly_what_it_endorsed() {
 ///
 /// The two co-ops stay separate for as long as nobody trades across, which is
 /// the whole of §Model: the boundary is the absence of a path, and the second
-/// co-op's credit comes from its own endorsed underwriter rather than from the
+/// co-op's credit comes from its own endorsed seed member rather than from the
 /// first co-op's seed.
 #[test]
 fn a_community_that_forms_in_year_three_can_be_seeded_on_the_ledger() {
     let mut c = Chain::founded(1, 3);
-    // The old co-op: underwriter 0 backing member 1.
-    c.back(0, 1, SUPPLY);
+    // The old co-op: seed member 0 backing member 1.
+    c.back(0, 1, SEED);
     // The new one, formed later: 2 is endorsed, and backs 3.
     amend(&mut c, 2, 40.0, &[0]);
     c.back(2, 3, 40.0);
 
-    assert_eq!(c.cap(1), SUPPLY, "the old co-op is where it was");
+    assert_eq!(c.cap(1), SEED, "the old co-op is where it was");
     assert_eq!(c.cap(3), 40.0, "the new one has credit of its own");
     assert_eq!(
         c.st.gross_capacity_of_set(&[1, 3]),
-        SUPPLY + 40.0,
+        SEED + 40.0,
         "and the two are one ledger's arithmetic, not two ledgers' trust"
     );
 }
@@ -462,35 +525,35 @@ fn a_community_that_forms_in_year_three_can_be_seeded_on_the_ledger() {
 #[test]
 fn the_ceremony_is_the_whole_of_a_declaration() {
     let mut c = Chain::founded(4, 2);
-    amend(&mut c, 4, 100.0, &[0, 1]);
-    c.back(0, 4, SUPPLY);
-    assert_eq!(c.cap(4), SUPPLY, "they have since earned standing of their own");
+    amend(&mut c, 4, 100.0, &[0, 1, 2]);
+    c.back(0, 4, SEED);
+    assert_eq!(c.cap(4), SEED, "they have since earned standing of their own");
     assert_eq!(external_of(&c, 4), 100.0, "and it is worth nothing at this door");
 
     // Neither the capacity nor the sum of the two is declarable.
-    c.err(Tx::DeclareSupply { member: 4, supply: SUPPLY + 100.0 }, &[key(4)], ET_UWR_ABOVE_CAPACITY);
-    c.err(Tx::DeclareSupply { member: 4, supply: SUPPLY }, &[key(4)], ET_UWR_ABOVE_CAPACITY);
-    c.err(Tx::DeclareSupply { member: 4, supply: 101.0 }, &[key(4)], ET_UWR_ABOVE_CAPACITY);
+    c.err(Tx::DeclareSeed { member: 4, seed: SEED + 100.0 }, &[key(4)], ET_SED_ABOVE_CAPACITY);
+    c.err(Tx::DeclareSeed { member: 4, seed: SEED }, &[key(4)], ET_SED_ABOVE_CAPACITY);
+    c.err(Tx::DeclareSeed { member: 4, seed: 101.0 }, &[key(4)], ET_SED_ABOVE_CAPACITY);
     assert_eq!(external_of(&c, 4), 100.0, "the endorsement is not swallowed by the capacity it sits above");
     // Restating it is not a raise, so it stands.
-    c.ok(Tx::DeclareSupply { member: 4, supply: 100.0 }, &[key(4)]);
+    c.ok(Tx::DeclareSeed { member: 4, seed: 100.0 }, &[key(4)]);
     assert_eq!(external_of(&c, 4), 100.0);
 
     // Trimming takes the endorsement with it, in whatever step it is asked for.
-    c.ok(Tx::DeclareSupply { member: 4, supply: 60.0 }, &[key(4)]);
+    c.ok(Tx::DeclareSeed { member: 4, seed: 60.0 }, &[key(4)]);
     assert_eq!(external_of(&c, 4), 60.0);
-    c.ok(Tx::DeclareSupply { member: 4, supply: 0.0 }, &[key(4)]);
+    c.ok(Tx::DeclareSeed { member: 4, seed: 0.0 }, &[key(4)]);
     assert_eq!(external_of(&c, 4), 0.0, "and leaving the role retracts it entirely");
-    assert_eq!(c.st.external_seed(), 4.0 * SUPPLY, "the ledger's seed is back to its genesis figure");
+    assert_eq!(c.st.external_seed(), 4.0 * SEED, "the ledger's seed is back to its genesis figure");
 }
 
 /// A re-denomination is a change of unit, so it must carry the external record
-/// by the same factor as the supplies it describes — otherwise the amendment
+/// by the same factor as the seeds it describes — otherwise the amendment
 /// door would silently change width at every rescale.
 #[test]
 fn a_redenomination_carries_the_external_record() {
     let mut c = Chain::founded(2, 1);
-    amend(&mut c, 2, 20.0, &[0]);
+    amend(&mut c, 2, 20.0, &[0, 1]);
     let (seed, headroom) = (c.st.external_seed(), edet_state::seed::headroom(&c.st));
 
     let pid = c.st.next_proposal;
@@ -502,8 +565,8 @@ fn a_redenomination_carries_the_external_record() {
     let pi = 1.5;
     assert!((c.st.external_seed() - pi * seed).abs() < 1e-6, "the seed rescales with everything else");
     assert!((edet_state::seed::headroom(&c.st) - pi * headroom).abs() < 1e-6, "and so does the door");
-    for id in c.st.underwriters.keys() {
-        assert!(c.st.members.contains_key(id), "and every rescaled supply still belongs to a member");
+    for id in c.st.seed_members.keys() {
+        assert!(c.st.members.contains_key(id), "and every rescaled seed still belongs to a member");
     }
 }
 

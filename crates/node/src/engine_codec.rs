@@ -1,6 +1,6 @@
 //! The wire codec for `EdetContext` (`--features malachite`).
 //!
-//! `start_engine` (vendored `crates/app-channel/src/run.rs`) needs a
+//! `start_engine` (upstream's `app-channel/src/run.rs`) needs a
 //! `WalCodec<Ctx> + Clone` and a type satisfying both `ConsensusCodec<Ctx>`
 //! and `SyncCodec<Ctx>` — three traits that are each auto-implemented
 //! (`crates/engine/src/{consensus,sync}.rs`, `crates/engine/src/wal/entry.rs`)
@@ -9,11 +9,11 @@
 //!
 //! - `ConsensusCodec<Ctx>`: `Codec<Ctx::ProposalPart>`,
 //!   `Codec<SignedConsensusMsg<Ctx>>`, `Codec<LivenessMsg<Ctx>>`,
-//!   `Codec<StreamMessage<Ctx::ProposalPart>>`.
+//!   `Codec<StreamMessage<Ctx::ProposalPart>>`, `Codec<ValidatorProof<Ctx>>`.
 //! - `SyncCodec<Ctx>`: `Codec<sync::Status<Ctx>>`, `Codec<sync::Request<Ctx>>`,
 //!   `Codec<sync::Response<Ctx>>`.
 //! - `WalCodec<Ctx>`: `Codec<SignedConsensusMsg<Ctx>>`,
-//!   `Codec<ProposedValue<Ctx>>`.
+//!   `Codec<ProposedValue<Ctx>>`, `Codec<PolkaCertificate<Ctx>>`.
 //!
 //! Modeled on the vendored `malachitebft_test::codec::json` (a serde_json
 //! codec for `TestContext`, `~/.cargo/git/checkouts/malachite-*/code/crates/
@@ -50,7 +50,7 @@
 //! already pulls in transitively rather than mixing two incompatible copies.
 //!
 //! Tested here (in-process, no network — same posture as `engine_context.rs`
-//! and `engine_malachite.rs`): encode→decode round-trips for a vote, a
+//! and `engine_malachite`): encode→decode round-trips for a vote, a
 //! proposal, a multi-chunk proposal-part stream (`Init`/`Chunk`/`Chunk`/
 //! `Fin`), a commit certificate (nested inside a `sync::Response`), a sync
 //! `Status`/`Request`, a `LivenessMsg` (all three variants), a
@@ -62,19 +62,19 @@
 use std::fmt;
 
 use bytes::Bytes;
-use serde::{Deserialize, Serialize};
-
 use malachitebft_app_channel::app::consensus::LivenessMsg;
 use malachitebft_app_channel::app::streaming::{StreamContent, StreamId, StreamMessage};
 use malachitebft_app_channel::app::types::codec::{Codec, ConsensusCodec, HasEncodedLen, SyncCodec, WalCodec};
 use malachitebft_app_channel::app::types::sync::{RawDecidedValue, Request, Response, Status};
 use malachitebft_app_channel::app::types::{ProposedValue, SignedConsensusMsg};
 use malachitebft_core_types::{
-    CommitCertificate, CommitSignature, NilOrVal, PolkaCertificate, PolkaSignature, Round, RoundCertificate,
-    RoundCertificateType, RoundSignature, SignedMessage, SigningScheme, Validity, VoteType,
+    CommitCertificate, CommitSignature, ExtendedCommitCertificate, NilOrVal, PolkaCertificate, PolkaSignature, Round,
+    RoundCertificate, RoundCertificateType, RoundSignature, SignedMessage, SigningScheme, ValidatorProof, Validity,
+    VoteExtensions, VoteType,
 };
 use malachitebft_peer::PeerId;
 use malachitebft_sync::{ValueRequest, ValueResponse};
+use serde::{Deserialize, Serialize};
 
 use crate::engine_context::{
     EdetAddress, EdetContext, EdetHeight, EdetProposal, EdetProposalPart, EdetSignature, EdetSigningScheme, EdetValue,
@@ -96,11 +96,20 @@ pub struct EdetCodec;
 /// `EdetSigningScheme`'s fixed 64-byte encoding. Both are "this bytes blob is
 /// not a valid encoding of `T`", which is exactly what `Codec::Error` means
 /// here — this codec never fails for any OTHER reason (no I/O, no partial
-/// reads: `Codec` hands us the whole message as one `Bytes`).
+/// reads: `Codec` hands us the whole message as one `Bytes`), except
+/// `NonFinite`, a value it refuses to write because it could not read it back.
 #[derive(Debug)]
 pub enum EdetCodecError {
     Json(serde_json::Error),
     InvalidSignature(String),
+    /// A value whose block carries an `f64` that is not a finite number:
+    /// JSON writes it as `null` and refuses to read it back, so a consensus
+    /// log holding one hangs every restart on a corrupted entry
+    /// (`Tx::amounts_finite`). Never reached while the reassembly and the sync
+    /// path keep such a block from consensus; a refusal to write is a halt
+    /// now with the log intact, where the write was a halt at the next
+    /// restart with the log poisoned.
+    NonFinite,
 }
 
 impl fmt::Display for EdetCodecError {
@@ -108,6 +117,9 @@ impl fmt::Display for EdetCodecError {
         match self {
             EdetCodecError::Json(e) => write!(f, "JSON codec error: {e}"),
             EdetCodecError::InvalidSignature(msg) => write!(f, "invalid signature encoding: {msg}"),
+            EdetCodecError::NonFinite => {
+                write!(f, "a value carrying an amount that is not a finite number, which JSON cannot read back")
+            }
         }
     }
 }
@@ -116,8 +128,17 @@ impl std::error::Error for EdetCodecError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             EdetCodecError::Json(e) => Some(e),
-            EdetCodecError::InvalidSignature(_) => None,
+            EdetCodecError::InvalidSignature(_) | EdetCodecError::NonFinite => None,
         }
+    }
+}
+
+/// Refuse to write a value the decoder could not read back.
+fn writable(value: &EdetValue) -> Result<(), EdetCodecError> {
+    if value.block.amounts_finite() {
+        Ok(())
+    } else {
+        Err(EdetCodecError::NonFinite)
     }
 }
 
@@ -196,6 +217,9 @@ impl Codec<SignedConsensusMsg<EdetContext>> for EdetCodec {
     }
 
     fn encode(&self, msg: &SignedConsensusMsg<EdetContext>) -> Result<Bytes, Self::Error> {
+        if let SignedConsensusMsg::Proposal(p) = msg {
+            writable(&p.message.value)?;
+        }
         Ok(Bytes::from(serde_json::to_vec(&RawSignedConsensusMsg::from(msg))?))
     }
 }
@@ -446,7 +470,10 @@ impl From<&Response<EdetContext>> for RawResponse {
                     .iter()
                     .map(|v| RawDecidedValueRepr {
                         value_bytes: v.value_bytes.clone(),
-                        certificate: commit_certificate_to_raw(&v.certificate),
+                        // No vote extensions on this chain (`Extension = ()`,
+                        // the `Disabled` policy): the wire carries the bare
+                        // certificate, and a decoded one is rebuilt with none.
+                        certificate: commit_certificate_to_raw(&v.certificate.trim_vote_extensions()),
                     })
                     .collect(),
             }),
@@ -466,7 +493,10 @@ impl TryFrom<RawResponse> for Response<EdetContext> {
                     .map(|v| {
                         Ok::<_, EdetCodecError>(RawDecidedValue {
                             value_bytes: v.value_bytes,
-                            certificate: commit_certificate_from_raw(v.certificate)?,
+                            certificate: ExtendedCommitCertificate::from_commit_certificate_and_extensions(
+                                commit_certificate_from_raw(v.certificate)?,
+                                VoteExtensions::default(),
+                            ),
                         })
                     })
                     .collect::<Result<Vec<_>, _>>()?;
@@ -539,20 +569,37 @@ enum RawLivenessMsg {
     SkipRoundCertificate(RawRoundCertificate),
 }
 
+fn polka_certificate_to_raw(p: &PolkaCertificate<EdetContext>) -> RawPolkaCertificate {
+    RawPolkaCertificate {
+        height: p.height,
+        round: p.round,
+        value_id: p.value_id,
+        polka_signatures: p
+            .polka_signatures
+            .iter()
+            .map(|s| RawPolkaSignature { address: s.address, signature: encode_signature(&s.signature) })
+            .collect(),
+    }
+}
+
+fn polka_certificate_from_raw(p: RawPolkaCertificate) -> Result<PolkaCertificate<EdetContext>, EdetCodecError> {
+    Ok(PolkaCertificate {
+        height: p.height,
+        round: p.round,
+        value_id: p.value_id,
+        polka_signatures: p
+            .polka_signatures
+            .into_iter()
+            .map(|s| Ok(PolkaSignature { address: s.address, signature: decode_signature(&s.signature)? }))
+            .collect::<Result<Vec<_>, EdetCodecError>>()?,
+    })
+}
+
 impl From<&LivenessMsg<EdetContext>> for RawLivenessMsg {
     fn from(msg: &LivenessMsg<EdetContext>) -> Self {
         match msg {
             LivenessMsg::Vote(v) => RawLivenessMsg::Vote(to_raw_signed(v)),
-            LivenessMsg::PolkaCertificate(p) => RawLivenessMsg::PolkaCertificate(RawPolkaCertificate {
-                height: p.height,
-                round: p.round,
-                value_id: p.value_id,
-                polka_signatures: p
-                    .polka_signatures
-                    .iter()
-                    .map(|s| RawPolkaSignature { address: s.address, signature: encode_signature(&s.signature) })
-                    .collect(),
-            }),
+            LivenessMsg::PolkaCertificate(p) => RawLivenessMsg::PolkaCertificate(polka_certificate_to_raw(p)),
             LivenessMsg::SkipRoundCertificate(c) => RawLivenessMsg::SkipRoundCertificate(RawRoundCertificate {
                 height: c.height,
                 round: c.round,
@@ -578,16 +625,7 @@ impl TryFrom<RawLivenessMsg> for LivenessMsg<EdetContext> {
     fn try_from(raw: RawLivenessMsg) -> Result<Self, Self::Error> {
         Ok(match raw {
             RawLivenessMsg::Vote(v) => LivenessMsg::Vote(from_raw_signed(v)?),
-            RawLivenessMsg::PolkaCertificate(p) => LivenessMsg::PolkaCertificate(PolkaCertificate {
-                height: p.height,
-                round: p.round,
-                value_id: p.value_id,
-                polka_signatures: p
-                    .polka_signatures
-                    .into_iter()
-                    .map(|s| Ok(PolkaSignature { address: s.address, signature: decode_signature(&s.signature)? }))
-                    .collect::<Result<Vec<_>, EdetCodecError>>()?,
-            }),
+            RawLivenessMsg::PolkaCertificate(p) => LivenessMsg::PolkaCertificate(polka_certificate_from_raw(p)?),
             RawLivenessMsg::SkipRoundCertificate(c) => LivenessMsg::SkipRoundCertificate(RoundCertificate {
                 height: c.height,
                 round: c.round,
@@ -619,6 +657,48 @@ impl Codec<LivenessMsg<EdetContext>> for EdetCodec {
 
     fn encode(&self, msg: &LivenessMsg<EdetContext>) -> Result<Bytes, Self::Error> {
         Ok(Bytes::from(serde_json::to_vec(&RawLivenessMsg::from(msg))?))
+    }
+}
+
+/// The WAL records a polka certificate on its own, so a restarted node
+/// remembers the lock one moved it to.
+impl Codec<PolkaCertificate<EdetContext>> for EdetCodec {
+    type Error = EdetCodecError;
+
+    fn decode(&self, bytes: Bytes) -> Result<PolkaCertificate<EdetContext>, Self::Error> {
+        polka_certificate_from_raw(serde_json::from_slice(&bytes)?)
+    }
+
+    fn encode(&self, msg: &PolkaCertificate<EdetContext>) -> Result<Bytes, Self::Error> {
+        Ok(Bytes::from(serde_json::to_vec(&polka_certificate_to_raw(msg))?))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Raw: ValidatorProof (upstream's Proof-of-Validator)
+// ---------------------------------------------------------------------------
+
+#[derive(Serialize, Deserialize)]
+struct RawValidatorProof {
+    public_key: Vec<u8>,
+    peer_id: Vec<u8>,
+    signature: Vec<u8>,
+}
+
+impl Codec<ValidatorProof<EdetContext>> for EdetCodec {
+    type Error = EdetCodecError;
+
+    fn decode(&self, bytes: Bytes) -> Result<ValidatorProof<EdetContext>, Self::Error> {
+        let raw: RawValidatorProof = serde_json::from_slice(&bytes)?;
+        Ok(ValidatorProof::new(raw.public_key, raw.peer_id, decode_signature(&raw.signature)?))
+    }
+
+    fn encode(&self, msg: &ValidatorProof<EdetContext>) -> Result<Bytes, Self::Error> {
+        Ok(Bytes::from(serde_json::to_vec(&RawValidatorProof {
+            public_key: msg.public_key.clone(),
+            peer_id: msg.peer_id.clone(),
+            signature: encode_signature(&msg.signature),
+        })?))
     }
 }
 
@@ -697,6 +777,7 @@ impl Codec<ProposedValue<EdetContext>> for EdetCodec {
     }
 
     fn encode(&self, msg: &ProposedValue<EdetContext>) -> Result<Bytes, Self::Error> {
+        writable(&msg.value)?;
         Ok(Bytes::from(serde_json::to_vec(&RawProposedValue::from(msg))?))
     }
 }
@@ -724,10 +805,12 @@ const _: fn() = || {
 mod tests {
     use super::*;
     use ed25519_dalek::SigningKey;
-    use malachitebft_app_channel::app::consensus::WalEntry;
-    use malachitebft_signing::SigningProvider;
+    use malachitebft_app_channel::app::consensus::Input;
+    use malachitebft_app_channel::app::engine::wal::{decode_entry, encode_entry};
+    use malachitebft_app_channel::app::types::core::ValueOrigin;
+    use malachitebft_signing::Signer as _;
 
-    use crate::block::{dev_seed, Block};
+    use crate::block::{dev_secret, Block};
     use crate::engine_context::EdetSigningProvider;
 
     fn sample_vote() -> EdetVote {
@@ -754,13 +837,17 @@ mod tests {
     }
 
     fn signed_vote() -> SignedMessage<EdetContext, EdetVote> {
-        let provider = EdetSigningProvider::new(SigningKey::from_bytes(&dev_seed(0)), "edet-dev".to_string());
-        futures::executor::block_on(provider.sign_vote(sample_vote())).unwrap()
+        let provider = EdetSigningProvider::new(SigningKey::from_bytes(&dev_secret(0)), "edet-dev".to_string());
+        futures::executor::block_on(provider.sign_vote(sample_vote()))
+            .unwrap()
+            .expect("a held key never declines")
     }
 
     fn signed_proposal() -> SignedMessage<EdetContext, EdetProposal> {
-        let provider = EdetSigningProvider::new(SigningKey::from_bytes(&dev_seed(1)), "edet-dev".to_string());
-        futures::executor::block_on(provider.sign_proposal(sample_proposal())).unwrap()
+        let provider = EdetSigningProvider::new(SigningKey::from_bytes(&dev_secret(1)), "edet-dev".to_string());
+        futures::executor::block_on(provider.sign_proposal(sample_proposal()))
+            .unwrap()
+            .expect("a held key never declines")
     }
 
     // --- SignedConsensusMsg (vote + proposal) ------------------------------
@@ -870,7 +957,7 @@ mod tests {
         let commits = (0..3u64)
             .map(|i| {
                 let provider =
-                    EdetSigningProvider::new(SigningKey::from_bytes(&dev_seed(i as u8)), "edet-dev".to_string());
+                    EdetSigningProvider::new(SigningKey::from_bytes(&dev_secret(i as u8)), "edet-dev".to_string());
                 futures::executor::block_on(provider.sign_vote(EdetVote {
                     vote_type: VoteType::Precommit,
                     height: EdetHeight::new(4),
@@ -880,6 +967,7 @@ mod tests {
                     extension: None,
                 }))
                 .unwrap()
+                .expect("a held key never declines")
             })
             .collect();
         CommitCertificate::new(EdetHeight::new(4), Round::new(0), EdetValueId([3u8; 32]), commits)
@@ -893,7 +981,13 @@ mod tests {
 
         let response = Response::ValueResponse(ValueResponse::new(
             EdetHeight::new(4),
-            vec![RawDecidedValue::new(Bytes::from_static(b"decided-block-bytes"), certificate)],
+            vec![RawDecidedValue::new(
+                Bytes::from_static(b"decided-block-bytes"),
+                ExtendedCommitCertificate::from_commit_certificate_and_extensions(
+                    certificate,
+                    VoteExtensions::default(),
+                ),
+            )],
         ));
 
         let bytes = codec.encode(&response).unwrap();
@@ -927,7 +1021,7 @@ mod tests {
         let votes = (0..2u64)
             .map(|i| {
                 let provider =
-                    EdetSigningProvider::new(SigningKey::from_bytes(&dev_seed(i as u8)), "edet-dev".to_string());
+                    EdetSigningProvider::new(SigningKey::from_bytes(&dev_secret(i as u8)), "edet-dev".to_string());
                 futures::executor::block_on(provider.sign_vote(EdetVote {
                     vote_type: VoteType::Prevote,
                     height: EdetHeight::new(2),
@@ -937,6 +1031,7 @@ mod tests {
                     extension: None,
                 }))
                 .unwrap()
+                .expect("a held key never declines")
             })
             .collect();
         let cert = PolkaCertificate::new(EdetHeight::new(2), Round::new(1), EdetValueId([6u8; 32]), votes);
@@ -953,7 +1048,7 @@ mod tests {
         let votes = (0..2u64)
             .map(|i| {
                 let provider =
-                    EdetSigningProvider::new(SigningKey::from_bytes(&dev_seed(i as u8)), "edet-dev".to_string());
+                    EdetSigningProvider::new(SigningKey::from_bytes(&dev_secret(i as u8)), "edet-dev".to_string());
                 futures::executor::block_on(provider.sign_vote(EdetVote {
                     vote_type: VoteType::Precommit,
                     height: EdetHeight::new(2),
@@ -963,6 +1058,7 @@ mod tests {
                     extension: None,
                 }))
                 .unwrap()
+                .expect("a held key never declines")
             })
             .collect();
         let cert =
@@ -995,31 +1091,124 @@ mod tests {
         assert_eq!(proposed, back);
     }
 
-    // --- WAL entry: SignedConsensusMsg + ProposedValue through this codec --
+    /// **A value the WAL wrote reads back as the block that was proposed,
+    /// bit for bit, whatever its amounts.** The WAL carries a proposed value
+    /// as JSON, and a reader that is not correctly rounded reads a large
+    /// double back as a neighbour of it: the block replayed at a restart would
+    /// then hash to another id than the one its round named. No amount the
+    /// ledger takes is that large, but a proposer may carry one in a
+    /// transaction the ledger then refuses, so the reader is built with
+    /// `float_roundtrip` (the workspace's `serde_json`), and every finite
+    /// double reads back as written.
+    ///
+    /// Mutation that bites: drop the feature (the first amount reads back one
+    /// unit in the last place off).
+    #[test]
+    fn a_value_the_wal_wrote_reads_back_bit_for_bit_whatever_its_amounts() {
+        let codec = EdetCodec;
+        for seed in [1.0022222222222222e19, 1e92, 123_456_789.123_456_78, f64::MAX, f64::MIN_POSITIVE, 5e-324] {
+            let tx = edet_state::Tx::DeclareSeed { member: 0, seed };
+            let stx = crate::block::sign_tx(
+                crate::block::DEV_CHAIN_ID,
+                tx,
+                crate::block::counter_nonce(1),
+                30,
+                &[dev_secret(0)],
+            )
+            .unwrap();
+            let block = Block { height: 6, time_secs: 180, app_hash: [0u8; 32], txs: vec![stx] };
+            let value = EdetValue::from_block(block).unwrap();
+            let proposed = ProposedValue {
+                height: EdetHeight::new(6),
+                round: Round::new(0),
+                valid_round: Round::Nil,
+                proposer: EdetAddress(1),
+                value,
+                validity: Validity::Valid,
+            };
+            let back: ProposedValue<EdetContext> = codec.decode(codec.encode(&proposed).unwrap()).unwrap();
+            let replayed = EdetValue::from_block(back.value.block.clone()).unwrap();
+            assert!(replayed.id == proposed.value.id, "{seed:e}: the replayed block hashes to another id");
+        }
+    }
+
+    /// **A value carrying an amount that is not a number is never written**:
+    /// JSON writes it as `null` and the decoder refuses that, so a WAL entry
+    /// holding one hangs every restart as a corrupted log. Upstream writes
+    /// every value it is handed, `Invalid` ones too, and the screen answering
+    /// `Invalid` did not keep it out; the codec refuses to write it, and a
+    /// proposal carrying one, while a finite value of the same shape round
+    /// trips.
+    ///
+    /// Mutation that bites: drop `writable` from either `encode`.
+    #[test]
+    fn a_value_carrying_an_amount_that_is_not_a_number_is_never_written() {
+        let codec = EdetCodec;
+        let proposed = |seed: f64| {
+            let tx = edet_state::Tx::DeclareSeed { member: 0, seed };
+            let stx = crate::block::sign_tx(
+                crate::block::DEV_CHAIN_ID,
+                tx,
+                crate::block::counter_nonce(1),
+                30,
+                &[dev_secret(0)],
+            )
+            .unwrap();
+            let block = Block { height: 6, time_secs: 180, app_hash: [0u8; 32], txs: vec![stx] };
+            ProposedValue {
+                height: EdetHeight::new(6),
+                round: Round::new(0),
+                valid_round: Round::Nil,
+                proposer: EdetAddress(1),
+                value: EdetValue::from_block(block).unwrap(),
+                validity: Validity::Invalid,
+            }
+        };
+        for seed in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let poisoned = proposed(seed);
+            let written = serde_json::to_vec(&RawProposedValue::from(&poisoned)).expect("JSON writes it");
+            assert!(String::from_utf8_lossy(&written).contains("\"seed\":null"), "as null");
+            let read: Result<ProposedValue<EdetContext>, _> = codec.decode(Bytes::from(written));
+            assert!(read.is_err(), "and does not read it back: {seed}");
+            assert!(matches!(codec.encode(&poisoned), Err(EdetCodecError::NonFinite)), "so the log refuses it");
+            let proposal = SignedConsensusMsg::Proposal(SignedMessage::new(
+                EdetProposal {
+                    height: poisoned.height,
+                    round: poisoned.round,
+                    value: poisoned.value.clone(),
+                    pol_round: Round::Nil,
+                    address: EdetAddress(1),
+                },
+                EdetSignature([0u8; 64]),
+            ));
+            assert!(matches!(codec.encode(&proposal), Err(EdetCodecError::NonFinite)), "and the wire too");
+        }
+        let finite = proposed(25_000.0);
+        let back: ProposedValue<EdetContext> = codec.decode(codec.encode(&finite).unwrap()).unwrap();
+        assert_eq!(back, finite);
+    }
+
+    // --- WAL entries, through the engine's own WAL encoding --------------
+
+    /// One WAL record through `encode_entry`/`decode_entry`, the functions the
+    /// engine's WAL thread runs, over this codec.
+    fn wal_round_trip(entry: Input<EdetContext>) -> Input<EdetContext> {
+        let mut buf = Vec::new();
+        encode_entry(entry, &EdetCodec, &mut buf).expect("encodes");
+        decode_entry(&EdetCodec, std::io::Cursor::new(buf)).expect("decodes")
+    }
 
     #[test]
-    fn wal_entry_consensus_msg_round_trips_through_codec() {
-        let codec = EdetCodec;
-        let original = WalEntry::<EdetContext>::ConsensusMsg(SignedConsensusMsg::Vote(signed_vote()));
-
-        // Mirrors what `malachitebft_engine::wal::entry::encode_entry`/
-        // `decode_entry` do byte-for-byte (those two functions are private
-        // to the engine crate — only the `WalCodec` trait they require is
-        // public — so this reproduces their per-payload step directly
-        // against our own codec instead of linking their private helper).
-        let bytes = match original.as_consensus_msg() {
-            Some(msg) => codec.encode(msg).unwrap(),
-            None => unreachable!(),
-        };
-        let decoded: SignedConsensusMsg<EdetContext> = codec.decode(bytes).unwrap();
-        let roundtripped = WalEntry::<EdetContext>::ConsensusMsg(decoded);
-
-        assert_eq!(original.as_consensus_msg(), roundtripped.as_consensus_msg());
+    fn wal_entry_vote_round_trips_through_codec() {
+        let vote = signed_vote();
+        match wal_round_trip(Input::Vote(vote.clone())) {
+            Input::Vote(back) => assert_eq!(back, vote),
+            other => panic!("a vote came back as {other:?}"),
+        }
     }
 
     #[test]
     fn wal_entry_proposed_value_round_trips_through_codec() {
-        let codec = EdetCodec;
         let block = Block { height: 8, time_secs: 240, app_hash: [0u8; 32], txs: Vec::new() };
         let value = EdetValue::from_block(block).unwrap();
         let proposed = ProposedValue {
@@ -1030,15 +1219,25 @@ mod tests {
             value,
             validity: Validity::Invalid,
         };
-        let original = WalEntry::<EdetContext>::ProposedValue(proposed);
+        match wal_round_trip(Input::ProposedValue(proposed.clone(), ValueOrigin::Consensus)) {
+            Input::ProposedValue(back, _) => assert_eq!(back, proposed),
+            other => panic!("a proposed value came back as {other:?}"),
+        }
+    }
 
-        let bytes = match original.as_proposed_value() {
-            Some(v) => codec.encode(v).unwrap(),
-            None => unreachable!(),
+    /// The WAL keeps a polka certificate, so a restarted node remembers a lock
+    /// one moved it to.
+    #[test]
+    fn wal_entry_polka_certificate_round_trips_through_codec() {
+        let certificate = PolkaCertificate {
+            height: EdetHeight::new(4),
+            round: Round::new(2),
+            value_id: EdetValueId([7u8; 32]),
+            polka_signatures: vec![PolkaSignature { address: EdetAddress(1), signature: EdetSignature([9u8; 64]) }],
         };
-        let decoded: ProposedValue<EdetContext> = codec.decode(bytes).unwrap();
-        let roundtripped = WalEntry::<EdetContext>::ProposedValue(decoded);
-
-        assert_eq!(original.as_proposed_value(), roundtripped.as_proposed_value());
+        match wal_round_trip(Input::PolkaCertificate(certificate.clone())) {
+            Input::PolkaCertificate(back) => assert_eq!(back, certificate),
+            other => panic!("a polka certificate came back as {other:?}"),
+        }
     }
 }

@@ -2,25 +2,32 @@
     /**
      * Recording a purchase (Transactions → FAB): the one way to trade.
      *
-     * **Buying is taking on a debt to the seller, and that IS the payment.**
-     * The seller's signature completes it, and where that signature is
-     * collected depends only on who the buyer is. A member's purchase parks in
-     * the node's pending pool and the seller's app finds it under Requests. A
-     * key with no account yet cannot open a pool entry (keys are free, so the
+     * **A purchase pays the seller at once**, and the seller's signature
+     * completes it: what the seller owes this member by IOU nets first, then
+     * this member's balance pays, then the community covers them as far as
+     * their capacity reaches — a debt to the community, due on the term below
+     * — and whatever is left is an IOU the seller holds on them, due the same
+     * day (`crates/state/src/sale/`). Where that signature is collected
+     * depends only on who the buyer is. A member's purchase parks in the
+     * node's pending pool and the seller's app finds it under Requests. A key
+     * with no account yet cannot open a pool entry (keys are free, so the
      * pool's occupancy is paid by a member), so its purchase leaves this device
      * as a CODE shown to the seller (`lib/offer.ts`); their signature creates
-     * the account and books the debt at once. Selling is being bought from:
-     * the buyer records the purchase, the seller signs.
+     * the account and records the purchase at once. Selling is being bought
+     * from: the buyer records the purchase, the seller signs.
      *
      * A purchase FROM a key the ledger does not know seats the seller, a
      * purchase BY one seats the buyer, and both are this screen.
      *
-     * Under the hood the cascade `Sale` is preferred (a trade with an indebted
-     * seller automatically helps clear their debts); the plain `Accept` is the
-     * fallback for pairs the cascade cannot serve yet, and the lane arbitration
-     * forces — one user intent, protocol picks the lane. Neither is a tier: an
-     * obligation is insured where the DEBTOR's capacity carries it and
-     * uninsured where it does not, on both lanes alike.
+     * **At rest the form leads with where the member stands**
+     * (`components/StandingLine.svelte`), then asks who and how much
+     * (`lib/buyform.ts`). How it will be paid, part by part
+     * (`components/PaymentLine.svelte`), folds behind "How this is paid",
+     * closed until the member opens it. The term and the optional panel have
+     * defaults that serve an ordinary purchase (the network's minimum term, no
+     * panel), so they fold behind one disclosure whose closed line says what
+     * they are. A purchase that books nothing goes out with no term
+     * (`buyform.ts::saleTerm`).
      */
     import { _ } from 'svelte-i18n';
     import { createEventDispatcher } from 'svelte';
@@ -31,23 +38,43 @@
 
     import ActionPage from '../../components/ActionPage.svelte';
     import Explain from '../../components/Explain.svelte';
+    import ConfirmMark from '../../components/ConfirmMark.svelte';
+    import { confirmMember, confirmPublic, type Confirmation } from '../../lib/confirm';
     import AddressInput from '../../components/AddressInput.svelte';
     import BondNotice from '../../components/BondNotice.svelte';
+    import PaymentLine from '../../components/PaymentLine.svelte';
     import QrCodeDisplay from '../../components/QrCodeDisplay.svelte';
+    import QrScanner from '../../components/QrScanner.svelte';
+    import ScanIconButton from '../../components/ScanIconButton.svelte';
     import NumericInput from '../../common/NumericInput.svelte';
-    import { membersList, myMember, networkView } from '../../lib/node';
+    import SigningRow from '../../components/SigningRow.svelte';
+    import StandingLine from '../../components/StandingLine.svelte';
+    import { contractsList, corridorsList, customChainId, membersList, myMember, networkId, networkView, routeTo } from '../../lib/node';
+    import { declaredChainId } from '../../lib/networks';
+    import { foreignPay, keyBytes, payThereText, routeText, unfunded, UNFUNDED_CODE } from '../../lib/corridor';
     import { currentActorId, pendingIdentity } from '../../lib/actors';
-    import { asKey, asMember, tx, type ArbTermsView, type Party } from '../../lib/api';
-    import { counterpartyIsUnbacked, insuranceOutlook, tradeParties } from '../../lib/trade';
+    import { asKey, asMember, partyMember, tx, type ArbTermsView, type Party, type RouteView } from '../../lib/api';
+    import { counterpartyIsUnbacked, paymentLine, stoodBehind, tradeParties } from '../../lib/trade';
     import { composeOffer, openInvited, precheck, rejectionMessage, send } from '../../lib/submit';
-    import { resolveCounterparty } from '../../lib/resolve';
-    import { canSeat } from '../../lib/seats';
+    import { arbiterFromScan, resolveCounterparty, withArbiterLine } from '../../lib/resolve';
+    import { canSeat, seatBlocker, seatUnit } from '../../lib/seats';
     import { derivePublicKey } from '../../lib/crypto';
-    import { copyText } from '../../lib/display';
-    import { epochDate } from '../../lib/epoch';
+    import { copyText, memberName } from '../../lib/display';
+    import { buyOptionsLine, followAuto, pricedOnBook, saleTerm } from '../../lib/buyform';
+    import { epochDate, epochIsDay } from '../../lib/epoch';
     import { rememberOffer, type OpenOffer } from '../../lib/offer';
-    import type { Invite } from '../../lib/invite';
-    import { parseNumber } from '../../common/functions';
+    import {
+        arbWindowProblem,
+        awardCeiling,
+        decidingFew,
+        defaultArbWindow,
+        defaultQuorum,
+        MAX_WINDOW_EPOCHS,
+        partyOnPanel,
+    } from '../../lib/arbitration';
+    import type { Invite, PayInput } from '../../lib/invite';
+    import { formatNumber, parseNumber } from '../../common/functions';
+    import { owedTo, saleOutcome, totalOwed } from '../../lib/repay';
     import { errorStore } from '../../common/errorStore';
 
     const dispatch = createEventDispatcher<{ close: void }>();
@@ -60,8 +87,19 @@
      * transaction always names this, never `other`.
      */
     let otherParty: Party | null = null;
+    /** Whether `otherParty` is a figure the validators named (or the code's
+     *  own key): a purchase is not signed for a seller nothing vouched for
+     *  (`lib/submit.ts::requireConfirmedSeller`). */
+    let sellerConfirmed = false;
     /** The seller's invitation, when their QR carried one. */
     let invite: Invite | null = null;
+    /** A scanned pay code minted on ANOTHER chain, as parsed: paid along a
+     *  route to that chain when this ledger has one (`lib/corridor.ts::foreignPay`). */
+    let foreign: PayInput | null = null;
+    /** The route views read for this form, by the chain asked (`null` where
+     *  the node answered none): one read each, never polled. */
+    let routes: Map<string, RouteView | null> = new Map();
+    const askedRoutes = new Set<string>();
     let amountStr = '';
     let maturityStr = '';
     let submitting = false;
@@ -71,18 +109,63 @@
     /** The pool was tried on an invitation and refused; the code is plan B. */
     let fallback = false;
 
-    // Optional arbitration terms (pins the panel at acceptance; forces the
-    // plain-contract lane since Sale carries no arbitration).
+    // Optional arbitration terms, pinned on the row the purchase writes. The
+    // window is counted from the day the trade is signed, and follows the
+    // maturity — outliving it by a month — until the member types one of
+    // their own.
     let withArb = false;
     let arbAddresses = '';
-    let arbQuorumStr = '1';
-    let arbWindowStr = '10';
+    let scanningArbiter = false;
+
+    function onArbiterScanned(e: CustomEvent<string>) {
+        scanningArbiter = false;
+        const line = arbiterFromScan(e.detail);
+        if (line === null) {
+            errorStore.pushError(
+                $_('addressInput.invalid', { default: 'Not an address (0x + 40 hex) or public key (64 hex).' }),
+            );
+            return;
+        }
+        arbAddresses = withArbiterLine(arbAddresses, line);
+    }
+    let arbQuorumStr = '';
+    let arbWindowStr = '';
     let arbCapStr = '';
+    let lastAutoWindow = '';
+    let lastAutoQuorum = '';
+    let lastAutoMaturity = '';
 
     $: me = $currentActorId;
-    $: pendingSeed = $pendingIdentity;
+    /**
+     * **Where a code from another chain is paid**: along the route this ledger
+     * has to it (`lib/corridor.ts::planRoute`): the corridor open to it, a
+     * partner forwarding there, or a hub the code names; or nowhere. The chain
+     * compared is the one this device signs for (the declaration), never the
+     * code's word. A route view the search needs is read once, then the
+     * decision is taken again on it.
+     */
+    $: decision = foreign ? foreignPay(foreign, declaredChainId($networkId, $customChainId), $corridorsList, me !== null, routes) : null;
+    $: if (decision?.kind === 'searching' && !askedRoutes.has(decision.ask)) void askRoute(decision.ask);
+    async function askRoute(to: string): Promise<void> {
+        askedRoutes.add(to);
+        const view = await routeTo(to);
+        routes = new Map(routes).set(to, view);
+    }
+    $: viaCorridor = decision?.kind === 'corridor' ? decision : null;
+    /** The way it takes, on the form: "Through <partner>, then <hub>, to <chain>". */
+    $: routeLine = viaCorridor ? routeText(viaCorridor.partner, viaCorridor.route, $_) : null;
+    /**
+     * **About what arrives there**, at each rate on the way as the home node
+     * last saw it (`partner_rate_ppb`, and the onward rates the partners'
+     * nodes reported: words, never the ledger's): marked unconfirmed, and the
+     * person paid consents to the exact figure when they sign
+     * (`lib/corridor.ts::payThereText`).
+     */
+    $: estimated = viaCorridor !== null && viaCorridor.rates.every((r) => r !== null);
+    $: thereLine = viaCorridor ? payThereText(amount, viaCorridor.rates, $_, (n, d) => formatNumber(n, d ?? 2)) : null;
+    $: pendingSecret = $pendingIdentity;
     /** A key with no account: the buyer this trade will seat. */
-    $: keyed = me === null && pendingSeed !== null;
+    $: keyed = me === null && pendingSecret !== null;
     /**
      * The visible line, whichever this device is. A key with no account
      * changes what happens NEXT — the seller's signature is what creates the
@@ -92,43 +175,72 @@
     $: buySummary = keyed
         ? $_('transactions.keyedSummary', {
               default:
-                  'Buying is taking on a debt to the seller — and you have no account yet, so their signature creates one.',
+                  'Buying pays the seller at once — and you have no account yet, so their signature creates one. Their standing covers this first purchase as far as it reaches, and what it does not cover is an IOU they hold on you.',
           })
         : $_('transactions.purchaseSummary', {
-              default: 'Buying is taking on a debt to the seller — that is the payment.',
+              default:
+                  "Buying pays the seller at once: from your negative debt, then the community's cover as far as your capacity carries it, then an IOU the seller holds.",
           });
-    $: meParty = me !== null ? asMember(me) : pendingSeed ? asKey(derivePublicKey(pendingSeed)) : null;
+    $: meParty = me !== null ? asMember(me) : pendingSecret ? asKey(derivePublicKey(pendingSecret)) : null;
     $: dust = $networkView?.dust ?? 0.01;
     $: otherRow = other === null ? undefined : $membersList.find((m) => m.id === other);
     /**
-     * **Insurance is the DEBTOR's capacity against the amount**, and nothing
-     * else — the buyer's, which is this device's. A key nobody has backed has
-     * a capacity of zero by arithmetic, which is the reading `lib/trade.ts`
-     * gives the page rather than "unknown".
-     */
-    $: debtorCapacity = keyed ? 0 : $myMember?.capacity;
-    $: outlook = insuranceOutlook(
-        'buy',
-        debtorCapacity,
-        parseNumber(amountStr),
-        Number(maturityStr) || undefined,
-        insuredHorizon,
-    );
-    /**
      * A separate question, and only about arbitration: an agreed panel is the
      * only thing that binds somebody with no standing to an outcome. Not a mark
-     * against them — every account starts at zero.
+     * against them — every account starts at zero — so never said of a member
+     * whose zero is an open default.
      */
-    $: otherUnbacked = counterpartyIsUnbacked(otherRow?.capacity, dust);
+    $: otherUnbacked = counterpartyIsUnbacked(otherRow?.backing, dust, otherRow?.seed, otherRow?.open_default);
     $: minMaturity = $networkView?.min_maturity_epochs ?? 1;
-    // The other bound on the term: past it, capacity or not, the claim books
-    // uninsured, and the page says so before the member signs.
-    $: insuredHorizon = $networkView?.insured_horizon_epochs;
-    // The bond notice prices the lane `submit` will actually take, so it names
-    // the same parties from the same place.
+    // The other bound on the term: past it the community covers none of the
+    // purchase, capacity or not, and the page says so before the member signs.
+    $: coverHorizon = $networkView?.cover_horizon_epochs;
+    // The bond notice prices the purchase `submit` sends, so it names the same
+    // parties from the same place.
     $: noticeParties = tradeParties('buy', meParty ?? asMember(0), otherParty ?? asMember(0));
     $: epoch = $networkView?.epoch ?? 0;
-    $: if (maturityStr === '') maturityStr = String(minMaturity);
+    // The term follows the network's minimum until the member types their
+    // own — including the minimum arriving after the form opened, which a
+    // one-time seed from the fallback would never have picked up.
+    $: {
+        const auto = String(minMaturity);
+        maturityStr = followAuto(maturityStr, lastAutoMaturity, auto);
+        lastAutoMaturity = auto;
+    }
+    /**
+     * **The day what the purchase books falls due**, which the seller reads
+     * off their request and the buyer, typing a count, never saw. Counted
+     * from today: it is booked when the seller signs. A term below the floor
+     * is refused, so it has no date to show; and a purchase that books nothing
+     * dates nothing.
+     */
+    $: termEpochs = Number(maturityStr);
+    $: dueDate =
+        $networkView?.epoch !== undefined && Number.isInteger(termEpochs) && termEpochs >= minMaturity
+            ? $epochDate(epoch + termEpochs)
+            : null;
+    /** An epoch is a day on this chain, so the term is asked for in days —
+     *  the same number, named in the word the member counts in. */
+    $: termInDays = epochIsDay($networkView);
+    $: {
+        const auto = String(defaultArbWindow(Number(maturityStr) || minMaturity));
+        if (arbWindowStr === '' || arbWindowStr === lastAutoWindow) arbWindowStr = auto;
+        lastAutoWindow = auto;
+    }
+    // The quorum follows the panel — a majority of it (`defaultQuorum`) —
+    // until the member types one of their own, like the window.
+    $: arbCount = new Set(
+        arbAddresses
+            .split('\n')
+            .map((l) => l.trim())
+            .filter(Boolean),
+    ).size;
+    $: {
+        const auto = String(defaultQuorum(arbCount));
+        if (arbQuorumStr === '' || arbQuorumStr === lastAutoQuorum) arbQuorumStr = auto;
+        lastAutoQuorum = auto;
+    }
+    $: arbFew = decidingFew(Number(arbQuorumStr) || 1);
     /**
      * A seller named by key has no row, and this member's signature is what
      * would seat it — out of this member's own reach. Refused here, in the
@@ -137,8 +249,102 @@
      */
     $: seatsSeller = me !== null && otherParty !== null && 'Key' in otherParty;
     $: noSeat = seatsSeller && !canSeat($myMember?.operation_bond);
+    // The floor on a first payment to a key the other community has no row for:
+    // this node cannot know whether it has one, so the rule is said, in the
+    // seat unit this ledger serves.
+    $: firstFloor = seatUnit($myMember?.operation_bond);
+    $: seatBlock = noSeat ? seatBlocker($myMember?.operation_bond) : null;
 
-    async function resolveArbTerms(): Promise<ArbTermsView | null> {
+    /**
+     * **What this purchase nets, when the seller owes this member by IOU.** A
+     * purchase nets first what its seller owes its buyer by IOU, due-date
+     * first, and the ledger decides what that makes it — nobody chooses
+     * (`lib/repay.ts`): a REPAYMENT when it only nets (free, moving no
+     * balance, its term unused), an ordinary sale that still only nets
+     * (bonded), or one that nets some and pays the rest like any purchase.
+     * Read off this member's own contracts, the way the ledger reads the book.
+     * A panel on it makes it an ordinary purchase, never a free repayment.
+     */
+    $: owedToMe =
+        me !== null && viaCorridor
+            ? owedTo($contractsList, viaCorridor.row, me)
+            : me !== null && other !== null && otherParty !== null && 'Member' in otherParty
+              ? owedTo($contractsList, other, me)
+              : [];
+    $: amount = parseNumber(amountStr);
+    $: purchase = saleOutcome(owedToMe, amount, dust);
+    $: repayment = !withArb && purchase.kind === 'repayment';
+    /**
+     * **How it will be paid**, on this member's own figures: exact, since the
+     * balance and the capacity are their own. A key holds nothing, and its
+     * first purchase is covered on the SELLER's standing (`sale::guarantee`),
+     * which it cannot read: the line then says whose standing covers it,
+     * never that nobody does. Read at the term chosen, which is what decides
+     * whether the community covers anything.
+     */
+    $: chosenTerm = Math.max(minMaturity, Number(maturityStr) || minMaturity);
+    /**
+     * **This member's own first purchase, stood behind** where it was seated
+     * by selling to a member (`lib/trade.ts::stoodBehind`): covered on that
+     * member's standing, which this member cannot read, so the line names
+     * whose standing it is rather than promising an IOU.
+     */
+    $: stood = keyed
+        ? null
+        : stoodBehind($myMember?.stood, $networkView?.epoch, (id) => $membersList.find((m) => m.id === id)?.status, null);
+    $: line =
+        amount > 0
+            ? paymentLine({
+                  amount,
+                  owedByIou: totalOwed(owedToMe),
+                  balance: keyed ? 0 : ($myMember?.balance ?? null),
+                  capacity: keyed ? undefined : $myMember?.capacity,
+                  rounded: false,
+                  maturityEpochs: chosenTerm,
+                  coverHorizon,
+                  dust,
+                  guarantor: keyed && other !== null,
+                  stood,
+              })
+            : null;
+    /** Whether the bond notice prices it at its amount (`lib/buyform.ts`). */
+    $: onBook = pricedOnBook({ repayment, withArb, line, dust });
+    /** The seller, as the payment line names them. */
+    $: sellerName = viaCorridor ? $memberName(viaCorridor.row) : other !== null ? $memberName(other) : '';
+    /** A payment through a corridor is funded only: what the payment line
+     *  leaves as an IOU is refused (`ET-COR-002`), so the form says so and
+     *  does not sign it. */
+    $: unfundedNow = viaCorridor !== null && unfunded(line);
+    /** What the folded term-and-panel line says (`lib/buyform.ts`). */
+    $: options = buyOptionsLine({ dueDate, line, dust, withArb, arbiters: arbCount });
+    $: optionsSummary = [
+        options.due === 'date'
+            ? $_('transactions.optionsDue', { values: { date: dueDate }, default: `Due ${dueDate}` })
+            : options.due === 'nothing'
+              ? $_('transactions.optionsNothingDue', { default: 'Nothing new falls due' })
+              : $_('transactions.optionsTermInvalid', { values: { min: minMaturity }, default: `Due in: at least ${minMaturity}` }),
+        options.panel === null
+            ? $_('transactions.optionsNoPanel', { default: 'no panel' })
+            : $_('transactions.optionsPanel', { values: { n: options.panel }, default: `panel of ${options.panel}` }),
+    ].join(' · ');
+
+    async function resolveArbTerms(amount: number, maturity: number): Promise<ArbTermsView | null> {
+        const windowEpochs = Number(arbWindowStr);
+        const problem = arbWindowProblem(windowEpochs, maturity);
+        if (problem !== null) {
+            errorStore.pushError(
+                problem === 'before-due'
+                    ? $_('transactions.arbWindowBeforeDue', {
+                          values: { maturity },
+                          default: `The panel's window would close before the debt falls due. Make it at least ${maturity} days, so it is still open when delivery can be judged.`,
+                      })
+                    : $_('transactions.arbWindowBad', {
+                          values: { max: MAX_WINDOW_EPOCHS },
+                          default: `The panel's window is a whole number of days, from 1 to ${MAX_WINDOW_EPOCHS}.`,
+                      }),
+            );
+            return null;
+        }
         const lines = arbAddresses
             .split('\n')
             .map((l) => l.trim())
@@ -146,26 +352,89 @@
         const ids: number[] = [];
         for (const line of lines) {
             const r = await resolveCounterparty(line);
-            if (!r) {
+            if (r.kind !== 'member' || !r.confirmed) {
+                // Not looked up is not unknown: the node did not say. And a
+                // node's word alone names nobody: the panel decides an award
+                // the seller pays, so each arbiter is a figure the validators
+                // named.
                 errorStore.pushError(
-                    $_('transactions.arbUnknown', {
-                        values: { address: line },
-                        default: `Unknown arbiter address: ${line}`,
-                    }),
+                    r.kind === 'unknown'
+                        ? $_('transactions.arbUnknown', {
+                              values: { address: line },
+                              default: `Unknown arbiter address: ${line}`,
+                          })
+                        : r.kind === 'member' || (r.kind === 'unreachable' && r.unconfirmed)
+                          ? $_('transactions.arbUnconfirmed', {
+                                values: { address: line },
+                                default: `The validators have not named the arbiter address ${line}: only the node you read from has. Try again in a moment.`,
+                            })
+                          : $_('transactions.arbUnreachable', {
+                                values: { address: line },
+                                default: `The arbiter address ${line} could not be looked up: the node did not answer. Try again in a moment.`,
+                            }),
                 );
                 return null;
             }
             ids.push(r.member);
         }
+        // Neither of the two can be on the panel: the ledger refuses it, but
+        // only once the seller has signed.
+        const onPanel = meParty && otherParty ? partyOnPanel(ids, [partyMember(meParty), partyMember(otherParty)]) : null;
+        if (onPanel !== null) {
+            errorStore.pushError(
+                $_('transactions.arbIsParty', {
+                    values: { address: lines[ids.indexOf(onPanel)] },
+                    default: `Neither the buyer nor the seller can be an arbiter, and ${lines[ids.indexOf(onPanel)]} is one of you. Name somebody else.`,
+                }),
+            );
+            return null;
+        }
         return {
             arbiters: [...new Set(ids)],
             quorum: Math.max(1, Number(arbQuorumStr) || 1),
-            window_epochs: Math.max(1, Number(arbWindowStr) || 1),
-            award_cap: parseNumber(arbCapStr) || 0,
+            window_epochs: windowEpochs,
+            // Empty means the amount — never 0, which would cap every award
+            // at nothing (`lib/arbitration.ts::awardCeiling`).
+            award_cap: awardCeiling(arbCapStr.trim() === '' ? null : parseNumber(arbCapStr), amount),
         };
     }
 
+    /**
+     * **Paying through a corridor**: a `CorridorSend` from this member to the
+     * corridor row, naming the key the code carries. Signed by the sender
+     * alone and funded only; the dry run in `send` says `ET-COR-002` in the
+     * words the form already has, and nothing is signed.
+     */
+    async function submitCorridor() {
+        if (!viaCorridor || me === null) return;
+        const amount = parseNumber(amountStr);
+        if (!(amount > 0)) {
+            errorStore.pushError($_('transactions.badAmount', { default: 'Enter a positive amount.' }));
+            return;
+        }
+        if (unfundedNow) {
+            errorStore.pushError(rejectionMessage(UNFUNDED_CODE));
+            return;
+        }
+        const term = saleTerm({ line, dust, chosen: Math.max(minMaturity, Number(maturityStr) || minMaturity) });
+        submitting = true;
+        try {
+            const plan = tx.corridorSend({
+                sender: me,
+                partner: viaCorridor.partner,
+                beneficiary: keyBytes(viaCorridor.keyHex),
+                amount,
+                maturityEpochs: term,
+                route: viaCorridor.route,
+            });
+            if (await send(plan)) dispatch('close');
+        } finally {
+            submitting = false;
+        }
+    }
+
     async function submit() {
+        if (viaCorridor) return submitCorridor();
         if (meParty === null || otherParty === null) return;
         const amount = parseNumber(amountStr);
         if (!(amount > 0)) {
@@ -173,31 +442,34 @@
             return;
         }
         const maturity = Math.max(minMaturity, Number(maturityStr) || minMaturity);
+        // A purchase that books nothing — netted, and paid from this member's
+        // balance — goes out term-less, so it can only pay
+        // (`lib/buyform.ts::saleTerm`).
+        const term = saleTerm({ line, dust, chosen: maturity });
         submitting = true;
         try {
-            // Who owes whom: the buyer is the debtor, and the buyer is this device.
-            const { debtor, creditor, seller, buyer } = tradeParties('buy', meParty, otherParty);
-            const arb = withArb ? await resolveArbTerms() : null;
+            // The buyer is this device; the seller signs from theirs.
+            const { seller, buyer } = tradeParties('buy', meParty, otherParty);
+            const arb = withArb ? await resolveArbTerms(amount, maturity) : null;
             if (withArb && arb === null) return;
-            if (keyed && pendingSeed) {
+            if (keyed && pendingSecret) {
                 // A key's half sits in the pool only on the seller's
                 // invitation, which their QR carries; without one, or if the
                 // pool refuses, the same signed envelope leaves as a code. No
                 // dry run either way: the node answers a verdict only to a
                 // party it can name, and the seller's device runs it, where
                 // it is one.
-                const made = await composeOffer(
-                    { lane: withArb ? 'accept' : 'sale', seller, amount, maturityEpochs: maturity, arb },
-                    pendingSeed,
-                );
+                const made = await composeOffer({ seller, amount, maturityEpochs: term, arb, sellerConfirmed }, pendingSecret);
                 if (!made) return;
                 const sent = invite ? (await openInvited(made.offer, invite)) === 'sent' : false;
                 rememberOffer({ ...made.open, sent });
                 if (sent) {
+                    // Said for the buyer, who has never seen the seller's app:
+                    // what happens next and what to do if nothing does.
                     errorStore.pushError(
                         $_('transactions.sentToSeller', {
-                            default:
-                                'Sent to the seller — it shows under their Requests. The code stays under Transactions in case they cannot see it.',
+                            values: { seller: sellerName },
+                            default: `Sent to ${sellerName}, whose app now asks them to sign it. Once they sign, the purchase shows in your history; if they cannot see it, show them the code kept under Transactions.`,
                         }),
                         'warning',
                     );
@@ -208,24 +480,13 @@
                 offer = made.open;
                 return;
             }
+            const sale = tx.sale({ seller, buyer, amount, maturityEpochs: term, arb, sellerConfirmed });
+            const chk = await precheck(sale);
             let ok = false;
-            if (withArb && arb) {
-                ok = await send(tx.accept({ debtor, creditor, amount, maturityEpochs: maturity, arb }));
+            if (chk.ok) {
+                ok = await send(sale);
             } else {
-                const sale = tx.sale({ seller, buyer, amount, maturityEpochs: maturity });
-                const saleChk = await precheck(sale);
-                if (saleChk.ok) {
-                    ok = await send(sale);
-                } else {
-                    const accept = tx.accept({ debtor, creditor, amount, maturityEpochs: maturity });
-                    const acceptChk = await precheck(accept);
-                    if (acceptChk.ok) {
-                        ok = await send(accept);
-                    } else {
-                        // Surface the cascade lane's reason — it is the primary one.
-                        errorStore.pushError(rejectionMessage(saleChk.code ?? 'ET-UNKNOWN'));
-                    }
-                }
+                errorStore.pushError(rejectionMessage(chk.code ?? 'ET-UNKNOWN'));
             }
             // Recorded (committed, or parked for the counterparty's signature):
             // back to the history, where it now shows.
@@ -240,13 +501,27 @@
             errorStore.pushError($_('common.copied', { default: 'Copied to clipboard' }), 'warning');
         }
     }
+
+    // **Whether the validators signed the terms this form reads** — the
+    // epoch a due date counts from, the cover horizon, the maturity floor
+    // (`lib/confirm.ts`).
+    let terms: Confirmation | null = null;
+    $: if ($networkView) void confirmPublic('terms', $networkView).then((c) => (terms = c));
+    // And the member's own figures the payment line is read from — the
+    // balance and the capacity (`standing`).
+    let standing: Confirmation | null = null;
+    $: if (me !== null && $myMember && $myMember.id === me) {
+        void confirmMember('standing', me, $myMember).then((c) => (standing = c));
+    }
 </script>
 
 <ActionPage
     icon={offer ? 'qr_code_2' : 'shopping_cart'}
     title={offer
         ? $_('transactions.offerTitle', { default: 'Show this to the seller' })
-        : $_('transactions.purchase', { default: 'Record a purchase' })}
+        : viaCorridor
+          ? $_('corridor.payTitle', { default: 'Pay another community' })
+          : $_('transactions.purchase', { default: 'Record a purchase' })}
     on:close={() => dispatch('close')}
 >
     {#if offer}
@@ -265,33 +540,40 @@
             >
                 {$_('transactions.offerBody', {
                     default:
-                        'Your purchase is signed on this device. They scan the code, or you send them the text; they check it and sign, and their signature creates your account and books the debt at once. The code stays under Transactions until then.',
+                        'Your purchase is signed on this device. They scan the code, or you send them the text; they check it and sign, and their signature creates your account and records the purchase at once. The code stays under Transactions until then.',
                 })}
             </Explain>
-            <div class="page-actions">
-                <Button variant="outlined" on:click={copyOffer}>
+            <div class="button-stack">
+                <Button variant="outlined" onclick={copyOffer}>
                     <Label>{$_('offers.copy', { default: 'Copy as text' })}</Label>
                 </Button>
-                <Button variant="raised" on:click={() => dispatch('close')}>
+                <Button variant="raised" onclick={() => dispatch('close')}>
                     <Label>{$_('transactions.offerDone', { default: 'Done' })}</Label>
                 </Button>
             </div>
         </div>
     {:else}
-        <Explain summary={buySummary}>
+        <ConfirmMark status={terms} />
+        <!-- Where the buyer stands, said first: what they hold, or what they
+             owe and when. A key with no account holds and owes nothing, and
+             its summary below says so. -->
+        {#if !keyed && $myMember && $myMember.id === me}
+            <StandingLine member={$myMember} />
+        {/if}
+        <Explain term="covered" summary={buySummary}>
             {$_('transactions.purchaseExplainer', {
                 default:
-                    "Enter the seller's wallet address or scan their QR. The purchase binds once they sign it from their app, and if the seller has open debts your purchase automatically helps clear them.",
+                    "Enter the seller's wallet address or scan their QR. The purchase binds once they sign it from their app.",
             })}
             {#if keyed}
                 {$_('transactions.keyedExplainer', {
                     default:
-                        'This purchase reaches the seller on their invitation, which their QR carries; without one it leaves this device as a code you show them. Either way their signature creates your account and books the debt at once.',
+                        'This purchase reaches the seller on their invitation, which their QR carries; without one it leaves this device as a code you show them. Either way their signature creates your account and records the purchase at once.',
                 })}
             {/if}
         </Explain>
 
-        <!-- One row when there is room for it: who, how much, by when. The
+        <!-- One row when there is room for it: who and how much. The
              address needs the most space, so it is the field that stretches;
              when the column narrows, whole fields wrap rather than shrinking
              into unreadable slivers. -->
@@ -300,60 +582,111 @@
                 <AddressInput
                     bind:value={other}
                     bind:party={otherParty}
+                    bind:confirmed={sellerConfirmed}
                     bind:invite
+                    bind:foreign
+                    acceptForeign
                     newcomers={!keyed}
                     byKey={keyed}
                     label={$_('transactions.sellerAddress', { default: "Seller's address" })}
                     exclude={me === null ? [] : [me]}
                 />
             </div>
-            <!-- Only the outlooks a PURCHASE can produce. `insuranceOutlook`
-                 is asked with 'buy', so the member is the debtor and the
-                 seller is the creditor: the `-mine` pair, where the member
-                 is the one who bears an uninsured loss, is reachable from
-                 'sell' alone and no screen asks that — the seller reviews a
-                 purchase by its risk score, and the "I sold" form this copy
-                 was written for is gone. Rendering an unreachable branch is
-                 six locales of prose nobody can ever read, and its text said
-                 "you would bear it alone" to the party who would not. -->
-            {#if outlook === 'uninsured-theirs'}
+            {#if decision && decision.kind !== 'home' && decision.kind !== 'unknown'}
                 <div class="cell cell-address">
-                    <Explain
-                        tone="notice"
-                        icon="info"
-                        summary={$_('transactions.uninsuredTheirsSummary', {
-                            default: 'Not insured: this is more than your capacity carries.',
-                        })}
-                    >
-                        {$_('transactions.uninsuredTheirs', {
-                            default:
-                                'Nothing is reserved, and if you do not pay, the seller bears it alone. They may still agree — that is their decision to make — but it is worth knowing you are asking for it.',
-                        })}
-                    </Explain>
+                    {#if decision.kind === 'corridor' && decision.route.length === 0}
+                        <Explain
+                            term="corridor"
+                            tone="notice"
+                            icon="swap_horiz"
+                            summary={$_('corridor.paySummary', {
+                                values: { chain: decision.partner },
+                                default: `You are paying someone on ${decision.partner}, through the corridor to it.`,
+                            })}
+                        >
+                            {$_('corridor.payBody', {
+                                values: { chain: decision.partner },
+                                default:
+                                    'It is paid at once from your negative debt and your cover, and recorded there when whoever it names signs it from their own app. If they do not, it is refunded to you.',
+                            })}
+                            {$_('corridor.payRateNote', {
+                                default:
+                                    "What arrives there is this amount at that community's own rate: the person you pay sees the exact figure and consents to it when they sign.",
+                            })}
+                        </Explain>
+                    {:else if decision.kind === 'corridor'}
+                        <!-- **A payment carried on past the partner**: the way it
+                             takes is said on the form, the mechanism once, behind
+                             the line that names it. -->
+                        <Explain
+                            term="corridor"
+                            tone="notice"
+                            icon="alt_route"
+                            summary={$_('corridor.paySummaryRouted', {
+                                values: { chain: decision.to },
+                                default: `You are paying someone on ${decision.to}, through communities that carry it on.`,
+                            })}
+                        >
+                            {$_('corridor.payRoutedBody', {
+                                default:
+                                    'It is paid at once from your negative debt and your cover. Each community on the way carries it on through its own corridor, on the standing its own members gave that corridor, and charges nothing for it. It is recorded there when whoever it names signs it from their own app; if they do not, or a community on the way cannot carry it, it is refunded to you.',
+                            })}
+                            {$_('corridor.payRoutedRateNote', {
+                                default:
+                                    "What arrives there is this amount at each community's own rate on the way: the person you pay sees the exact figure and consents to it when they sign.",
+                            })}
+                        </Explain>
+                        {#if routeLine !== null}
+                            <p class="rule">{routeLine}</p>
+                        {/if}
+                    {:else if decision.kind === 'searching'}
+                        <p class="rule">
+                            {$_('corridor.searching', { values: { chain: decision.chain }, default: `Looking for a way to ${decision.chain}…` })}
+                        </p>
+                    {:else if decision.kind === 'no-route'}
+                        <p class="no-seat" role="alert">
+                            {$_('corridor.noRoute', {
+                                values: { chain: decision.chain },
+                                default: `This community has no route to ${decision.chain}: no corridor to it, and none of the communities it has a corridor to forwards there.`,
+                            })}
+                        </p>
+                    {:else if decision.kind === 'no-key'}
+                        <p class="no-seat" role="alert">
+                            {$_('corridor.noKey', {
+                                values: { chain: decision.chain },
+                                default: `This code belongs to ${decision.chain} and does not carry the key to pay there. Ask them to show their code again.`,
+                            })}
+                        </p>
+                    {:else if decision.kind === 'no-account'}
+                        <p class="no-seat" role="alert">
+                            {$_('corridor.noAccount', {
+                                default: 'A payment to another community is made from an account here, and this device has none yet.',
+                            })}
+                        </p>
+                    {/if}
+                    {#if viaCorridor}
+                        {#if thereLine !== null}
+                            <p class="rule">{thereLine}{#if estimated}{' '}<ConfirmMark status="unconfirmed" />{/if}</p>
+                        {/if}
+                        {#if firstFloor !== null}
+                            <p class="rule">
+                                {$_('corridor.payFirst', {
+                                    values: { chain: viaCorridor.to, unit: formatNumber(firstFloor, 2) },
+                                    default: `A first payment to a key with no account on ${viaCorridor.to} must be at least that community's seat unit (here ${formatNumber(firstFloor, 2)}; theirs may differ).`,
+                                })}
+                            </p>
+                        {/if}
+                    {/if}
                 </div>
-            {:else if outlook === 'beyond-horizon-theirs'}
+            {/if}
+            {#if otherUnbacked}
                 <div class="cell cell-address">
                     <Explain
-                        tone="notice"
-                        icon="info"
-                        summary={$_('transactions.beyondHorizonTheirsSummary', {
-                            values: { horizon: insuredHorizon },
-                            default: `Not insured: this maturity is past the ${insuredHorizon} epochs the community stands behind a claim for.`,
-                        })}
-                    >
-                        {$_('transactions.beyondHorizonTheirs', {
-                            default:
-                                'Nothing is reserved, and if you do not pay, the seller bears it alone. A shorter term is insured; a longer one can be re-accepted when it falls due.',
-                        })}
-                    </Explain>
-                </div>
-            {:else if otherUnbacked}
-                <div class="cell cell-address">
-                    <Explain
+                        term="standing"
                         tone="notice"
                         icon="info"
                         summary={$_('transactions.unbackedSummary', {
-                            default: 'Nobody has backed them yet, so nothing binds them to deliver.',
+                            default: 'They have no standing yet, so nothing binds them to deliver.',
                         })}
                     >
                         {$_('transactions.unbackedCounterparty', {
@@ -370,78 +703,232 @@
                     label={$_('transactions.amount', { default: 'Amount' })}
                 />
             </div>
-            <div class="cell cell-maturity">
-                <NumericInput
-                    integer
-                    style="width: 100%;"
-                    min={minMaturity}
-                    bind:value={maturityStr}
-                    label={$_('transactions.maturity', { values: { min: minMaturity }, default: `Maturity (epochs, min ${minMaturity})` })}
-                />
-            </div>
         </div>
 
-        <FormField>
-            <Checkbox bind:checked={withArb} />
-            <span slot="label">
-                {$_('transactions.arbToggle', { default: 'Agree on an arbitration panel (optional, immutable after)' })}
-            </span>
-        </FormField>
-        {#if withArb}
-            <div class="arb-box">
-                <Textfield
-                    textarea
-                    label={$_('transactions.arbiters', { default: 'Arbiter addresses (one per line)' })}
-                    bind:value={arbAddresses}
-                    style="width: 100%;"
+        {#if repayment}
+            <Explain
+                term="paysDown"
+                tone="notice"
+                icon="info"
+                summary={$_('transactions.repaysSummary', {
+                    values: { amount: formatNumber(amount) },
+                    default: `This purchase pays down ${formatNumber(amount)} of what they owe you.`,
+                })}
+            >
+                {$_('transactions.repaysFree', {
+                    default: 'It only pays down what they owe you by IOU: no negative debt moves, nothing new is booked, the due date is not used, and it is free.',
+                })}
+            </Explain>
+        {:else if !withArb && purchase.kind === 'nets'}
+            <Explain
+                term="paysDown"
+                tone="notice"
+                icon="info"
+                summary={$_('transactions.netsSummary', {
+                    values: { amount: formatNumber(amount) },
+                    default: `This purchase pays down ${formatNumber(amount)} of what they owe you.`,
+                })}
+            >
+                {$_('transactions.netsBonded', {
+                    default:
+                        'No negative debt moves and nothing new is booked, but it is not free: a part payment below the installment floor of the IOU it stops on is an ordinary sale, and sets aside a bond like one.',
+                })}
+            </Explain>
+        {:else if line && (otherParty !== null || viaCorridor)}
+            <!-- **The four parts fold behind one line**, closed at rest: what
+                 nets, what negative debt pays, what the community covers and
+                 what is an IOU, each a tap away before signing. -->
+            {#if !keyed}<ConfirmMark status={standing} />{/if}
+            <Explain tone="plain" icon="receipt_long" summary={$_('payment.howPaid', { default: 'How this is paid' })}>
+                <PaymentLine
+                    {line}
+                    direction="buy"
+                    {sellerName}
+                    buyerName={$_('community.you', { default: 'you' })}
+                    horizon={coverHorizon}
+                    titled={false}
+                    stoodName={stood ? $memberName(stood.by) : ''}
                 />
-                <div class="form-row">
-                    <NumericInput integer min={1} bind:value={arbQuorumStr} label={$_('transactions.arbQuorum', { default: 'Quorum' })} />
-                    <NumericInput integer min={1} bind:value={arbWindowStr} label={$_('transactions.arbWindow', { default: 'Window (epochs after maturity)' })} />
-                    <NumericInput bind:value={arbCapStr} label={$_('transactions.arbCap', { default: 'Award ceiling' })} />
-                </div>
-            </div>
+            </Explain>
         {/if}
 
-        <Explain
-            summary={$_('transactions.maturitySummary', {
-                values: { epoch, date: $epochDate(epoch) },
-                default: `Unpaid at its maturity, this can be marked a default by anyone. Today is ${$epochDate(epoch)}, epoch ${epoch}.`,
-            })}
-        >
-            {$_('transactions.maturityDisclosure', {
-                default:
-                    "The debtor's standing stays consumed, and where the community was standing behind the debt, the underwriters whose backing carried it become the creditor's debtors instead.",
-            })}
-        </Explain>
+        <!-- **One disclosure for the term and the panel**, whose closed line
+             says what they are: the day it falls due, and whether a panel is
+             agreed. The defaults — the network's minimum term, no panel — are
+             what an ordinary purchase wants. -->
+        <div class="more-options">
+            <Explain tone="plain" icon="tune" summary={optionsSummary}>
+                <div class="options-body">
+                    <div class="maturity-field">
+                        <NumericInput
+                            integer
+                            style="width: 100%;"
+                            min={minMaturity}
+                            bind:value={maturityStr}
+                            label={termInDays
+                                ? $_('transactions.maturityDays', { values: { min: minMaturity }, default: `Due in (days, min ${minMaturity})` })
+                                : $_('transactions.maturity', { values: { min: minMaturity }, default: `Due in (epochs, min ${minMaturity})` })}
+                        />
+                        {#if dueDate !== null && options.due === 'date'}
+                            <span class="due-line">
+                                {$_('transactions.dueIfSignedToday', {
+                                    values: { date: dueDate },
+                                    default: `Whatever it books falls due ${dueDate} if the seller signs it today.`,
+                                })}
+                            </span>
+                        {/if}
+                    </div>
+                    <Explain
+                        term="dueDate"
+                        summary={$_('transactions.maturitySummary', {
+                            values: { date: $epochDate(epoch) },
+                            default: `What it books and is still unpaid after that day is marked a default automatically the next day; the part the community covered may first be carried over a term. Today is ${$epochDate(epoch)}.`,
+                        })}
+                    >
+                        {$_('transactions.maturityDisclosure', {
+                            default:
+                                "Your standing stays consumed. As far as the community covered it, those who stood behind that part step in and hold your debt instead; an IOU left unpaid is the seller's loss. Either way, whatever you are paid later still pays it down.",
+                        })}
+                    </Explain>
 
-        <!-- Follows the lane `submit` will actually take: arbitration forces the
-             plain-contract lane, since Sale carries no arbitration terms. Both
-             classes happen to be priced the same, but tying the notice to the
-             lane keeps it honest if the schedule ever separates them. -->
+                    {#if !viaCorridor}
+                    <FormField>
+                        <Checkbox bind:checked={withArb} />
+                        {#snippet label()}
+                            <span>
+                                {$_('transactions.arbToggle', { default: 'Agree on an arbitration panel (optional, immutable after)' })}
+                            </span>
+                        {/snippet}
+                    </FormField>
+                    {/if}
+                    {#if withArb && !viaCorridor}
+                        <div class="arb-box">
+                            <div class="arb-row">
+                                <Textfield
+                                    textarea
+                                    label={$_('transactions.arbiters', { default: 'Arbiter addresses (one per line)' })}
+                                    bind:value={arbAddresses}
+                                    style="flex: 1; min-width: 0;"
+                                />
+                                <ScanIconButton
+                                    label={$_('addressInput.scan', { default: 'Scan QR code' })}
+                                    on:click={() => (scanningArbiter = true)}
+                                />
+                            </div>
+                            <div class="form-row">
+                                <NumericInput integer min={1} bind:value={arbQuorumStr} label={$_('transactions.arbQuorum', { default: 'Quorum' })} />
+                                <NumericInput integer min={1} bind:value={arbWindowStr} label={$_('transactions.arbWindow', { default: 'Window (days from signing)' })} />
+                                <NumericInput bind:value={arbCapStr} label={$_('transactions.arbCap', { default: 'Award ceiling (empty: the amount)' })} />
+                            </div>
+                            {#if arbCount > 0}
+                                <p class="arb-few">
+                                    {$_('transactions.arbDecidingFew', {
+                                        values: { few: arbFew, count: arbCount },
+                                        default: `If the others do not attest, ${arbFew} of ${arbCount} arbiters who agree decide the award.`,
+                                    })}
+                                </p>
+                            {/if}
+                            <Explain
+                                summary={$_('transactions.arbSummary', {
+                                    default: 'Your remedy if what you bought is not delivered — paid back to you by the seller.',
+                                })}
+                            >
+                                {$_('transactions.arbExplainer', {
+                                    default:
+                                        "The window opens when the seller signs and should outlive the due date, so the panel can still judge the delivery once the debt falls due. When it closes, and only if at least the quorum attested, the median of every attestation is what the seller pays you back, up to the ceiling and never more than the amount: from the seller's negative debt first, then in negative debt the community covers as far as the seller's standing reaches, and as an IOU you hold for the rest. Nothing compels an arbiter to attest.",
+                                })}
+                            </Explain>
+                        </div>
+                    {/if}
+                </div>
+            </Explain>
+        </div>
+
+        <!-- Priced on the purchase `submit` sends. One the book may find free
+             — a repayment, or one that books nothing and may only pay the
+             seller's debts down — is priced on itself, since the node reads
+             the same book to say so (`lib/buyform.ts::pricedOnBook`). -->
         <BondNotice
-            plan={withArb
-                ? tx.accept({ ...noticeParties, amount: 0, maturityEpochs: minMaturity })
-                : tx.sale({ ...noticeParties, amount: 0, maturityEpochs: minMaturity })}
+            plan={viaCorridor && me !== null
+                ? tx.corridorSend({
+                      sender: me,
+                      partner: viaCorridor.partner,
+                      beneficiary: keyBytes(viaCorridor.keyHex),
+                      amount: 0,
+                      maturityEpochs: saleTerm({ line, dust, chosen: minMaturity }),
+                      route: viaCorridor.route,
+                  })
+                : tx.sale({
+                      ...noticeParties,
+                      amount: onBook ? amount : 0,
+                      maturityEpochs: saleTerm({ line, dust, chosen: minMaturity }),
+                      // A quote signs nothing; read as unnamed, were it ever sent.
+                      sellerConfirmed: false,
+                  })}
+            repayment={repayment && !viaCorridor}
+            onBook={onBook && !viaCorridor}
         />
-        {#if noSeat}
+        {#if unfundedNow}
+            <p class="no-seat" role="alert">{rejectionMessage(UNFUNDED_CODE)}</p>
+        {/if}
+        {#if noSeat && seatBlock === 'headroom'}
+            <p class="no-seat" role="alert">
+                {$_('transactions.noSeatHeadroom', {
+                    default: 'They have no account yet, and this purchase cannot open one today: opening one also sets a small part of your standing aside, and none of it is free yet. Selling pays down what you owe and frees it; until then, pay for this in cash.',
+                })}
+            </p>
+        {:else if noSeat}
             <p class="no-seat" role="alert">
                 {$_('transactions.noSeat', {
-                    default: 'They have no account yet, and your standing carries no seat right now, so this purchase cannot open one. Settle it in money today, or try again once somebody has backed you further.',
+                    default: 'They have no account yet, and your standing can bring in no newcomer right now, so this purchase cannot open one. Pay for it in cash today, or try again once your standing has grown, or once a customer who owes you has standing.',
+                })}
+            </p>
+        {:else if seatsSeller && !viaCorridor}
+            <!-- The consent the seating carries (`Seat.stood`): signing this
+                 purchase opens the seller's account and stands behind its
+                 first purchase, which the ledger covers on this member's
+                 standing. -->
+            <p class="stands-behind">
+                {$_('transactions.standsBehindSeller', {
+                    default: "They have no account yet, so this purchase opens one, and you stand behind their first purchase, from anybody, up to this purchase's amount, for one term: if they do not pay it, you owe the community what it covered, and they then owe it to you.",
                 })}
             </p>
         {/if}
 
-        <div class="page-actions">
-            <Button variant="raised" disabled={submitting || otherParty === null || noSeat} on:click={submit}>
-                <Label>{$_('transactions.record', { default: 'Record purchase' })}</Label>
+        {#if !viaCorridor && otherParty !== null && !sellerConfirmed}
+            <p class="no-seat" role="alert">
+                {$_('transactions.sellerUnconfirmed', {
+                    default: 'The validators have not named this seller: only the node you read from has. Scan their code, or try again in a moment.',
+                })}
+            </p>
+        {/if}
+
+        <SigningRow working={submitting}>
+            <Button
+                variant="raised"
+                disabled={submitting || (viaCorridor ? unfundedNow : otherParty === null || noSeat || !sellerConfirmed)}
+                onclick={submit}
+            >
+                <Label>
+                    {viaCorridor
+                        ? $_('corridor.pay', { default: 'Pay' })
+                        : $_('transactions.record', { default: 'Record purchase' })}
+                </Label>
             </Button>
-            <Button variant="outlined" disabled={submitting} on:click={() => dispatch('close')}>
+            <Button variant="outlined" disabled={submitting} onclick={() => dispatch('close')}>
                 <Label>{$_('common.cancel', { default: 'Cancel' })}</Label>
             </Button>
-        </div>
+        </SigningRow>
     {/if}
 </ActionPage>
+
+{#if scanningArbiter}
+    <QrScanner
+        title={$_('addressInput.scan', { default: 'Scan QR code' })}
+        on:scanned={onArbiterScanned}
+        on:close={() => (scanningArbiter = false)}
+    />
+{/if}
 
 <style>
     .offer-panel {
@@ -472,16 +959,53 @@
         flex: 1 1 140px;
         max-width: 220px;
     }
-    .cell-maturity {
-        flex: 1 1 200px;
-        max-width: 280px;
+    /* On a phone the amount sits on its own line, and that line is as wide as
+       the address above it. */
+    @media (max-width: 600px) {
+        .cell-amount {
+            flex-basis: 100%;
+            max-width: none;
+        }
     }
-    /* The arbitration panel's three numbers: same idea, all equal. */
+    .more-options {
+        border-top: 1px dashed var(--mdc-theme-text-hint-on-background, #ccc);
+        padding-top: 8px;
+    }
+    .options-body {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding-top: 6px;
+    }
+    .maturity-field {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+    }
+    /* Capped only where the row is wide; on a phone it is as wide as the
+       fields above it. */
+    @media (min-width: 601px) {
+        .maturity-field {
+            max-width: 280px;
+        }
+    }
+    .due-line {
+        font-size: 0.8rem;
+        color: var(--mdc-theme-text-secondary-on-surface, #666);
+        line-height: 1.35;
+    }
+    /* The arbitration panel's three numbers: same idea, all equal, and each
+       wide enough for its whole label — one to a line on a phone. */
     .form-row {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
         gap: 12px 18px;
         align-items: start;
+    }
+    .arb-row {
+        display: flex;
+        align-items: flex-end;
+        gap: 2px;
     }
     .arb-box {
         border: 1px dashed var(--mdc-theme-text-hint-on-background, #ccc);
@@ -491,10 +1015,15 @@
         flex-direction: column;
         gap: 10px;
     }
-    .page-actions {
-        display: flex;
-        gap: 10px;
-        flex-wrap: wrap;
+    .arb-few {
+        margin: 0;
+        font-size: 0.9rem;
+        opacity: 0.8;
+    }
+    .rule {
+        margin: 6px 0 0;
+        font-size: 0.85rem;
+        line-height: 1.4;
     }
     .no-seat {
         margin: 0;
@@ -503,5 +1032,9 @@
     }
     :global(.dark-theme) .no-seat {
         color: #e57373;
+    }
+    .stands-behind {
+        margin: 0;
+        font-size: 0.9rem;
     }
 </style>

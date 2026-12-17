@@ -4,10 +4,12 @@ name: ci
 # every transcendental in crates/kernel goes through `libm` (pure-Rust
 # software implementations), never the platform libm — no FMA, no mul_add,
 # no fast-math contraction — so consensus-critical kernel math is
-# bit-identical on every validator regardless of CPU/OS. Every job below runs
-# on ubuntu-latest/x86_64 only: no gate runs the kernel suite on a second
-# architecture and diffs its fixture hashes, so cross-architecture
-# bit-identity is an argument from the construction, not a measurement.
+# bit-identical on every validator regardless of CPU/OS. `just arm-pins`
+# measures it: the kernel suite and the swarm corpus's shorter scenes, built
+# for aarch64 and run under qemu user emulation, held to the pins the x86_64
+# run holds (every state root included). An emulator's float is IEEE, so this
+# measures the compiled code and the libm path, not a CPU's FPU; the job
+# below runs on x86_64, and an ARM runner is not used.
 
 # This workflow runs `just ci` and nothing else, on purpose.
 #
@@ -19,6 +21,13 @@ name: ci
 #
 # One list, in the justfile, invoked from here. A gate added there is a gate
 # that runs on push, with no second place to remember.
+#
+# Every action is pinned by commit, its version in the comment beside it (the
+# release workflow's rule): a tag is a pointer whoever owns it can move to code
+# nobody here has read. A repin is a read of what changed, then the new commit
+# and its version together. The toolchain is the file's, not the workflow's.
+# No recipe `ci` runs loads `.env`: a model key is not in the environment of a
+# gate.
 
 on:
   push:
@@ -32,24 +41,26 @@ jobs:
     # and are the slowest lines by far (~3 min between them). The cap is
     # generous enough for a loaded runner and short enough that a consensus
     # hang fails instead of burning time.
-    timeout-minutes: 120
+    timeout-minutes: 240
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy, rustfmt
-      - uses: Swatinem/rust-cache@v2
+      # The compiler is `rust-toolchain.toml`'s, the version `flake.nix` pins
+      # (`just toolchain-check` holds them together), never a floating channel:
+      # `rustup toolchain install` with no argument installs what the file names.
+      - name: Rust toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
 
       # `just sim` cross-pins the kernel against an independent scipy/numpy
       # reference; `just ui-check`/`ui-test`/`e2e` need the node toolchain.
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.12"
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: "24"
-      - uses: extractions/setup-just@v4
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
 
       - name: Simulation dependencies
         run: pip install -r sim/requirements.txt
@@ -60,13 +71,13 @@ jobs:
       # machine (`pkgs.cargo-nextest` in the default shell); there is no nix
       # here. The action fetches the release binary; `cargo install` would
       # compile it from source on every run for the same result.
-      - uses: taiki-e/install-action@nextest
+      - uses: taiki-e/install-action@2eb6de229bc778f7df20e106e4b34e9a364c73e6 # nextest
 
       # `just audit`'s cargo half skips itself with a notice when this is
       # absent, so installing it here is what makes the Rust advisory check
       # actually run in CI rather than quietly pass.
       - name: cargo-audit
-        run: cargo install cargo-audit --locked
+        run: cargo install cargo-audit --version '=0.22.2' --locked
 
       # `just tauri-check` compiles the desktop/mobile client, which links
       # webkit2gtk. On this machine those come from `nix develop .#tauri`;
@@ -79,6 +90,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev \
             libjavascriptcoregtk-4.1-dev libgtk-3-dev librsvg2-dev
+
+      # `just arm-pins` runs aarch64 test binaries under user-mode qemu; the
+      # target itself is `rust-toolchain.toml`'s, installed with the compiler.
+      # Without the emulator the gate fails, never skips.
+      - name: aarch64 emulator
+        run: sudo apt-get install -y qemu-user
 
       # The engine's multi-node tests bind fixed consensus ports from a base
       # (default 26600). Nothing else should hold them on a fresh runner, but

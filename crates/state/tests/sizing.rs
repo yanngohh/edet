@@ -4,14 +4,16 @@
 //! The seed is the one number a community cannot revise upward without a
 //! second ceremony, and §Adoption's table gives the turnover rate but not the
 //! rest of the answer. What a founder needs beside it is the shape of their own
-//! trade: how much insured credit stands simultaneously at the peak, what share
-//! of rows fall to the uninsured tier for want of capacity, how many rows the
-//! write gate refuses outright — and, since a row is a stock priced by a seat
-//! on the seed's reach, **how many people the seed carries at all**. A seat
-//! holds one bond unit, so a community seats `Σ supply / unit` rows and then
-//! nobody until a ceremony; the seat ceiling and the insurance ceiling are one
-//! number in two units, and a founder sizing for credit is sizing for members
-//! whether they know it or not.
+//! trade: how much covered credit stands simultaneously at the peak, what share
+//! of rows fall to the uncovered tier for want of capacity, how many rows the
+//! write gate refuses outright, what the reserve holds and what stands in
+//! default at the end — and, since a row is a stock priced by a seat on the
+//! seed's reach, **how many people the seed carries at all**. A seat
+//! holds one seat unit, so a community seats `Σ seed / unit` rows and then
+//! nobody until a ceremony; the seat ceiling and the cover ceiling are read
+//! off the same seed, the first through a unit of its own
+//! (`ParamKey::SeatFraction`), and a founder sizing for credit is sizing for
+//! members whether they know it or not.
 //!
 //! So this drives the real transition function through a warm-up year that
 //! seats the founding members by trade and earns them standing, and a
@@ -33,7 +35,7 @@
 //! | variable | default | meaning |
 //! |---|---|---|
 //! | `EDET_SIZE_SEED` | `10000` | the candidate seed, shared equally |
-//! | `EDET_SIZE_UNDERWRITERS` | `4` | how many share it |
+//! | `EDET_SIZE_SEED_MEMBERS` | `4` | how many share it |
 //! | `EDET_SIZE_MEMBERS` | `200` | founding members, seated in the warm-up |
 //! | `EDET_SIZE_TRADES_PER_EPOCH` | `20` | arrival rate of obligations |
 //! | `EDET_SIZE_MEAN_AMOUNT` | `100` | mean obligation, uniform ±50% |
@@ -97,7 +99,7 @@ fn env_terms(name: &str, default: &str) -> Vec<(u64, u64)> {
 /// The founder's guesses, in one place.
 #[derive(Clone)]
 struct Process {
-    underwriters: u64,
+    seed_members: u64,
     members: u64,
     trades_per_epoch: u64,
     mean_amount: f64,
@@ -114,7 +116,7 @@ struct Process {
 impl Process {
     fn from_env() -> Self {
         Process {
-            underwriters: env_u64("EDET_SIZE_UNDERWRITERS", 4),
+            seed_members: env_u64("EDET_SIZE_SEED_MEMBERS", 4),
             members: env_u64("EDET_SIZE_MEMBERS", 200),
             trades_per_epoch: env_u64("EDET_SIZE_TRADES_PER_EPOCH", 20),
             mean_amount: env_u64("EDET_SIZE_MEAN_AMOUNT", 100) as f64,
@@ -133,7 +135,7 @@ impl Process {
     /// than a minute and still exercise every path the report does.
     fn tiny() -> Self {
         Process {
-            underwriters: 2,
+            seed_members: 2,
             members: 12,
             trades_per_epoch: 3,
             mean_amount: 100.0,
@@ -190,11 +192,14 @@ impl Rng {
 /// What one run of the process measured.
 #[derive(Default, Debug)]
 struct Measured {
-    /// The largest insured credit standing simultaneously, in denomination
-    /// units — the quantity the seed is actually sized against.
-    peak_insured: f64,
-    /// Amount accepted, insured and in total.
-    insured_amount: f64,
+    /// The largest covered credit standing simultaneously, in denomination
+    /// units — the quantity the seed is actually sized against: what the
+    /// seed arcs commit less what a default's paid share lifts from them
+    /// (`State::seed_floor`), since a piece whose share is paid holds the
+    /// defaulter's standing and no cover the seed stands behind.
+    peak_covered: f64,
+    /// Amount accepted, covered and in total.
+    covered_amount: f64,
     accepted_amount: f64,
     /// Rows the write gate refused, by code.
     bond_refusals: u64,
@@ -216,14 +221,19 @@ struct Measured {
     /// Ceremonies enacted, and the seed they admitted.
     ceremonies: u64,
     seed_added: f64,
+    /// What the reserve holds at the end — negative debt nobody holds, so
+    /// as much of what members owe the community as nobody can pay from
+    /// what they hold — and what stands in default.
+    reserve_final: f64,
+    in_default_final: f64,
 }
 
 impl Measured {
-    fn insured_share(&self) -> f64 {
+    fn covered_share(&self) -> f64 {
         if self.accepted_amount <= 0.0 {
             0.0
         } else {
-            self.insured_amount / self.accepted_amount
+            self.covered_amount / self.accepted_amount
         }
     }
 }
@@ -236,7 +246,7 @@ impl Measured {
 /// invariant would accept.
 struct Community {
     d: Driver,
-    underwriters: Vec<MemberId>,
+    seed_members: Vec<MemberId>,
     /// Every row a trade seated, in seating order.
     members: Vec<MemberId>,
     /// Members who stopped trading.
@@ -249,17 +259,23 @@ struct Community {
 }
 
 impl Community {
-    /// A founding community: `u` underwriters sharing `seed` equally, and
+    /// A founding community: `u` seed members sharing `seed` equally, and
     /// nobody else — the founding members arrive by trade, like everyone.
     fn founded(seed: f64, u: u64, audit: Audit) -> Self {
         let mut st = State::default();
+        // **Claims held to term and paid by their debtors' sales**, which is
+        // what a seed is sized against. Nobody here spends what they are paid,
+        // so with the rule on the sellers' negative debt would lend every leg
+        // a default writes, and the rehearsal would measure the levy rather
+        // than the seed.
+        st.params.lapse = false;
         let each = seed / u as f64;
-        let underwriters = (0..u)
-            .map(|i| st.add_underwriter(vec![key(i as usize)], each).expect("founding underwriter"))
+        let seed_members = (0..u)
+            .map(|i| st.add_seed_member(vec![key(i as usize)], each).expect("founding seed member"))
             .collect();
         Community {
             d: Driver::new(st).audit_mode(audit),
-            underwriters,
+            seed_members,
             members: Vec::new(),
             dormant: BTreeSet::new(),
             arrivals: 0,
@@ -278,7 +294,7 @@ impl Community {
 
     /// Who can sponsor a newcomer right now: a live member the seed reaches
     /// with a work bond's headroom left — seating is bonded, never
-    /// allowance-covered — or, when no member can, a founder, whose own supply
+    /// allowance-covered — or, when no member can, a founder, whose own seed
     /// is reach. What is measured is then the SEAT gate and not the sponsor's
     /// write budget, which decays with the backing behind it.
     fn sponsors(&self) -> Vec<MemberId> {
@@ -290,7 +306,7 @@ impl Community {
             .filter(|&m| edet_state::bond::established(st, m) && st.bond_headroom_minor(m) >= unit)
             .collect();
         if able.is_empty() {
-            self.underwriters.clone()
+            self.seed_members.clone()
         } else {
             able
         }
@@ -301,7 +317,7 @@ impl Community {
 type Due = BTreeMap<u64, Vec<(ContractId, bool)>>;
 
 /// One obligation between two existing members, booked through the ordinary
-/// transition. Returns the row and whether the community insured it.
+/// transition. Returns the row and whether the community covered it.
 fn accept(
     c: &mut Community,
     creditor: MemberId,
@@ -313,9 +329,9 @@ fn accept(
     let id = c.d.st.next_contract;
     let signers = [c.key_of(creditor), c.key_of(debtor)];
     let out = c.d.apply(
-        Tx::Accept {
-            debtor: Party::Member(debtor),
-            creditor: Party::Member(creditor),
+        Tx::Sale {
+            seller: Party::Member(creditor),
+            buyer: Party::Member(debtor),
             amount,
             maturity_epochs: term,
             arb: None,
@@ -327,7 +343,7 @@ fn accept(
 
 /// A newcomer's first trade: `sponsor` lends a key nobody holds, which seats
 /// the row for the price of one seat on the sponsor's reach. Returns the
-/// obligation, the new member's id and whether it was insured — it never is,
+/// obligation, the new member's id and whether it was covered — it never is,
 /// since a fresh row has nothing behind it.
 fn arrive(
     c: &mut Community,
@@ -342,13 +358,7 @@ fn arrive(
     let id = c.d.st.next_contract;
     let signers = [k, c.key_of(sponsor)];
     let out = c.d.apply(
-        Tx::Accept {
-            debtor: Party::Key(k),
-            creditor: Party::Member(sponsor),
-            amount,
-            maturity_epochs: term,
-            arb: None,
-        },
+        Tx::Sale { seller: Party::Member(sponsor), buyer: Party::Key(k), amount, maturity_epochs: term, arb: None },
         &signers,
     );
     if let Err(Error(ET_BOND_SEAT_UNBACKED)) = out {
@@ -373,12 +383,18 @@ fn record(
 ) -> Option<(ContractId, bool)> {
     match out {
         Ok(()) => {
-            let insured = c.d.st.contracts[&id].insured;
+            // A buyer holding a balance pays from it and books nothing: that
+            // part of the trade is not credit at all, covered or not.
+            let Some(row) = c.d.st.contracts.get(&id) else {
+                m.accepted_amount += amount;
+                return None;
+            };
+            let covered = row.covered;
             m.accepted_amount += amount;
-            if insured {
-                m.insured_amount += amount;
+            if covered {
+                m.covered_amount += amount;
             }
-            Some((id, insured))
+            Some((id, covered))
         }
         Err(Error(ET_BOND_EXHAUSTED)) | Err(Error(ET_BOND_STATUS)) => {
             m.bond_refusals += 1;
@@ -392,6 +408,15 @@ fn record(
 }
 
 /// Discharge everything this epoch is holding, and record what defaults.
+///
+/// **A debt is paid by selling to anybody.** Settlement and cure are one act:
+/// the debtor sells to a member holding negative debt, who is not a seed
+/// member, and the receipt pays the row, its covered part to the community
+/// first. What the debtor owes the holder by IOU nets first and costs the
+/// holder nothing. A repayment in kind would reach only the uncovered part,
+/// and a piece held by a seed member only above the leg it owes for it
+/// (`sale::in_kind_part`); a row nobody can pay for stays, which is the
+/// honest cost of a community whose negative debt is elsewhere.
 fn discharge_due(c: &mut Community, due: &mut Due, epoch: u64, p: &Process) {
     let acting = due.remove(&epoch).unwrap_or_default();
     for (id, on_time) in acting {
@@ -411,19 +436,64 @@ fn discharge_due(c: &mut Community, due: &mut Due, epoch: u64, p: &Process) {
         if amount <= c.d.st.params.dust {
             continue;
         }
-        let tx = if row.status == ContractStatus::Expired {
-            Tx::Cure { contract: id, amount }
-        } else {
-            Tx::Settle { contract: id, amount }
-        };
+        // In kind first: an IOU repaid to its holder is what writes a stake
+        // and starts a community from zero, and a creditor holding negative
+        // debt pays a covered row down from it. Refused, the row is paid by
+        // whoever holds negative debt below.
+        let in_kind = Tx::repayment(row.debtor, row.creditor, amount);
         let signers = [c.key_of(row.debtor), c.key_of(row.creditor)];
-        let _ = c.d.apply(tx, &signers);
+        if c.d.apply(in_kind, &signers).is_ok() {
+            continue;
+        }
+        let debtor = row.debtor;
+        let owed_to = |holder: MemberId, st: &State| -> u64 {
+            st.contracts
+                .values()
+                .filter(|x| x.debtor == debtor && x.creditor == holder)
+                .filter(|x| matches!(x.status, ContractStatus::Active | ContractStatus::Expired))
+                .map(|x| edet_state::in_kind_part(st, x))
+                .sum()
+        };
+        // By whoever holds negative debt, a seed member like anybody, largest
+        // holder first, in parts no smaller than the installment floor unless
+        // the part closes the row.
+        let floor = row.original.div_ceil(edet_kernel::constants::MAX_INSTALLMENTS);
+        let mut holders: Vec<(u64, MemberId)> =
+            c.d.st
+                .members
+                .values()
+                .filter(|m| m.id != debtor)
+                .map(|m| (m.pos + owed_to(m.id, &c.d.st), m.id))
+                .filter(|&(can, _)| can > 0)
+                .collect();
+        holders.sort_unstable_by(|a, b| b.cmp(a));
+        let mut left = row.outstanding;
+        for (can, holder) in holders {
+            if left == 0 {
+                break;
+            }
+            let part = can.min(left);
+            if part < left && part < floor {
+                continue;
+            }
+            let tx = Tx::Sale {
+                seller: Party::Member(debtor),
+                buyer: Party::Member(holder),
+                amount: State::from_minor(part),
+                maturity_epochs: 0,
+                arb: None,
+            };
+            let signers = [c.key_of(debtor), c.key_of(holder)];
+            if c.d.apply(tx, &signers).is_ok() {
+                left -= part;
+            }
+        }
     }
 }
 
-/// The ceremony, on schedule: one underwriter proposes an amendment for the
+/// The ceremony, on schedule: one seed member proposes an amendment for the
 /// share of this epoch's rate headroom the founder set, and every other
-/// underwriter assents. Enacted on the assent that crosses the threshold.
+/// seed member assents. Enacted on the assent that crosses the threshold.
 fn ceremony(c: &mut Community, epoch: u64, p: &Process, m: &mut Measured) {
     if p.amend_every == 0 || !epoch.is_multiple_of(p.amend_every) {
         return;
@@ -433,7 +503,7 @@ fn ceremony(c: &mut Community, epoch: u64, p: &Process, m: &mut Measured) {
     if amount <= c.d.st.params.dust {
         return;
     }
-    let author = c.underwriters[((epoch / p.amend_every) % c.underwriters.len() as u64) as usize];
+    let author = c.seed_members[((epoch / p.amend_every) % c.seed_members.len() as u64) as usize];
     let proposal = c.d.st.next_proposal;
     let signer = [c.key_of(author)];
     if c.d
@@ -443,7 +513,7 @@ fn ceremony(c: &mut Community, epoch: u64, p: &Process, m: &mut Measured) {
         return;
     }
     let before = c.d.st.external_seed();
-    for &u in &c.underwriters {
+    for &u in &c.seed_members {
         if u == author {
             continue;
         }
@@ -480,13 +550,13 @@ fn churn(c: &mut Community, rng: &mut Rng, p: &Process) {
 /// A warm-up year comes first, and it is not optional: standing is earned by
 /// trading, so a community measured from genesis is measuring the bootstrap
 /// rather than the steady state. The founding members arrive in the warm-up
-/// through trades with the underwriters — the only edge a community with no
+/// through trades with the seed members — the only edge a community with no
 /// graph can write, and the seat each of them costs is the seat any row costs
-/// — and every warm-up obligation runs from an underwriter to a member; in
+/// — and every warm-up obligation runs from a seed member to a member; in
 /// the measured year they run between members, and newcomers arrive through
 /// members who have standing to sponsor them.
 fn run(seed: f64, p: &Process, audit: Audit) -> Measured {
-    let u = p.underwriters;
+    let u = p.seed_members;
     let mut c = Community::founded(seed, u, audit);
     let mut due: Due = BTreeMap::new();
     let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
@@ -502,16 +572,16 @@ fn run(seed: f64, p: &Process, audit: Audit) -> Measured {
     };
     let amount = |rng: &mut Rng, p: &Process| -> f64 { ((p.mean_amount * (0.5 + rng.unit())) * 100.0).round() / 100.0 };
 
-    // The warm-up. The founding members are seated by the underwriters as
+    // The warm-up. The founding members are seated by the seed members as
     // fast as the write bond allows, and one epoch's trades per epoch run
-    // from an underwriter to a member, settled on maturity: standing is what a
+    // from a seed member to a member, settled on maturity: standing is what a
     // settlement leaves behind.
     for e in 1..=p.epochs {
         c.d.goto(e);
         discharge_due(&mut c, &mut due, e, p);
         ceremony(&mut c, e, p, &mut warm);
         while (c.members.len() as u64) < p.members {
-            let sponsor = c.underwriters[c.members.len() % c.underwriters.len()];
+            let sponsor = c.seed_members[c.members.len() % c.seed_members.len()];
             let t = term(&mut rng, p);
             let a = amount(&mut rng, p);
             let before = warm.bond_refusals + warm.seat_refusals;
@@ -524,7 +594,7 @@ fn run(seed: f64, p: &Process, audit: Audit) -> Measured {
         let live = c.live();
         for _ in 0..p.trades_per_epoch {
             let Some(debtor) = rng.pick(&live) else { break };
-            let creditor = c.underwriters[rng.below(u) as usize];
+            let creditor = c.seed_members[rng.below(u) as usize];
             let t = term(&mut rng, p);
             let a = amount(&mut rng, p);
             if let Some((id, _)) = accept(&mut c, creditor, debtor, a, t, &mut warm) {
@@ -566,9 +636,10 @@ fn run(seed: f64, p: &Process, audit: Audit) -> Measured {
                 due.entry(e + t).or_default().push((id, on_time));
             }
         }
-        let standing = c.d.st.committed_total();
-        if standing > measured.peak_insured {
-            measured.peak_insured = standing;
+        let st = &c.d.st;
+        let standing = State::from_minor(st.committed.keys().map(|&u| st.seed_floor(u as MemberId)).sum());
+        if standing > measured.peak_covered {
+            measured.peak_covered = standing;
         }
     }
     measured.first_seat_refusal_epoch = measured.first_seat_refusal_epoch.or(warm.first_seat_refusal_epoch);
@@ -578,24 +649,33 @@ fn run(seed: f64, p: &Process, audit: Audit) -> Measured {
     measured.live_rows = c.live().len() as u64;
     measured.seed_final = c.d.st.external_seed();
     measured.seat_committed_final = State::from_minor(edet_kernel::flow::committed_total(&c.d.st.seat_committed));
+    measured.reserve_final = State::from_minor(c.d.st.recovered);
+    measured.in_default_final = State::from_minor(
+        c.d.st
+            .contracts
+            .values()
+            .filter(|r| r.status == ContractStatus::Expired)
+            .map(|r| r.outstanding)
+            .sum(),
+    );
     measured
 }
 
 /// The rehearsal. Four candidate seeds around the one named, so the answer is a
-/// curve rather than a point — and the row where the insured share crosses 90%
+/// curve rather than a point — and the row where the covered share crosses 90%
 /// is the one a founder is looking for, read beside the seats column.
 #[test]
 #[ignore]
 fn the_seed_sizing_rehearsal() {
     let p = Process::from_env();
     let base = env_u64("EDET_SIZE_SEED", 10_000) as f64;
-    let unit = State::default().params.bond_unit();
+    let unit = State::default().params.seat_unit();
     let beta = State::default().params.seed_rate_bounded();
     println!(
-        "\n{} underwriters, {} founding members, {} trades/epoch, mean {:.0}, terms {:?}, \
+        "\n{} seed members, {} founding members, {} trades/epoch, mean {:.0}, terms {:?}, \
          {}% on time, cure after {}, {} epochs measured after a warm-up year of the same; \
          {} arrival(s)/epoch, {}% churn a year, a ceremony every {} epoch(s) at {:.0}% of the headroom",
-        p.underwriters,
+        p.seed_members,
         p.members,
         p.trades_per_epoch,
         p.mean_amount,
@@ -609,23 +689,33 @@ fn the_seed_sizing_rehearsal() {
         p.amend_fraction * 100.0
     );
     println!(
-        "\n{:>10}  {:>13}  {:>9}  {:>8}  {:>8}  {:>14}  {:>10}  {:>10}  {:>10}",
-        "seed", "peak insured", "insured", "bond", "other", "seats/ceiling", "1st refuse", "live rows", "seed final"
+        "\n{:>10}  {:>13}  {:>9}  {:>8}  {:>8}  {:>14}  {:>10}  {:>10}  {:>10}  {:>9}  {:>10}",
+        "seed",
+        "peak covered",
+        "covered",
+        "bond",
+        "other",
+        "seats/ceiling",
+        "1st refuse",
+        "live rows",
+        "seed final",
+        "reserve",
+        "in default"
     );
     let mut crossing: Option<f64> = None;
     for factor in [0.5, 1.0, 2.0, 4.0] {
         let seed = base * factor;
         // **A rehearsal is a measurement, not an assertion**, and the audit is
-        // an assertion: a year of trade at institutional size pays `1 + U + 2`
+        // an assertion: a year of trade at institutional size pays `1 + U`
         // full cuts per epoch for a verdict this run does not read. The
         // ordinary probes below take the audited path, on a process small
         // enough that it costs nothing.
         let m = run(seed, &p, Audit::Off);
         let ceiling = (m.seed_final / unit).floor();
         println!(
-            "{seed:>10.0}  {:>13.2}  {:>8.1}%  {:>8}  {:>8}  {:>6} / {:<6}  {:>10}  {:>10}  {:>10.0}",
-            m.peak_insured,
-            m.insured_share() * 100.0,
+            "{seed:>10.0}  {:>13.2}  {:>8.1}%  {:>8}  {:>8}  {:>6} / {:<6}  {:>10}  {:>10}  {:>10.0}  {:>9.2}  {:>10.2}",
+            m.peak_covered,
+            m.covered_share() * 100.0,
             m.bond_refusals,
             m.other_refusals,
             m.seats,
@@ -635,30 +725,33 @@ fn the_seed_sizing_rehearsal() {
                 .unwrap_or_else(|| "never".into()),
             m.live_rows,
             m.seed_final,
+            m.reserve_final,
+            m.in_default_final,
         );
-        if crossing.is_none() && m.insured_share() >= 0.90 {
+        if crossing.is_none() && m.covered_share() >= 0.90 {
             crossing = Some(seed);
         }
     }
     match crossing {
-        Some(seed) => println!("\ninsured share crosses 90% at a seed of {seed:.0}"),
-        None => println!("\ninsured share does not reach 90% at any seed measured — raise the range"),
+        Some(seed) => println!("\ncovered share crosses 90% at a seed of {seed:.0}"),
+        None => println!("\ncovered share does not reach 90% at any seed measured — raise the range"),
     }
     println!(
-        "size against PEAK INSURED, not against the year's volume, and err low: \
-         a seed only ever falls by `DeclareSupply` and rises by a rate-bounded ceremony."
+        "size against PEAK COVERED, not against the year's volume, and err low from there: a seed only ever \
+         falls by `DeclareSeed` and rises by a rate-bounded ceremony, and the debt the reserve faces is paid \
+         only as the reserve lends it to seed members' legs."
     );
     let need = p.members as f64 * unit;
     println!(
-        "\na seat is one bond unit ({unit:.2}), so a seed carries seed/{unit:.0} rows and {} founding members \
-         need a seed of at least {need:.0} before any credit is sized; the unit is `ParamKey::BondFraction` \
-         in (0.001, 0.10), and moving it moves the write bond with it.",
+        "\na seat is one seat unit ({unit:.2}), so a seed carries seed/{unit:.0} rows and {} founding members \
+         need a seed of at least {need:.0} before any credit is sized; the unit is `ParamKey::SeatFraction` \
+         in (0.001, 0.10), a factor of two a vote, and moving it leaves the write bond where it is.",
         p.members
     );
     // Decay, in the unit a founder plans in. The ratio is a governed constant
     // with a safe range, and the sentence that matters is what a season does
-    // to an edge nobody renews: at the genesis ratio a quarter keeps an
-    // eighth of it and a year keeps two ten-thousandths. A community on a
+    // to an edge nobody renews: at the genesis ratio a quarter keeps two
+    // thirds of it and a year keeps a sixth. A community on a
     // seasonal rhythm sizes `StakeDecay` before it sizes the seed.
     let (num, den) = (edet_kernel::constants::STAKE_DECAY_NUM as f64, edet_kernel::constants::DECAY_DEN as f64);
     let r = num / den;
@@ -691,76 +784,84 @@ fn the_seed_sizing_rehearsal() {
 // ------------------------------------------------------------------ probes --
 
 /// **Settlement is what turns the seed over.** The same seed carries more
-/// insured trade in a year on 30-day terms than on 90-day ones, because the
+/// covered trade in a year on 30-day terms than on 90-day ones, because the
 /// flow an obligation reserves comes back at its settlement and not before.
 ///
 /// Mutation that bites: stop discharging (`discharge_due` returning at the
 /// top). Both terms then reserve the seed once and never release it, and the
-/// two insured totals converge.
+/// two covered totals converge.
 #[test]
 fn settlement_turns_the_seed_over() {
+    // No arrivals: a newcomer's first purchase is covered by its inviter's
+    // standing (`sale::guarantee`), and a town seating one a day buys more
+    // on that than it can pay within this run, which would measure the
+    // arrivals' defaults and never the seed's turnover under settlement.
     let mut short = Process::tiny();
     short.terms = vec![(30, 100)];
+    short.arrivals_per_epoch = 0;
     let mut long = Process::tiny();
     long.terms = vec![(90, 100)];
+    long.arrivals_per_epoch = 0;
 
     let quick = run(2_000.0, &short, Audit::EveryTick);
     let slow = run(2_000.0, &long, Audit::EveryTick);
 
     assert!(
-        quick.insured_amount > slow.insured_amount * 1.5,
+        quick.covered_amount > slow.covered_amount * 1.5,
         "a 30-day term must turn the seed over faster than a 90-day one: \
-         {:.2} insured against {:.2}",
-        quick.insured_amount,
-        slow.insured_amount
+         {:.2} covered against {:.2}",
+        quick.covered_amount,
+        slow.covered_amount
     );
 }
 
-/// **A seed below peak demand pushes rows to the uninsured tier**, which is
+/// **A seed below peak demand pushes rows to the uncovered tier**, which is
 /// what understating it costs: the trade still happens, borne bilaterally.
 ///
-/// The two assertions are one fact read twice. The supply arc is the ceiling,
-/// so insured credit standing simultaneously can never exceed the seed; and a
-/// process whose demand runs past that ceiling insures a smaller share of it
+/// The two assertions are one fact read twice. The seed arc is the ceiling,
+/// so covered credit standing simultaneously can never exceed the seed; and a
+/// process whose demand runs past that ceiling covers a smaller share of it
 /// the smaller the seed is.
 ///
 /// Mutation that bites: build `flow::reserve`'s network over a pristine
-/// `Committed`, so a reservation stops charging the supply arcs it crosses.
+/// `Committed`, so a reservation stops charging the seed arcs it crosses.
 /// It has to be `reserve` rather than `capacity` — `capacity` answers the
 /// query and `reserve` places the hold, so a mutation to the reading alone
 /// changes no book. The share inequality survives it, because halving the seed
-/// still halves what the underwriters may confer and the stakes shrink with
+/// still halves what the seed members may confer and the stakes shrink with
 /// it; the peak assertion is what catches it.
 #[test]
-fn a_seed_below_peak_demand_pushes_rows_uninsured() {
-    let p = Process::tiny();
+fn a_seed_below_peak_demand_pushes_rows_uncovered() {
+    // No arrivals, for the reason `settlement_turns_the_seed_over` gives.
+    let mut p = Process::tiny();
+    p.arrivals_per_epoch = 0;
     let whole = run(2_000.0, &p, Audit::EveryTick);
     let half = run(1_000.0, &p, Audit::EveryTick);
 
-    assert!(whole.insured_share() > 0.0, "the whole seed must insure something, or this probe measures nothing");
+    assert!(whole.covered_share() > 0.0, "the whole seed must cover something, or this probe measures nothing");
     assert!(
-        whole.peak_insured <= 2_000.0 && half.peak_insured <= 1_000.0,
-        "insured credit standing at once is bounded by the seed: {:.2} against 2,000 \
+        whole.peak_covered <= 2_000.0 && half.peak_covered <= 1_000.0,
+        "covered credit standing at once is bounded by the seed: {:.2} against 2,000 \
          and {:.2} against 1,000",
-        whole.peak_insured,
-        half.peak_insured
+        whole.peak_covered,
+        half.peak_covered
     );
     assert!(
-        whole.peak_insured > 1_500.0,
+        whole.peak_covered > 1_500.0,
         "this process must run the seed near its ceiling, or the bound above is vacuous: \
          {:.2} of 2,000",
-        whole.peak_insured
+        whole.peak_covered
     );
     assert!(
-        half.insured_share() < whole.insured_share(),
-        "halving the seed must push rows uninsured: {:.1}% insured at half against {:.1}% whole",
-        half.insured_share() * 100.0,
-        whole.insured_share() * 100.0
+        half.covered_share() < whole.covered_share(),
+        "halving the seed must push rows uncovered: {:.1}% covered at half against {:.1}% whole",
+        half.covered_share() * 100.0,
+        whole.covered_share() * 100.0
     );
 }
 
 /// **The seat ceiling binds at the seed over the unit, and a ceremony is what
-/// moves it.** Two underwriters of 200 seat twenty rows and then nobody:
+/// moves it.** Four seed members of 100 seat twenty rows and then nobody:
 /// twelve founders in the warm-up, and arrivals until the live seats hold
 /// the whole seed. With a ceremony every epoch admitting the whole rate
 /// headroom, the seed grows and so does the count.
@@ -772,7 +873,8 @@ fn a_seed_below_peak_demand_pushes_rows_uninsured() {
 fn the_seat_ceiling_binds_at_the_seed_over_the_unit() {
     let mut p = Process::tiny();
     p.arrivals_per_epoch = 2;
-    let unit = State::default().params.bond_unit();
+    p.seed_members = 4;
+    let unit = State::default().params.seat_unit();
     let seed = 400.0;
     let ceiling = (seed / unit) as u64;
 

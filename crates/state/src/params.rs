@@ -41,6 +41,14 @@ pub struct Params {
     /// range the first time `rescale` ran. Every governed constant is
     /// dimensionless for this reason.
     pub bond_fraction: f64,
+    /// **The seat unit** as a FRACTION of `v_base` (`ParamKey::SeatFraction`,
+    /// `k::SEAT_UNIT_FRACTION`): what one row holds of its sponsor's reach on
+    /// the seat layer for the life of the row (`State::seat_price_minor`).
+    /// Apart from `bond_fraction`, which prices writes, so the seat ceiling
+    /// and the write bond move on separate votes. A fraction for the reason
+    /// `bond_fraction` is one.
+    #[serde(default = "default_seat_fraction")]
+    pub seat_fraction: f64,
     /// Seed-amendment rate β (§Governance): what fraction of the tracked external
     /// seed one epoch of amendments may add to it.
     ///
@@ -50,23 +58,47 @@ pub struct Params {
     /// range at the first re-denomination. The AMOUNT an amendment carries is
     /// transition payload; this governs only how fast amendments may arrive.
     pub seed_rate: f64,
-    /// The insured horizon, in epochs from a claim's acceptance
-    /// (`ParamKey::InsuredHorizon`, `k::INSURED_HORIZON_EPOCHS`).
+    /// The cover horizon, in epochs from a claim's acceptance
+    /// (`ParamKey::CoverHorizon`, `k::COVER_HORIZON_EPOCHS`).
     ///
     /// An epoch count is dimensionless — the epoch is a protocol constant —
     /// so it survives re-denomination like every other governed constant.
-    /// Read through `insured_horizon_epochs`, which clamps it into its range.
-    #[serde(default = "default_insured_horizon")]
-    pub insured_horizon: f64,
+    /// Read through `cover_horizon_epochs`, which clamps it into its range.
+    #[serde(default = "default_cover_horizon")]
+    pub cover_horizon: f64,
     /// Free bonded transitions per member per epoch (the allowance `A`).
     pub bond_free_allowance: u32,
     /// Epochs a bond stays encumbered before releasing (`T_b`).
     pub bond_release_epochs: u64,
     /// Consecutive saturated epochs before bonds may be forfeited (`F`).
     pub bond_forfeit_epochs: u64,
+    /// **The community's term**, in epochs (`k::MIN_MATURITY_EPOCHS` unless
+    /// the ceremony names another, `genesis init --term`): the shortest
+    /// maturity a purchase may name, and the unit a part's stamp is written
+    /// in (`fade_epochs`). Genesis data that no `ParamKey` reaches: it dates
+    /// every claim already written.
     pub min_maturity_epochs: u64,
+    /// **How many terms ahead a part of negative debt is stamped**
+    /// (`ParamKey::FadeTerms`, `k::FADE_TERMS`): the window a listing runs
+    /// the part down over, past which the part is parked, which the levy for
+    /// legs and the carry read (`sale::carry::parked`). Read once,
+    /// when a part is CREATED, into its stamp (`Member.pos_parts`), so a vote
+    /// moves negative debt created after it and nothing already held. Read
+    /// through `fade_epochs`, which clamps it.
+    #[serde(default = "default_fade_terms")]
+    pub fade_terms: f64,
+    /// Whether negative debt pays anything but purchases: a listing's
+    /// run-down (`sale::lapse`) and the levy for legs (`sale::levy_legs`).
+    /// Always on for a chain; a fixture that measures one rule at a time may
+    /// found without it, so a seed member's leg stands where it was written.
+    #[serde(default = "default_lapse")]
+    pub lapse: bool,
+    /// **The fraction φ of a payer's conferrable one stake may carry**
+    /// (`ParamKey::StakeFraction`, `k::STAKE_FRACTION`). Read through
+    /// `stake_fraction_bounded`, which clamps it.
+    #[serde(default = "default_stake_fraction")]
+    pub stake_fraction: f64,
     pub gov_cooldown_epochs: u64,
-    pub redenom_band_ln: f64,
     /// The floor on how many validators the ledger will let any removal path —
     /// `Exit`, a suspension, a `ValidatorPower` of zero — leave standing.
     ///
@@ -96,14 +128,17 @@ impl Default for Params {
             seal_amounts: 0.0,
             stake_decay: k::STAKE_DECAY_NUM as f64,
             bond_fraction: k::BOND_UNIT_FRACTION,
+            seat_fraction: k::SEAT_UNIT_FRACTION,
             seed_rate: k::SEED_RATE,
-            insured_horizon: k::INSURED_HORIZON_EPOCHS as f64,
+            cover_horizon: k::COVER_HORIZON_EPOCHS as f64,
             bond_free_allowance: k::BOND_FREE_ALLOWANCE,
             bond_release_epochs: k::BOND_RELEASE_EPOCHS,
             bond_forfeit_epochs: k::BOND_FORFEIT_EPOCHS,
             min_maturity_epochs: k::MIN_MATURITY_EPOCHS,
+            fade_terms: k::FADE_TERMS,
+            lapse: true,
+            stake_fraction: k::STAKE_FRACTION,
             gov_cooldown_epochs: k::GOV_COOLDOWN_EPOCHS,
-            redenom_band_ln: k::REDENOM_BAND_LN,
             min_validators: default_min_validators(),
             last_amend_epoch: BTreeMap::new(),
             last_redenom_epoch: None,
@@ -112,6 +147,42 @@ impl Default for Params {
 }
 
 impl Params {
+    /// **How far ahead a part of negative debt created now is stamped**:
+    /// `fade_terms` terms, the window a listing runs it down over. Never where
+    /// a fixture founded without the rule. Stamped on the part when it is
+    /// created (`sale::credit`), never read again for it.
+    pub fn fade_epochs(&self) -> u64 {
+        if !self.lapse {
+            return u64::MAX;
+        }
+        let (lo, hi) = Params::safe_range(ParamKey::FadeTerms);
+        let terms = if self.fade_terms.is_finite() { self.fade_terms.clamp(lo, hi) } else { k::FADE_TERMS };
+        ((self.min_maturity_epochs as f64) * terms).round().max(1.0) as u64
+    }
+
+    /// **How near a supporter's own debts must fall due to be paid before its
+    /// shares**: a third of the chain's term, ten epochs at the genesis term
+    /// of thirty. What a supporter's sale brings in goes first to its own
+    /// obligations falling due within this, and only the rest is shared with
+    /// its beneficiaries: off the gross, supporters in a population defaulted
+    /// where their beneficiaries had (125,744 against 92,008). In terms, as
+    /// the stamp and the horizon are, so a ceremony that chooses a longer term
+    /// keeps the window in proportion.
+    pub fn direct_after_own_epochs(&self) -> u64 {
+        (self.min_maturity_epochs / 3).max(1)
+    }
+
+    /// **The chain's term, as the unit a part's stamp is written in**
+    /// (`fade_epochs` is `fade_terms` of it), or never where a fixture
+    /// founded without the rule.
+    pub fn lapse_epochs(&self) -> u64 {
+        if self.lapse {
+            self.min_maturity_epochs
+        } else {
+            u64::MAX
+        }
+    }
+
     /// Constitutional safe range per governed constant.
     pub fn safe_range(key: ParamKey) -> (f64, f64) {
         match key {
@@ -121,7 +192,15 @@ impl Params {
             // load-bearing half. A floor keeps the traffic bound meaningful;
             // the ceiling is what stops governance from pricing ordinary
             // members out of writing while every rule still reads as neutral.
+            // Each enactment moves it within `k::DIAL_STEP_FACTOR`
+            // (`apply::dial_step_holds`).
             ParamKey::BondFraction => (0.001, 0.10),
+            // The bond's range, for the seat: below a thousandth a seed of
+            // 1,000 seats a thousand rows and the account table outgrows what
+            // the seed can stand behind; above a tenth it seats ten and a
+            // founding membership needs a seed ten times its size. Each
+            // enactment moves it within `k::DIAL_STEP_FACTOR`.
+            ParamKey::SeatFraction => (0.001, 0.10),
             // Bounded on both sides for the same reason, in opposite
             // directions. Decay far below the floor freezes the graph, so
             // standing conferred once is conferred for ever and the community
@@ -137,13 +216,33 @@ impl Params {
             // of its own genesis permanently, which is the exact defect the
             // mechanism exists to repair, enacted as a parameter change.
             ParamKey::SeedRate => (0.001, 0.05),
-            // From the maturity floor — below it every claim is uninsured,
+            // From the maturity floor — below it every claim is uncovered,
             // which is a credit freeze enacted as a term — to the maximum
-            // horizon, where the dial does nothing. An underwriter's exposure
-            // in TIME is what this bounds: a claim is insured only within this
+            // horizon, where the dial does nothing. A seed member's exposure
+            // in TIME is what this bounds: a claim is covered only within this
             // many epochs of its acceptance, whatever signatures moved its
             // date since.
-            ParamKey::InsuredHorizon => (k::MIN_MATURITY_EPOCHS as f64, k::MAX_HORIZON_EPOCHS as f64),
+            // The chain's own term bounds it too (`cover_horizon_epochs`,
+            // `apply::propose`): this is the floor across every term a
+            // ceremony may choose. Each enactment moves it within
+            // `k::DIAL_STEP_FACTOR` of the horizon in force.
+            ParamKey::CoverHorizon => (k::MIN_TERM_EPOCHS as f64, k::MAX_HORIZON_EPOCHS as f64),
+            // From one term — below it, a listing runs a part down before the
+            // debt it was paid for falls due — to four, past which a listing
+            // carries its beneficiaries too slowly to matter and every
+            // member's list of parts, one per epoch of the window ahead
+            // (`invariants::balance_row`), lengthens. Neither end reaches
+            // negative debt already held: a part keeps the stamp it was
+            // created with. Each enactment moves it at most
+            // `k::FADE_TERMS_STEP`.
+            ParamKey::FadeTerms => (1.0, 4.0),
+            // From a sixteenth — a seed reaching nobody through one payee
+            // past a sixteenth of it, a community that must spread over
+            // sixteen first-hop payees before its seed is deployed — to one,
+            // where the dial is off and a payer may stake its whole
+            // conferrable on one debtor. Each enactment moves it within
+            // `k::DIAL_STEP_FACTOR`.
+            ParamKey::StakeFraction => (0.0625, 1.0),
         }
     }
 
@@ -154,7 +253,10 @@ impl Params {
             ParamKey::BondFraction => self.bond_fraction,
             ParamKey::StakeDecay => self.stake_decay,
             ParamKey::SeedRate => self.seed_rate,
-            ParamKey::InsuredHorizon => self.insured_horizon,
+            ParamKey::CoverHorizon => self.cover_horizon,
+            ParamKey::FadeTerms => self.fade_terms,
+            ParamKey::SeatFraction => self.seat_fraction,
+            ParamKey::StakeFraction => self.stake_fraction,
         }
     }
 
@@ -165,18 +267,69 @@ impl Params {
             ParamKey::BondFraction => self.bond_fraction = value,
             ParamKey::StakeDecay => self.stake_decay = value,
             ParamKey::SeedRate => self.seed_rate = value,
-            ParamKey::InsuredHorizon => self.insured_horizon = value,
+            ParamKey::CoverHorizon => self.cover_horizon = value,
+            ParamKey::FadeTerms => self.fade_terms = value,
+            ParamKey::SeatFraction => self.seat_fraction = value,
+            ParamKey::StakeFraction => self.stake_fraction = value,
         }
     }
 
-    /// The insured horizon as the epoch count the ledger measures with,
+    /// **φ, clamped into its range** (`ParamKey::StakeFraction`), for the
+    /// reason `decay_ratio` clamps: a value written before a range change
+    /// must not stake more of a payer than the constitution now allows.
+    pub fn stake_fraction_bounded(&self) -> f64 {
+        let (lo, hi) = Params::safe_range(ParamKey::StakeFraction);
+        if self.stake_fraction.is_finite() {
+            self.stake_fraction.clamp(lo, hi)
+        } else {
+            k::STAKE_FRACTION
+        }
+    }
+
+    /// **How far a payer's conferrable must be read to stake `amount`**:
+    /// `ceil(amount / φ)`, so a conferrable read that reaches it proves φ of
+    /// the conferrable is at least the amount (`stake_cap`). One IEEE
+    /// division every replica performs alike.
+    pub fn stake_read_limit(&self, amount: u64) -> u64 {
+        let phi = self.stake_fraction_bounded();
+        if phi >= 1.0 {
+            return amount;
+        }
+        let l = ((amount as f64) / phi).ceil();
+        if l >= u64::MAX as f64 {
+            u64::MAX
+        } else {
+            l as u64
+        }
+    }
+
+    /// **What one stake of `amount` writes** from a payer whose conferrable
+    /// read up to `limit` (`stake_read_limit`) came back `figure`: the whole
+    /// amount where the read reached its limit, since then φ of the
+    /// conferrable is at least the amount; otherwise the least of the amount
+    /// and φ of the figure, floored onto the grid by one IEEE multiplication.
+    pub fn stake_cap(&self, amount: u64, limit: u64, figure: u64) -> u64 {
+        let phi = self.stake_fraction_bounded();
+        if phi >= 1.0 {
+            return amount.min(figure);
+        }
+        if figure >= limit && limit >= self.stake_read_limit(amount) {
+            return amount;
+        }
+        amount.min(((figure as f64) * phi).floor() as u64)
+    }
+
+    /// The cover horizon as the epoch count the ledger measures with,
     /// clamped into its constitutional range for the reason `decay_ratio`
     /// clamps: a value written before a range change must not open the door
     /// wider than the constitution now allows, nor close it.
-    pub fn insured_horizon_epochs(&self) -> u64 {
-        let (lo, hi) = Params::safe_range(ParamKey::InsuredHorizon);
-        if self.insured_horizon.is_finite() {
-            self.insured_horizon.clamp(lo, hi) as u64
+    /// Never below the chain's term, or every purchase would name a maturity
+    /// past it and nothing would be covered.
+    pub fn cover_horizon_epochs(&self) -> u64 {
+        let (lo, hi) = Params::safe_range(ParamKey::CoverHorizon);
+        let lo = lo.max(self.min_maturity_epochs as f64).min(hi);
+        if self.cover_horizon.is_finite() {
+            self.cover_horizon.clamp(lo, hi) as u64
         } else {
             lo as u64
         }
@@ -209,13 +362,27 @@ impl Params {
         crate::state::State::to_minor(self.bond_unit())
     }
 
+    /// **The seat unit**, in current denomination: what one row holds of its
+    /// sponsor's reach. Derived from `v_base` like the bond unit, so a
+    /// re-denomination carries it, and governed apart from it
+    /// (`ParamKey::SeatFraction`).
+    pub fn seat_unit(&self) -> f64 {
+        self.seat_fraction * self.v_base
+    }
+
+    /// The seat unit in MINOR UNITS — what `State::reserve_seat` takes and
+    /// `State::can_seat_minor` asks for.
+    pub fn seat_unit_minor(&self) -> u64 {
+        crate::state::State::to_minor(self.seat_unit())
+    }
+
     /// The dust threshold in minor units — the reading every comparison
     /// against a stored amount uses, since stored amounts are integers. A
     /// comparison that converted the amount to `f64` instead would put the
     /// boundary back exactly where the integers removed it.
     ///
     /// `dust` itself stays an `f64`, deliberately: it is a governed PARAMETER
-    /// alongside `v_base`, `bond_fraction`, `risk_k` and `theta_adopt`, it is
+    /// alongside `v_base`, the two unit fractions, `risk_k` and `theta_adopt`, it is
     /// written only at genesis and by a re-denomination, and it accumulates
     /// nothing — so it carries none of the drift that put the ledger's amounts
     /// on the grid. Making one member of the parameter block integer and
@@ -264,8 +431,24 @@ fn default_theta_adopt_validator() -> f64 {
 /// `serde(default)` for `min_validators`: the state machine's own floor of
 /// one, which is what a params blob written before the field existed ran
 /// under, and what a dev chain founds with.
-fn default_insured_horizon() -> f64 {
-    k::INSURED_HORIZON_EPOCHS as f64
+fn default_cover_horizon() -> f64 {
+    k::COVER_HORIZON_EPOCHS as f64
+}
+
+fn default_fade_terms() -> f64 {
+    k::FADE_TERMS
+}
+
+fn default_stake_fraction() -> f64 {
+    k::STAKE_FRACTION
+}
+
+fn default_seat_fraction() -> f64 {
+    k::SEAT_UNIT_FRACTION
+}
+
+fn default_lapse() -> bool {
+    true
 }
 
 fn default_min_validators() -> u64 {
@@ -287,8 +470,17 @@ mod tests {
     /// of them is a back way in to the field the door itself is hinged on.
     #[test]
     fn the_door_cannot_amend_its_own_guard() {
-        let every_other_key =
-            [ParamKey::RiskK, ParamKey::SealAmounts, ParamKey::BondFraction, ParamKey::StakeDecay, ParamKey::SeedRate];
+        let every_other_key = [
+            ParamKey::RiskK,
+            ParamKey::SealAmounts,
+            ParamKey::BondFraction,
+            ParamKey::StakeDecay,
+            ParamKey::SeedRate,
+            ParamKey::CoverHorizon,
+            ParamKey::FadeTerms,
+            ParamKey::SeatFraction,
+            ParamKey::StakeFraction,
+        ];
         let mut params = Params::default();
         let before = params.theta_adopt;
         let sentinel = 0.999_999;

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 r"""Gate the client's read-view types against what the node actually serves.
 
-`ui/wallet/src/lib/api.ts` declares an interface per read view, and nothing read both
+`ui/wallet/src/lib/api/views.ts` declares an interface per read view, and nothing read both
 sides. The drift is not hypothetical and it is not cosmetic:
 
   * `/proposals` served `active_members`, and the wallet rendered
@@ -43,7 +43,7 @@ import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-API_TS = REPO_ROOT / "ui/wallet/src/lib/api.ts"
+API_TS = REPO_ROOT / "ui/wallet/src/lib/api/views.ts"
 
 # Fields a client legitimately declares that no node serves, with the reason.
 # Keep this list SHORT and each entry justified: it is the escape hatch that
@@ -143,8 +143,8 @@ def extends(source: str, name: str) -> tuple[str, set[str]] | None:
     """(parent interface, fields the child deliberately re-declares).
 
     `Omit<Parent, 'f' | 'g'>` is how a child says the two views serve genuinely
-    different things under one name --- `supply` is a scalar on a members-list
-    row and the three-part underwriter object on a member detail --- so the
+    different things under one name --- `seed` is a scalar on a members-list
+    row and the three-part seed member object on a member detail --- so the
     omitted names are checked against the CHILD's own declaration and never
     inherited from the parent.
     """
@@ -227,7 +227,7 @@ def main(argv: list[str]) -> int:
     print("\n".join(problems), file=sys.stderr)
     print(
         "\nEither the node should serve them, or they are a mechanism this ledger no longer "
-        "runs and the client is promising it. Check `crates/node/src/serve/views.rs` before "
+        "runs and the client is promising it. Check `crates/node/src/serve/views/` before "
         "deleting anything: a field that reads `undefined` disables whatever is gated on it, "
         "silently.",
         file=sys.stderr,

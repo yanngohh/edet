@@ -23,11 +23,16 @@ import {
     subjectiveRisk,
 } from '../pricing';
 import { memberRisk, RISK_K_FALLBACK, V_BASE_FALLBACK, type RiskInputs } from '../risk';
+import { chooseActor, keyring, rememberSecret } from '../actors';
 
-const ROW: RiskInputs = { capacity: 1000, debt: 200, d_in: 100, d_out: 50 };
+const ROW: RiskInputs = { backing: 1000, debt: 200, d_in: 100, d_out: 50 };
 
 beforeEach(() => {
     window.localStorage.clear();
+    // The price is the acting identity's.
+    keyring.set({});
+    rememberSecret(1, new Uint8Array(32).fill(1));
+    chooseActor(1);
     resetPricing();
 });
 
@@ -74,10 +79,10 @@ describe('the two dials', () => {
     });
 
     it('keeps the score inside [0, 1] whatever the offset says', () => {
-        const risky: RiskInputs = { capacity: 0, debt: 0, d_in: 0, d_out: 0 };
+        const risky: RiskInputs = { backing: 0, debt: 0, d_in: 0, d_out: 0 };
         const p = { personalK: null, adjustments: { 7: MAX_ADJUSTMENT } };
         expect(subjectiveRisk(7, risky, RISK_K_FALLBACK, V_BASE_FALLBACK, p)).toBe(1);
-        const safe: RiskInputs = { capacity: 1e9, debt: 0, d_in: 1, d_out: 1 };
+        const safe: RiskInputs = { backing: 1e9, debt: 0, d_in: 1, d_out: 1 };
         const kind = { personalK: null, adjustments: { 7: -MAX_ADJUSTMENT } };
         expect(subjectiveRisk(7, safe, RISK_K_FALLBACK, V_BASE_FALLBACK, kind)).toBeGreaterThanOrEqual(0);
     });
@@ -107,7 +112,9 @@ describe('persistence', () => {
         setPricing({ personalK: 3, adjustments: { 5: 0.25 } });
         const raw = window.localStorage.getItem('edet-subjective-pricing');
         expect(raw).toBeTruthy();
-        expect(normalizePricing(JSON.parse(raw!))).toEqual({ personalK: 3, adjustments: { 5: 0.25 } });
+        const [filed] = JSON.parse(raw!).filed;
+        expect(filed.actor).toBe(1);
+        expect(normalizePricing(filed.value)).toEqual({ personalK: 3, adjustments: { 5: 0.25 } });
     });
 
     it('prices one counterparty without disturbing the others', () => {

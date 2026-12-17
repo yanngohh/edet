@@ -6,7 +6,7 @@
 
 #![cfg(feature = "serve")]
 
-use edet_kernel::constants::EPOCH_SECS;
+use edet_kernel::constants::{epoch_start, EPOCH_SECS};
 use edet_node::block::{Block, SignedTx};
 use edet_node::serve::NodeCore;
 use edet_state::tx::Tx;
@@ -20,7 +20,7 @@ fn key(n: u8) -> Key {
 fn genesis(n: u8) -> State {
     let mut st = State::default();
     for i in 0..n {
-        st.add_underwriter(vec![key(i + 1)], 25_000.0).expect("unique genesis");
+        st.add_seed_member(vec![key(i + 1)], 25_000.0).expect("unique genesis");
     }
     st
 }
@@ -33,14 +33,14 @@ fn node_core_persists_across_reopen() {
 
     // Snapshot every 3 blocks, so recovery below replays a mix of a
     // snapshot plus a WAL tail, like `recovery_from_snapshot_and_wal`.
-    let mut core = NodeCore::open(0, 1, genesis(4), Some(dir_str), 3, edet_node::replica::DEFAULT_PRUNE_MARGIN_BLOCKS)
-        .expect("open");
+    let mut core =
+        NodeCore::open(0, genesis(4), Some(dir_str), 3, edet_node::replica::DEFAULT_PRUNE_MARGIN_BLOCKS).expect("open");
     for h in 1..=7u64 {
         let signers = vec![key(1), key(2)];
         let tx = SignedTx {
-            tx: Tx::Accept {
-                debtor: Party::Member(0),
-                creditor: Party::Member(1),
+            tx: Tx::Sale {
+                seller: Party::Member(1),
+                buyer: Party::Member(0),
                 amount: 10.0 + h as f64,
                 maturity_epochs: 30,
                 arb: None,
@@ -55,7 +55,7 @@ fn node_core_persists_across_reopen() {
         // validates app_hash just like a live commit does, so a wrong value
         // here would break recovery, not just this call.
         let app_hash = core.replica.app_hash();
-        let block = Block { height: h, time_secs: h * EPOCH_SECS, app_hash, txs: vec![tx] };
+        let block = Block { height: h, time_secs: epoch_start(h), app_hash, txs: vec![tx] };
         core.replica.commit_block_unchecked(&block).expect("commit");
     }
     let want_height = core.replica.height;
@@ -65,7 +65,7 @@ fn node_core_persists_across_reopen() {
     // Crash: drop the core (and its store) without any clean shutdown.
     drop(core);
 
-    let reopened = NodeCore::open(0, 1, genesis(4), Some(dir_str), 3, edet_node::replica::DEFAULT_PRUNE_MARGIN_BLOCKS)
+    let reopened = NodeCore::open(0, genesis(4), Some(dir_str), 3, edet_node::replica::DEFAULT_PRUNE_MARGIN_BLOCKS)
         .expect("reopen");
     assert_eq!(reopened.head(), want_height, "height did not survive restart");
     assert_eq!(reopened.replica.app_hash(), want_hash, "state diverged after restart");
@@ -79,15 +79,15 @@ fn node_core_stays_in_memory_without_data_dir() {
     // to disk, nothing to recover (still available for
     // ad-hoc/test configs).
     let mut core =
-        NodeCore::open(0, 1, genesis(4), None, 128, edet_node::replica::DEFAULT_PRUNE_MARGIN_BLOCKS).expect("open");
+        NodeCore::open(0, genesis(4), None, 128, edet_node::replica::DEFAULT_PRUNE_MARGIN_BLOCKS).expect("open");
     let block = Block {
         height: 1,
-        time_secs: EPOCH_SECS,
+        time_secs: epoch_start(1),
         app_hash: core.replica.app_hash(),
         txs: vec![SignedTx {
-            tx: Tx::Accept {
-                debtor: Party::Member(0),
-                creditor: Party::Member(1),
+            tx: Tx::Sale {
+                seller: Party::Member(1),
+                buyer: Party::Member(0),
                 amount: 10.0,
                 maturity_epochs: 30,
                 arb: None,
@@ -122,10 +122,9 @@ fn a_block_that_breaks_an_invariant_is_neither_written_nor_replayed() {
     let dir_str = dir.to_str().expect("utf8 tmp path");
 
     {
-        let mut core =
-            NodeCore::open(0, 1, genesis(4), Some(dir_str), 0, edet_node::replica::DEFAULT_PRUNE_MARGIN_BLOCKS)
-                .expect("open");
-        let block = Block { height: 1, time_secs: EPOCH_SECS, app_hash: core.replica.app_hash(), txs: Vec::new() };
+        let mut core = NodeCore::open(0, genesis(4), Some(dir_str), 0, edet_node::replica::DEFAULT_PRUNE_MARGIN_BLOCKS)
+            .expect("open");
+        let block = Block { height: 1, time_secs: epoch_start(1), app_hash: core.replica.app_hash(), txs: Vec::new() };
         core.replica.commit_block_unchecked(&block).expect("an ordinary block commits");
         assert_eq!(core.head(), 1);
 
@@ -134,7 +133,7 @@ fn a_block_that_breaks_an_invariant_is_neither_written_nor_replayed() {
         // clause and needs no exotic transaction to trip.
         core.replica.state.members.get_mut(&0).expect("member 0").debt_out = 99_900;
         let refused =
-            Block { height: 2, time_secs: 2 * EPOCH_SECS, app_hash: core.replica.app_hash(), txs: Vec::new() };
+            Block { height: 2, time_secs: epoch_start(2), app_hash: core.replica.app_hash(), txs: Vec::new() };
         let err = core
             .replica
             .commit_block_unchecked(&refused)
@@ -157,7 +156,7 @@ fn a_block_that_breaks_an_invariant_is_neither_written_nor_replayed() {
     // A clean restart therefore comes back at height 1, on the state the audit
     // was happy with — the doctoring was in memory only.
     {
-        let core = NodeCore::open(0, 1, genesis(4), Some(dir_str), 0, edet_node::replica::DEFAULT_PRUNE_MARGIN_BLOCKS)
+        let core = NodeCore::open(0, genesis(4), Some(dir_str), 0, edet_node::replica::DEFAULT_PRUNE_MARGIN_BLOCKS)
             .expect("reopen");
         assert_eq!(core.head(), 1);
     }
@@ -172,9 +171,75 @@ fn a_block_that_breaks_an_invariant_is_neither_written_nor_replayed() {
         store.write_snapshot(height.max(1), &state).expect("write a poisoned snapshot");
     }
     let refused_to_open =
-        NodeCore::open(0, 1, genesis(4), Some(dir_str), 0, edet_node::replica::DEFAULT_PRUNE_MARGIN_BLOCKS).is_err();
+        NodeCore::open(0, genesis(4), Some(dir_str), 0, edet_node::replica::DEFAULT_PRUNE_MARGIN_BLOCKS).is_err();
     assert!(refused_to_open, "a store the invariants refuse must not be resumed from");
 
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// **A certificate is appended after the audit, beside the block it
+/// certifies.**
+///
+/// The certificate is the proof a syncing peer is handed for a height. A block
+/// the audit refuses is no height: if its certificate were written before the
+/// audit, a refused block would leave a certificate for a decision this node
+/// never took in, and a later block at that height would find the refused
+/// block's certificate there. So a refused certified block leaves nothing in
+/// `certificates.bin`, and a duplicated height has ONE answer, the first
+/// certificate, as the index built at open already says.
+#[test]
+fn a_refused_certified_block_leaves_no_certificate_on_disk() {
+    let dir = std::env::temp_dir().join(format!("edet-test-failstop-cert-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let dir_str = dir.to_str().expect("utf8 tmp path");
+
+    {
+        let mut core = NodeCore::open(0, genesis(4), Some(dir_str), 0, edet_node::replica::DEFAULT_PRUNE_MARGIN_BLOCKS)
+            .expect("open");
+        let block = Block { height: 1, time_secs: epoch_start(1), app_hash: core.replica.app_hash(), txs: Vec::new() };
+        core.commit_decided(&block, b"cert-1")
+            .expect("an ordinary certified block commits");
+
+        core.replica.state.members.get_mut(&0).expect("member 0").debt_out = 99_900;
+        let refused =
+            Block { height: 2, time_secs: epoch_start(2), app_hash: core.replica.app_hash(), txs: Vec::new() };
+        let err = core
+            .commit_decided(&refused, b"cert-2")
+            .expect_err("a certified block that leaves the ledger impossible must be refused");
+        assert!(
+            matches!(err, edet_node::replica::ReplicaError::InvariantViolated { height: 2, .. }),
+            "unexpected error: {err:?}"
+        );
+    }
+
+    let mut store = edet_node::store::Store::open(&dir).expect("store");
+    let heights: Vec<u64> = store.read_wal().expect("wal").iter().map(|b| b.height).collect();
+    assert_eq!(heights, vec![1], "the refused block must not be in the WAL");
+    assert_eq!(store.find_certificate(2).expect("find"), None, "a refused block's certificate must not be on disk");
+    assert_eq!(
+        store.read_certificates().expect("certs"),
+        vec![(1, b"cert-1".to_vec())],
+        "only the certified block that passed the audit has a certificate"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// **A height certified twice has one certificate: the first.** The index
+/// built at open keeps the first frame per height; the live index keeps it
+/// too, so a node answers a peer the same before and after a restart.
+#[test]
+fn a_height_certified_twice_serves_the_first_certificate_before_and_after_a_restart() {
+    let dir = std::env::temp_dir().join(format!("edet-test-dup-cert-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    {
+        let mut store = edet_node::store::Store::open(&dir).expect("store");
+        store.append_certificate(5, b"first").expect("append");
+        store.append_certificate(5, b"second").expect("append the same height again");
+        assert_eq!(store.find_certificate(5).expect("find"), Some(b"first".to_vec()));
+    }
+    let store = edet_node::store::Store::open(&dir).expect("reopen");
+    assert_eq!(store.find_certificate(5).expect("find"), Some(b"first".to_vec()));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -205,13 +270,17 @@ fn the_wal_is_pruned_below_the_snapshot_and_the_floor_is_reported() {
     let blocks = 40u64;
     let margin = 2 * interval;
     {
-        let mut core = NodeCore::open(0, 1, genesis(4), Some(dir_str), interval, margin).expect("open");
+        let mut core = NodeCore::open(0, genesis(4), Some(dir_str), interval, margin).expect("open");
         for h in 1..=blocks {
             let block =
                 Block { height: h, time_secs: h * EPOCH_SECS / 2, app_hash: core.replica.app_hash(), txs: Vec::new() };
             core.replica.commit_block_unchecked(&block).expect("commit");
         }
         assert_eq!(core.head(), blocks);
+        // The copy runs beside the commit and the floor moves at its hand-over,
+        // the prune after the copy ends; a loaded box may still be copying at
+        // the last one, so the probe hands it over itself before it reads.
+        core.replica.settle_history().expect("hand over the compaction in flight");
         // Bounded by the retention window rather than by the chain's length.
         assert!(
             core.replica.history_min_height() > 1,
@@ -236,7 +305,7 @@ fn the_wal_is_pruned_below_the_snapshot_and_the_floor_is_reported() {
         );
         assert!(heights.windows(2).all(|w| w[1] == w[0] + 1), "and what is left is contiguous: {heights:?}");
     }
-    let reopened = NodeCore::open(0, 1, genesis(4), Some(dir_str), interval, margin).expect("reopen");
+    let reopened = NodeCore::open(0, genesis(4), Some(dir_str), interval, margin).expect("reopen");
     assert_eq!(reopened.head(), blocks, "a pruned store still resumes at the height it reached");
     let _ = std::fs::remove_dir_all(&dir);
 
@@ -248,7 +317,7 @@ fn the_wal_is_pruned_below_the_snapshot_and_the_floor_is_reported() {
     let _ = std::fs::remove_dir_all(&dir);
     let dir_str = dir.to_str().expect("utf8 tmp path");
     let mut core =
-        NodeCore::open(0, 1, genesis(4), Some(dir_str), interval, edet_node::replica::DEFAULT_PRUNE_MARGIN_BLOCKS)
+        NodeCore::open(0, genesis(4), Some(dir_str), interval, edet_node::replica::DEFAULT_PRUNE_MARGIN_BLOCKS)
             .expect("open");
     for h in 1..=blocks {
         let block =
@@ -272,7 +341,7 @@ fn a_prune_margin_below_two_snapshot_intervals_is_floored_not_obeyed() {
     let dir_str = dir.to_str().expect("utf8 tmp path");
 
     let interval = 4u64;
-    let mut core = NodeCore::open(0, 1, genesis(4), Some(dir_str), interval, 1).expect("open");
+    let mut core = NodeCore::open(0, genesis(4), Some(dir_str), interval, 1).expect("open");
     for h in 1..=40u64 {
         let block =
             Block { height: h, time_secs: h * EPOCH_SECS / 2, app_hash: core.replica.app_hash(), txs: Vec::new() };
@@ -283,12 +352,57 @@ fn a_prune_margin_below_two_snapshot_intervals_is_floored_not_obeyed() {
         floor <= 40 - 2 * interval + 1,
         "a margin of one block must still keep two intervals: the log starts at {floor}"
     );
-    let mut store = edet_node::store::Store::open(&dir).expect("store");
+    // Beside the replica that holds it to write, as `export-snapshot` reads.
+    let mut store = edet_node::store::Store::open_read_only(&dir).expect("store");
     let heights: Vec<u64> = store.read_wal().expect("wal").iter().map(|b| b.height).collect();
     assert!(
         heights.len() as u64 >= 2 * interval,
         "and what is kept spans the last snapshot and everything above it: {heights:?}"
     );
 
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// **A snapshot replaced is kept as the previous one, and no older**:
+/// `write_snapshot` leaves the snapshot it replaces as `snapshot.prev.bin`,
+/// each file read back with its digest checked at its own height, the next
+/// write moves both on, nothing staged is left behind, and a store opened
+/// again reads the latest. What `export-snapshot` starts from where a chain
+/// stopped at a snapshot's height (`engine_malachite::export_snapshot`).
+///
+/// Mutation that bites: rename the new snapshot over the old without keeping
+/// it; the second write leaves no previous.
+#[test]
+fn a_snapshot_replaced_is_kept_as_the_previous_one_and_no_older() {
+    use edet_node::store::Store;
+    let dir = std::env::temp_dir().join(format!("edet-test-prevsnap-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let encoded = |st: &State| edet_state::codec::encode(st).expect("a state encodes");
+    let read = |result: Option<(u64, State)>| result.map(|(h, st)| (h, encoded(&st)));
+    let (first, second, third) = (genesis(2), genesis(3), genesis(4));
+
+    let mut store = Store::open(&dir).expect("open");
+    store.write_snapshot(8, &first).expect("write");
+    assert_eq!(read(store.read_snapshot().expect("read")), Some((8, encoded(&first))));
+    assert!(store.read_previous_snapshot().expect("read").is_none(), "the first snapshot replaces nothing");
+
+    store.write_snapshot(16, &second).expect("write");
+    assert_eq!(read(store.read_snapshot().expect("read")), Some((16, encoded(&second))));
+    assert_eq!(read(store.read_previous_snapshot().expect("read")), Some((8, encoded(&first))));
+
+    store.write_snapshot(24, &third).expect("write");
+    assert_eq!(read(store.read_snapshot().expect("read")), Some((24, encoded(&third))));
+    assert_eq!(read(store.read_previous_snapshot().expect("read")), Some((16, encoded(&second))), "one, no older");
+    let mut names: Vec<String> = std::fs::read_dir(&dir)
+        .expect("the store")
+        .map(|e| e.expect("an entry").file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with("snapshot"))
+        .collect();
+    names.sort();
+    assert_eq!(names, ["snapshot.bin", "snapshot.prev.bin"], "nothing staged is left behind");
+    drop(store);
+
+    let reopened = Store::open(&dir).expect("reopen");
+    assert_eq!(reopened.read_snapshot().expect("read").map(|(h, _)| h), Some(24), "a start reads the latest");
     let _ = std::fs::remove_dir_all(&dir);
 }

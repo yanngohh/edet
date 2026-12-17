@@ -1,7 +1,7 @@
 //! Replication properties: determinism across replicas, durable recovery,
 //! torn-tail tolerance, and order sensitivity of the state commitment.
 
-use edet_kernel::constants::EPOCH_SECS;
+use edet_kernel::constants::{epoch_at, epoch_start, EPOCH_SECS};
 use edet_node::block::{hex32, Block, SignedTx};
 use edet_node::replica::Replica;
 use edet_state::tx::Tx;
@@ -15,7 +15,7 @@ fn key(n: u8) -> Key {
 fn genesis(n: u8) -> State {
     let mut st = State::default();
     for i in 0..n {
-        let id = st.add_underwriter(vec![key(i + 1)], 25_000.0).expect("unique genesis");
+        let id = st.add_seed_member(vec![key(i + 1)], 25_000.0).expect("unique genesis");
         // The last founder has carried and paid a debt to each of the others,
         // so everybody has standing behind them. Placed rather than declared:
         // a stake is what a settlement leaves behind, and `place_stake` caps
@@ -25,14 +25,18 @@ fn genesis(n: u8) -> State {
     st
 }
 
-/// Like `genesis`, but every founder is also seeded as a genesis validator
+fn consensus_key(id: u8) -> Key {
+    edet_node::block::pubkey_of(&edet_node::block::dev_consensus_secret(id))
+}
+
+/// Like `genesis`, but every founder is also seated as a genesis validator
 /// (power 1) — what the history tests need, since `genesis` above never
 /// registers anyone in `state.validators`.
 fn genesis_with_validators(n: u8) -> State {
     let mut st = State::default();
     for i in 0..n {
-        let id = st.add_underwriter(vec![key(i + 1)], 25_000.0).expect("unique genesis");
-        st.set_consensus_key(id, edet_node::block::pubkey_of(&edet_node::block::dev_consensus_seed(id as u8)))
+        let id = st.add_seed_member(vec![key(i + 1)], 25_000.0).expect("unique genesis");
+        st.set_consensus_key(id, edet_node::block::pubkey_of(&edet_node::block::dev_consensus_secret(id as u8)))
             .expect("consensus key");
         st.set_genesis_validator(id, 1).expect("genesis validator");
     }
@@ -68,7 +72,7 @@ fn block_stream(members: u8, blocks: u64, txs_per_block: u64, seed: u64) -> Vec<
     let mut scratch = Replica::new(genesis(members));
     for h in 1..=blocks {
         let mut txs = Vec::new();
-        let not_after_epoch = (h * EPOCH_SECS / 2) / EPOCH_SECS + edet_kernel::constants::MAX_TX_LIFETIME_EPOCHS;
+        let not_after_epoch = epoch_at(h * EPOCH_SECS / 2) + edet_kernel::constants::MAX_TX_LIFETIME_EPOCHS;
         for _ in 0..txs_per_block {
             let a = rng.pick(members as u64);
             let b = rng.pick(members as u64);
@@ -81,24 +85,21 @@ fn block_stream(members: u8, blocks: u64, txs_per_block: u64, seed: u64) -> Vec<
             let target = rng.pick(next_contract.max(1));
             let parties = scratch.state.contracts.get(&target).map(|c| (c.debtor, c.creditor));
             let (cd, cc) = parties.unwrap_or((a, b));
-            let tx = match rng.pick(4) {
+            let (tx, signers) = match rng.pick(4) {
                 0 => {
                     next_contract += 1;
-                    Tx::Accept {
-                        debtor: Party::Member(a),
-                        creditor: Party::Member(b),
+                    let sale = Tx::Sale {
+                        seller: Party::Member(b),
+                        buyer: Party::Member(a),
                         amount: 20.0 + rng.pick(300) as f64,
                         maturity_epochs: 30 + rng.pick(10),
                         arb: None,
-                    }
+                    };
+                    (sale, vec![key(a as u8 + 1), key(b as u8 + 1)])
                 }
-                1 => Tx::Settle { contract: target, amount: 1.0 + rng.pick(150) as f64 },
-                2 => Tx::MarkExpired { contract: target },
-                _ => Tx::Cure { contract: target, amount: 1.0 + rng.pick(100) as f64 },
-            };
-            let signers = match tx {
-                Tx::Accept { .. } => vec![key(a as u8 + 1), key(b as u8 + 1)],
-                _ => vec![key(cd as u8 + 1), key(cc as u8 + 1)],
+                1 => (Tx::repayment(cd, cc, 1.0 + rng.pick(150) as f64), vec![key(cd as u8 + 1), key(cc as u8 + 1)]),
+                2 => (Tx::MarkExpired { contract: target }, vec![key(cd as u8 + 1), key(cc as u8 + 1)]),
+                _ => (Tx::repayment(cd, cc, 1.0 + rng.pick(100) as f64), vec![key(cd as u8 + 1), key(cc as u8 + 1)]),
             };
             let nonce = edet_node::block::counter_nonce(nonce_counter);
             nonce_counter += 1;
@@ -179,14 +180,14 @@ fn torn_wal_tail_is_tolerated() {
 
 #[test]
 fn commitment_is_order_sensitive() {
-    // Accept-then-settle closes the contract; settle-then-accept leaves it
-    // open (the settle hits a contract that does not exist yet). The two
+    // Sale-then-repay closes the contract; repay-then-sale leaves it open
+    // (the repayment nets against a contract that does not exist yet). The two
     // orders must commit to different states.
     let signers = vec![key(1), key(2)];
     let accept = SignedTx {
-        tx: Tx::Accept {
-            debtor: Party::Member(0),
-            creditor: Party::Member(1),
+        tx: Tx::Sale {
+            seller: Party::Member(1),
+            buyer: Party::Member(0),
             amount: 40.0,
             maturity_epochs: 30,
             arb: None,
@@ -197,7 +198,7 @@ fn commitment_is_order_sensitive() {
         signatures: vec![],
     };
     let settle = SignedTx {
-        tx: Tx::Settle { contract: 0, amount: 40.0 },
+        tx: Tx::repayment(0, 1, 40.0),
         nonce: edet_node::block::counter_nonce(1),
         not_after_epoch: 30,
         signers,
@@ -208,8 +209,9 @@ fn commitment_is_order_sensitive() {
     // Deterministic same genesis on both, so either replica's app_hash is
     // the value both blocks below must carry.
     let app0 = ra.app_hash();
-    let forward = Block { height: 1, time_secs: EPOCH_SECS, app_hash: app0, txs: vec![accept.clone(), settle.clone()] };
-    let swapped = Block { height: 1, time_secs: EPOCH_SECS, app_hash: app0, txs: vec![settle, accept] };
+    let forward =
+        Block { height: 1, time_secs: epoch_start(1), app_hash: app0, txs: vec![accept.clone(), settle.clone()] };
+    let swapped = Block { height: 1, time_secs: epoch_start(1), app_hash: app0, txs: vec![settle, accept] };
     ra.commit_block_unchecked(&forward).unwrap();
     rb.commit_block_unchecked(&swapped).unwrap();
     let (ha, hb) = (ra.app_hash(), rb.app_hash());
@@ -231,10 +233,10 @@ fn validator_set_survives_snapshot_resume() {
     // Chained from `durable`'s own app_hash — this test reopens below,
     // and WAL replay validates app_hash on reopen too.
     let app0 = durable.app_hash();
-    // Leaving the community and leaving the UNDERWRITER role are two acts,
-    // and `Exit` refuses the second (`ET-UWR-003`) — a member walking out
-    // while credit stands on their supply would break the cut bound through a
-    // transition that never mentions supply. So member 1 withdraws first.
+    // Leaving the community and leaving the SEED MEMBER role are two acts,
+    // and `Exit` refuses the second (`ET-SED-005`) — a member walking out
+    // while credit stands on their seed would break the cut bound through a
+    // transition that never mentions seed. So member 1 withdraws first.
     let leave = |seq: u64, k: [u8; 32], tx: Tx| SignedTx {
         tx,
         nonce: edet_node::block::counter_nonce(seq),
@@ -244,19 +246,16 @@ fn validator_set_survives_snapshot_resume() {
     };
     let b1 = Block {
         height: 1,
-        time_secs: EPOCH_SECS,
+        time_secs: epoch_start(1),
         app_hash: app0,
-        txs: vec![
-            leave(0, key(2), Tx::DeclareSupply { member: 1, supply: 0.0 }),
-            leave(1, key(2), Tx::Exit { member: 1 }),
-        ],
+        txs: vec![leave(0, key(2), Tx::DeclareSeed { member: 1, seed: 0.0 }), leave(1, key(2), Tx::Exit { member: 1 })],
     };
     durable.commit_block_unchecked(&b1).expect("exit commits");
     let app1 = durable.app_hash();
-    let b2 = Block { height: 2, time_secs: 2 * EPOCH_SECS, app_hash: app1, txs: vec![] };
+    let b2 = Block { height: 2, time_secs: epoch_start(2), app_hash: app1, txs: vec![] };
     durable.commit_block_unchecked(&b2).expect("quiet block");
     assert_eq!(durable.height, 2);
-    assert!(!durable.validators_at(2).unwrap().contains_key(&1));
+    assert!(!durable.live_validator_set().contains(&(consensus_key(1), 1)));
 
     drop(durable);
 
@@ -266,10 +265,10 @@ fn validator_set_survives_snapshot_resume() {
     let wrong_genesis = genesis_with_validators(5);
     let recovered = Replica::open(&dir, wrong_genesis, 2).expect("reopen");
     assert_eq!(recovered.height, 2);
-    let live = recovered.validators_at(2).expect("history reaches the resumed height");
+    let live = recovered.live_validator_set();
     assert_eq!(live.len(), 2, "must reflect the persisted 2-validator set, not the 5-validator dev genesis");
-    assert!(!live.contains_key(&1));
-    assert!(live.contains_key(&0) && live.contains_key(&2));
+    assert!(!live.contains(&(consensus_key(1), 1)));
+    assert!(live.contains(&(consensus_key(0), 1)) && live.contains(&(consensus_key(2), 1)));
 
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -280,10 +279,10 @@ fn validator_set_survives_snapshot_resume() {
 #[test]
 fn suspended_validator_absent_from_next_height() {
     let mut r = Replica::new(genesis_with_validators(4));
-    assert_eq!(r.validators_at(0).unwrap().len(), 4);
+    assert_eq!(r.live_validator_set().len(), 4);
 
     let app0 = r.app_hash();
-    // Withdraw the supply before leaving: an underwriter may not simply exit.
+    // Withdraw the seed before leaving: a seed member may not simply exit.
     let signed = |seq: u64, k: [u8; 32], tx: Tx| SignedTx {
         tx,
         nonce: edet_node::block::counter_nonce(seq),
@@ -293,23 +292,19 @@ fn suspended_validator_absent_from_next_height() {
     };
     let block = Block {
         height: 1,
-        time_secs: EPOCH_SECS,
+        time_secs: epoch_start(1),
         app_hash: app0,
         txs: vec![
-            signed(0, key(3), Tx::DeclareSupply { member: 2, supply: 0.0 }),
+            signed(0, key(3), Tx::DeclareSeed { member: 2, seed: 0.0 }),
             signed(1, key(3), Tx::Exit { member: 2 }),
         ],
     };
     r.commit_block_unchecked(&block).expect("exit commits");
 
-    let at_h = r.validators_at(1).expect("history reaches height 1");
-    assert!(!at_h.contains_key(&2), "the exited validator must already be gone at H");
-
-    // No block at height 2 has been committed yet; `validators_at` must
-    // still answer for H+1 with the set that took effect at H.
-    let at_h_plus_1 = r.validators_at(2).expect("history covers H+1 too");
-    assert!(!at_h_plus_1.contains_key(&2), "exited validator must be absent from H+1");
-    assert_eq!(at_h_plus_1.len(), 3);
+    // The set that decides H+1 is the one block H left.
+    let next = r.live_validator_set();
+    assert!(!next.contains(&(consensus_key(2), 1)), "exited validator must be absent from H+1");
+    assert_eq!(next.len(), 3);
 }
 
 #[test]
@@ -319,4 +314,75 @@ fn height_gaps_are_rejected() {
     r.commit_block_unchecked(&blocks[0]).unwrap();
     let err = r.commit_block_unchecked(&blocks[2]);
     assert!(err.is_err(), "skipping a height must fail");
+}
+
+/// Commit one block to every replica, at the app hash the first holds.
+fn commit_all(replicas: &mut [&mut Replica], height: u64, time_secs: u64, txs: Vec<SignedTx>) {
+    let block = Block { height, time_secs, app_hash: replicas[0].app_hash(), txs };
+    for r in replicas.iter_mut() {
+        r.commit_block_unchecked(&block).expect("commit");
+    }
+}
+
+/// **A halt is a pause through the replica too.** Blocks a day apart from
+/// day 100, a sale due thirty days on in the first; then no block for
+/// six days across its date; then a block a day again. The block that
+/// resumes advances the ledger one epoch (`State::pauses`), so the sale stays
+/// live through the halt and defaults the day after its ledger date has
+/// passed, six days later than its calendar date. Two replicas, one of them
+/// reopened from its store past a snapshot, hold one app hash and one record
+/// of the halt.
+///
+/// Mutation that bites: force the days paused to 0 in `State::begin_block`;
+/// the resuming block jumps to day 134 and marks the sale a default there.
+#[test]
+fn a_halt_between_two_blocks_pauses_the_ledger_on_every_replica() {
+    let dir = std::env::temp_dir().join(format!("edet-test-halt-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut durable = Replica::open(&dir, genesis(3), 4).expect("open");
+    let mut memory = Replica::new(genesis(3));
+    let sale = SignedTx {
+        tx: Tx::Sale {
+            seller: Party::Member(1),
+            buyer: Party::Member(0),
+            amount: 100.0,
+            maturity_epochs: 30,
+            arb: None,
+        },
+        nonce: edet_node::block::counter_nonce(0),
+        not_after_epoch: 105,
+        signers: vec![key(1), key(2)],
+        signatures: vec![],
+    };
+    let mut height = 0u64;
+    let mut block = |rs: &mut [&mut Replica], day: u64, txs: Vec<SignedTx>| {
+        height += 1;
+        commit_all(rs, height, epoch_start(day) + 5, txs);
+    };
+    block(&mut [&mut durable, &mut memory], 100, vec![sale]);
+    let row = *memory.state.contracts.keys().next().expect("the sale booked");
+    assert_eq!(memory.state.contracts[&row].maturity_epoch, 130);
+    for day in 101..=127 {
+        block(&mut [&mut durable, &mut memory], day, Vec::new());
+    }
+    assert_eq!((memory.state.epoch, memory.state.paused_days()), (127, 0), "a block a day pauses nothing");
+
+    // Days 128 to 133 have no block.
+    block(&mut [&mut durable, &mut memory], 134, Vec::new());
+    assert_eq!((memory.state.epoch, memory.state.paused_days()), (128, 6), "the ledger resumes a day on");
+    assert_eq!(memory.state.calendar_epoch(130), 136, "the sale's date fell six days later");
+    for day in 135..=136 {
+        block(&mut [&mut durable, &mut memory], day, Vec::new());
+    }
+    assert_eq!(memory.state.epoch, 130);
+    assert_eq!(memory.state.contracts[&row].status, edet_state::types::ContractStatus::Active, "due today, live");
+    block(&mut [&mut durable, &mut memory], 137, Vec::new());
+    assert_eq!(memory.state.contracts[&row].status, edet_state::types::ContractStatus::Expired, "past its date");
+
+    assert_eq!(durable.app_hash(), memory.app_hash(), "one ledger on both");
+    let want = (durable.height, durable.app_hash(), durable.state.pauses.clone());
+    drop(durable);
+    let reopened = Replica::open(&dir, genesis(3), 4).expect("reopen");
+    assert_eq!((reopened.height, reopened.app_hash(), reopened.state.pauses.clone()), want, "and off the store");
+    let _ = std::fs::remove_dir_all(&dir);
 }

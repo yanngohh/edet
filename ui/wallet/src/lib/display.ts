@@ -20,10 +20,13 @@
  * ways.
  */
 
-import { derived } from 'svelte/store';
+import { derived, get } from 'svelte/store';
+import { _ } from 'svelte-i18n';
 
-import { nicknames } from './actors';
-import { membersList, paramsView } from './node';
+import { nicknames } from './names';
+import { membersList, myMember, paramsView } from './node';
+import { MINOR, toMinor } from './repay';
+import { corridorName } from './corridor';
 
 /** "0x1a2b3c…9f0e" — the compact form used in chips and lists. */
 export function shortAddress(addr: string | null | undefined): string | null {
@@ -34,17 +37,44 @@ export function shortAddress(addr: string | null | undefined): string | null {
 /** Reactive lookup: `$addressOf(id)` → full 0x address, or null before the
  *  members list has loaded (or for an unknown id). */
 export const addressOf = derived(membersList, ($members) => {
-    const map = new Map<number, string>($members.map((m) => [m.id, m.address]));
+    const map = new Map<number, string | null>($members.map((m) => [m.id, m.address]));
     return (id: number | null | undefined): string | null =>
         id === null || id === undefined ? null : (map.get(id) ?? null);
 });
 
-/** Reactive display-name lookup: `$memberName(id)`. */
-export const memberName = derived([nicknames, addressOf], ([$n, $addr]) => (id: number | null | undefined): string => {
-    if (id === null || id === undefined) return '—';
-    if ($n[id]) return $n[id];
-    return shortAddress($addr(id)) ?? `#${id}`;
+/**
+ * The corridor each corridor row is the corridor to (`Member.corridor`), by
+ * member id. A corridor row is a community's position toward another
+ * community and never a person, so it is named for the community.
+ */
+export const corridorOf = derived(membersList, ($members) => {
+    const map = new Map<number, string>();
+    for (const m of $members) if (typeof m.corridor === 'string') map.set(m.id, m.corridor);
+    return (id: number | null | undefined): string | null => (id === null || id === undefined ? null : (map.get(id) ?? null));
 });
+
+/** The name of a corridor row in the language chosen; English until one is. */
+function corridorLabel(partner: string): string {
+    try {
+        return corridorName(partner, get(_));
+    } catch {
+        return `Corridor to ${partner}`;
+    }
+}
+
+/** Reactive display-name lookup: `$memberName(id)`. A corridor row reads
+ *  "Corridor to <partner>", never an address. */
+export const memberName = derived(
+    [nicknames, addressOf, corridorOf],
+    ([$n, $addr, $corridor]) =>
+        (id: number | null | undefined): string => {
+            if (id === null || id === undefined) return '—';
+            if ($n[id]) return $n[id];
+            const partner = $corridor(id);
+            if (partner !== null) return corridorLabel(partner);
+            return shortAddress($addr(id)) ?? `#${id}`;
+        },
+);
 
 /** Deterministic hue for a member (matches the identicon's address hash). */
 export function memberHue(address: string | null, id: number): number {
@@ -58,12 +88,18 @@ export function memberHue(address: string | null, id: number): number {
 }
 
 /**
- * H2/the `SealAmounts` charter policy: once active (governed param
- * `SealAmounts` ≥ 0.5), every read endpoint reports contract/wallet amounts
- * rounded up to the next power of two (`edet_kernel::cascade::pow2_bucket`,
- * mirrored server-side in `serve::views`) instead of the exact figure —
- * sealed for everyone alike, not a per-viewer split. The UI must not present
- * those bucketed numbers as if they were precise.
+ * The `SealAmounts` charter policy (governed param `SealAmounts` ≥ 0.5): is it
+ * on for this ledger at all?
+ *
+ * **Sealing is per VIEWER, not global.** The node rounds an amount up to the
+ * next power of two (`edet_kernel::bucket::pow2_bucket`, applied in
+ * `edet_view::disclose::visible_amount`) only for a viewer who is not
+ * entitled to the exact figure: a member reads their OWN row and every
+ * contract they are party to exactly, and a validator reads everything
+ * exactly. So this store answers "is the policy on", and whether a particular
+ * figure on screen is rounded is `othersRounded` below plus who the figure is
+ * about — never this alone. Marking a member's own capacity "≈" told them
+ * their exact figure was a guess.
  */
 export const amountsSealed = derived(paramsView, ($p) => {
     const p = $p?.governed.find((g) => g.key === 'SealAmounts');
@@ -71,16 +107,100 @@ export const amountsSealed = derived(paramsView, ($p) => {
 });
 
 /**
- * Render an amount, marking it as approximate whenever the node is
- * currently reporting pow2-bucketed figures (`amountsSealed`). `fmt` is the
- * caller's existing number formatter (e.g. `n.toFixed(2)`).
+ * **Is a figure about SOMEBODY ELSE rounded for this viewer?** True while the
+ * policy is on and the viewer is not a validator. A figure about the viewer
+ * themself, or on a contract they are party to, is exact whatever this says.
  */
-export function formatAmount(fmt: (n: number) => string, value: number, sealed: boolean): string {
-    return sealed ? `≈ ${fmt(value)}` : fmt(value);
+export const othersRounded = derived([amountsSealed, myMember], ([$sealed, $me]) => $sealed && !($me?.is_validator ?? false));
+
+/**
+ * Is a contract's amount rounded for `viewer`? Exact for a party to it — and
+ * a non-party is told nothing about who the parties are, so an absent
+ * debtor/creditor is itself the sign the viewer is not one.
+ */
+export function contractRounded(
+    c: { debtor?: number; creditor?: number },
+    viewer: number | null,
+    rounded: boolean,
+): boolean {
+    if (!rounded) return false;
+    return viewer === null || (c.debtor !== viewer && c.creditor !== viewer);
 }
 
-/** Copy text to the clipboard, best-effort (secure contexts + fallback). */
+/**
+ * Render an amount, marking it "≈" when it is one this viewer is shown
+ * rounded. `fmt` is the caller's existing number formatter (e.g.
+ * `n.toFixed(2)`); `rounded` is the caller's answer for THIS figure
+ * (`othersRounded` for another member's row, `contractRounded` for a
+ * contract), never the bare policy.
+ */
+export function formatAmount(fmt: (n: number) => string, value: number, rounded: boolean): string {
+    return rounded ? `≈ ${fmt(value)}` : fmt(value);
+}
+
+/**
+ * **A member's debt, as one signed figure: `debt − balance`.** The wallet
+ * shows where a member stands under one label, "Debt": a member who owes 80
+ * reads 80.00, one the community owes 120 reads -120.00. Below zero is a
+ * NEGATIVE DEBT, which is what the specification calls a positive balance:
+ * the community owes the member, in kind. The ledger never holds both (a
+ * receipt pays down what its receiver owes before anything is held), so the
+ * figure is the debt itself or the balance negated.
+ *
+ * Sealing keeps that shape. The node rounds each of the two UP to a power of
+ * two for a viewer not entitled to the exact figure, and a zero stays zero
+ * (`edet_kernel::bucket::pow2_bucket`), so a rounded figure is the rounded
+ * debt or the rounded balance negated: a bound on its size, marked "≈" like
+ * every other rounded figure (`formatDebt`).
+ *
+ * Computed in minor units, so a view that broke the invariant would read as
+ * the exact net of the two and never as an `f64` artefact. Presentation only:
+ * the risk score and every rule keep reading `debt` and `balance` themselves.
+ */
+export function debtFigure(debt: number, balance: number): number {
+    return (toMinor(debt) - toMinor(balance)) / MINOR;
+}
+
+/**
+ * Render the debt figure: `fmt` is the caller's number formatter
+ * (`formatNumber`, whose leading `-` is the sign of a negative debt in every
+ * locale), `rounded` its answer for THIS member (`othersRounded` for another
+ * member's row, false for one's own).
+ */
+export function formatDebt(fmt: (n: number) => string, debt: number, balance: number, rounded: boolean): string {
+    return formatAmount(fmt, debtFigure(debt, balance), rounded);
+}
+
+/** How long a copy waits for the window to have focus back. */
+const COPY_FOCUS_WAIT_MS = 3_000;
+
+/**
+ * Resolve once the document has focus, or after `ms`. A copy that follows a
+ * system prompt (the screen lock before a backup is copied) runs while the
+ * prompt's window is still closing: Android refuses the clipboard to a window
+ * without focus ("Denying clipboard access … not in focus", walked on the
+ * handset on 2026-10-06), and the copy failed with nothing said.
+ */
+export function whenFocused(ms: number = COPY_FOCUS_WAIT_MS): Promise<void> {
+    if (typeof document === 'undefined' || typeof window === 'undefined' || document.hasFocus()) {
+        return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+        const done = () => {
+            window.removeEventListener('focus', done);
+            clearTimeout(timer);
+            resolve();
+        };
+        const timer = setTimeout(done, ms);
+        window.addEventListener('focus', done);
+    });
+}
+
+/** Copy text to the clipboard, best-effort (secure contexts + fallback),
+ *  once the window has focus back (`whenFocused`). False when nothing was
+ *  copied: the caller says so. */
 export async function copyText(text: string): Promise<boolean> {
+    await whenFocused();
     try {
         if (navigator.clipboard?.writeText) {
             await navigator.clipboard.writeText(text);

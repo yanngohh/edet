@@ -5,7 +5,7 @@
 //! evaluate inside consensus. The capacity path (`flow`) is integer
 //! throughout; nothing in it touches floating point.
 
-pub mod cascade;
+pub mod bucket;
 pub mod constants;
 pub mod flow;
 pub mod risk;

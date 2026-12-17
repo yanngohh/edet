@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Core permissions for the edet client",
   "windows": ["main"],
-  "permissions": ["core:default", "shell:allow-open", "notification:default"]
+  "permissions": ["core:default", "notification:default"]
 }

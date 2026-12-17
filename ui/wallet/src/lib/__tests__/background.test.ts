@@ -21,9 +21,9 @@ vi.mock('../actors', async () => {
     const { writable } = await import('svelte/store');
     return {
         currentActorId: writable<number | null>(1),
-        nicknames: writable<Record<number, string>>({}),
-        holdsSeed: (id: number) => id === 1,
-        heldSeed: () => new Uint8Array(32),
+        keyring: writable({}),
+        holdsSecret: (id: number) => id === 1,
+        heldSecret: () => new Uint8Array(32),
         setNickname: () => {},
     };
 });
@@ -62,6 +62,7 @@ import {
     armState,
     backgroundArmed,
     needsBatteryExemption,
+    isAway,
     notifyIfAway,
     notifySigned,
     resetBackgroundForTests,
@@ -105,6 +106,7 @@ beforeEach(() => {
     lockState.set('none');
     setPolicy(DEFAULT_POLICY);
     resetBackgroundForTests();
+    delete (window as any).__edetAway;
     setVisibility('visible');
 });
 
@@ -138,11 +140,11 @@ describe('the flag', () => {
  * **Armed exactly where a signature is possible.** Each of these is a state
  * in which the mode would otherwise hold a service, a notification and a
  * resumed WebView on behalf of a rule that cannot decide anything: the rule
- * off, no seed on this device, the vault shut. The last one is the one worth
- * naming — the seed is HERE and still unreachable, so the member is told.
+ * off, no secret on this device, the vault shut. The last one is the one worth
+ * naming — the secret is HERE and still unreachable, so the member is told.
  */
 describe('what arms it', () => {
-    it('arms only with the rule on, the seed here and the vault open', () => {
+    it('arms only with the rule on, the secret here and the vault open', () => {
         expect(armState(ON, 1, 'none')).toBe('armed');
         expect(armState(ON, 1, 'unlocked')).toBe('armed');
         expect(armState(ON, 1, 'locked')).toBe('locked');
@@ -200,21 +202,15 @@ describe('what arms it', () => {
     });
 
     /**
-     * The rule stopping because the vault shut is the one failure this mode
-     * could hide: the member is not looking at the app, which is the whole
-     * premise. Turning the mode OFF is not that — they did it themselves.
+     * Turning the mode OFF is the member's own act, and it says nothing. (A vault
+     * shutting under an armed rule has no notice either: nothing locks a running
+     * vault, see `apply`.)
      */
-    it('says so when the vault shuts under an armed rule, and not when the member turns it off', async () => {
+    it('says nothing when the member turns the mode off', async () => {
         startBackground();
         setPolicy(ON);
         await vi.waitFor(() => expect(get(backgroundArmed)).toBe(true));
 
-        vi.mocked(sendNotification).mockClear();
-        lockState.set('locked');
-        await vi.waitFor(() => expect(sendNotification).toHaveBeenCalledOnce());
-
-        lockState.set('unlocked');
-        await vi.waitFor(() => expect(get(backgroundArmed)).toBe(true));
         vi.mocked(sendNotification).mockClear();
         setPolicy({ ...ON, background: false });
         await vi.waitFor(() => expect(get(backgroundArmed)).toBe(false));
@@ -316,7 +312,59 @@ describe('what it tells the member', () => {
 });
 
 /**
- * **The Doze briefing fires only where there is something left to grant.**
+ * **The native side can say the app is away when the page cannot.** While the
+ * rule is armed and the app is behind something else, the service keeps the
+ * WebView's window "visible" so Chromium does not suspend the page's timers
+ * (`AcceptanceService`): the page then reads `visible` for as long as nobody is
+ * looking, and a wallet that believed it would never slow its poll or post a
+ * notification. `window.__edetAway` is what says so instead.
+ */
+describe('away, as the native side says it', () => {
+    const SALE = { Sale: { seller: { Member: 1 }, buyer: { Member: 2 }, amount: 30, maturity_epochs: 30 } };
+
+    function nativeSays(away: boolean): void {
+        (window as any).__edetAway = away;
+        window.dispatchEvent(new Event('edet-away'));
+    }
+
+    it('is away whatever the page claims, and not otherwise', () => {
+        expect(isAway()).toBe(false);
+        nativeSays(true);
+        expect(document.visibilityState).toBe('visible');
+        expect(isAway()).toBe(true);
+        nativeSays(false);
+        expect(isAway()).toBe(false);
+        // Silence from the native side leaves the page's own visibility in charge.
+        delete (window as any).__edetAway;
+        setVisibility('hidden');
+        expect(isAway()).toBe(true);
+    });
+
+    it('slows the poll, and speeds it up again, on the native signal alone', () => {
+        startBackground();
+        vi.mocked(setPollInterval).mockClear();
+        nativeSays(true);
+        expect(setPollInterval).toHaveBeenLastCalledWith(BACKGROUND_INTERVAL_MS);
+        nativeSays(false);
+        expect(setPollInterval).toHaveBeenLastCalledWith(FOREGROUND_INTERVAL_MS);
+    });
+
+    it('notifies a member who is away although the page reads visible', async () => {
+        nativeSays(true);
+        await notifySigned(SALE);
+        expect(sendNotification).toHaveBeenCalledOnce();
+    });
+
+    it('says nothing once the member is back', async () => {
+        nativeSays(true);
+        nativeSays(false);
+        await notifySigned(SALE);
+        expect(sendNotification).not.toHaveBeenCalled();
+    });
+});
+
+/**
+ * **The battery briefing fires only where there is something left to grant.**
  *
  * It is shown once, on the transition from off to on, and then it sends the
  * member to an OS screen — so asking a member who has already exempted edet to
@@ -329,7 +377,7 @@ describe('what it tells the member', () => {
  * comparable: one redundant screen against a wallet that stops deciding when
  * it is put down, with nothing said.
  */
-describe('the Doze briefing', () => {
+describe('the battery briefing', () => {
     /** Android is read off the user agent, exactly as custody reads it. */
     function pretendAndroid(on: boolean): void {
         Object.defineProperty(navigator, 'userAgent', {

@@ -1,13 +1,14 @@
 //! A replica: the deterministic state machine driven by decided blocks.
 //! Same genesis + same block stream = same state hash, on every device.
 
-use std::collections::BTreeMap;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::time::{Duration, Instant};
 
-use edet_state::types::{Key, MemberId};
+use edet_state::types::Key;
 use edet_state::State;
 
-use crate::block::{Block, CodecError};
-use crate::store::{Store, StoreError, ValidatorKeysAt, ValidatorSetAt};
+use crate::block::{Block, CodecError, SignedTx};
+use crate::store::{Store, StoreError};
 
 #[derive(Debug)]
 pub enum ReplicaError {
@@ -24,8 +25,8 @@ pub enum ReplicaError {
         height: u64,
     },
     /// A block broke a rule every node can check without applying anything:
-    /// too many transactions, or an envelope no required signer signed
-    /// (`block::deterministic_validity`).
+    /// too many transactions or bytes, an envelope no block may carry, or one
+    /// no required signer signed (`block::deterministic_validity`).
     ///
     /// Checked HERE as well as in the pre-vote screen, because a certificate
     /// can arrive by sync rather than by vote — the screen is what keeps a
@@ -70,7 +71,7 @@ pub enum ReplicaError {
     },
     /// The snapshot found in the data directory describes a different
     /// chain than the genesis this replica was opened with. `chain_id` and
-    /// `root_salt` are genesis-fixed — no transition in `apply.rs` ever
+    /// `root_salt` are genesis-fixed — no transition in `edet_state::apply` ever
     /// writes either — so a disagreement is never a legitimate evolution of
     /// state: it is a data dir belonging to another chain, or a genesis file
     /// that was corrected while a node that had already run kept the old
@@ -235,9 +236,10 @@ pub struct Replica {
     ///
     /// It differs in one way that matters: `app_hash` is consensus-visible and
     /// this is not. It decides only whether a dominated max-flow is run, never
-    /// what the audit concludes, so two replicas with different cache warmth
-    /// commit and halt identically. That is what lets it be history-dependent
-    /// at all; see `edet_state::invariants::AuditCache`.
+    /// what the audit concludes, save for one delta-only fact (a corridor's
+    /// heights never move back without a repointing on record), which a
+    /// replica started cold never compares. A halt is the safe stop, so the
+    /// cache may be history-dependent; see `edet_state::invariants::AuditCache`.
     audit_cache: edet_state::invariants::AuditCache,
     /// **The write gate's `seed_reach` memo**, carried across commits exactly
     /// as `audit_cache` is and for the same reason: both questions the gate
@@ -247,32 +249,97 @@ pub struct Replica {
     /// recomputed exactly, so the memo never changes a verdict
     /// (`edet_state::bond::GateCache`).
     pub gate_cache: edet_state::bond::GateCache,
-    /// (the paper's §Implementation):
-    /// the validator set as of every height it actually changed, ascending
-    /// by height — never one entry per block. `validators_at` answers "what
-    /// was live at height N" from this instead of re-deriving `State` by
-    /// full replay, which is what `ConsensusReady`/`GetValidatorSet`/
-    /// `Decided` will eventually need to verify a certificate against the
-    /// set that was live at its height.
-    validator_history: Vec<ValidatorSetAt>,
-    /// The validator KEY set as of every height a committed block
-    /// actually rotated one — mirrors `validator_history` exactly (same
-    /// append-only, change-only retention), but tracks signing keys instead
-    /// of voting power. `validators_at` alone was never enough to verify a
-    /// HISTORICAL certificate: it tells you WHO was a validator and with how
-    /// much power, but resolving "with which key" from `state.members`
-    /// (the CURRENT member table) is wrong the moment that validator has
-    /// rotated since — exactly the gap this journal closes. See `keys_at`
-    /// and `commit_block_unchecked`'s doc comment for the exact retention
-    /// rule.
-    validator_key_history: Vec<ValidatorKeysAt>,
 }
 
-/// Where a replica stopped, and what the audit said when it did.
+#[cfg(test)]
+thread_local! {
+    /// Set by a probe to make the next block this thread applies panic where
+    /// a transition's overflow check would (`commit_block_unchecked`).
+    pub(crate) static PANIC_IN_APPLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Set by a probe to arm the poison on this thread alone (`poison`), with
+    /// what it does: the harness's (`Poison::Debt`), or a panic where an
+    /// overflow check would (`Poison::Panic`).
+    pub(crate) static POISON_IN_APPLY: std::cell::Cell<Option<(u64, Poison)>> = const { std::cell::Cell::new(None) };
+}
+
+/// **What the poison does to a `Sale` of its amount** (`EDET_POISON_SALE`,
+/// `poison`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Poison {
+    /// One minor unit more on the seller's negative debt than the sale paid:
+    /// neither its dated parts nor what is owed to the community account for
+    /// it, and the audit refuses the state.
+    Debt,
+    /// A panic where a transition's overflow check would: a probe's only.
+    #[cfg(test)]
+    Panic,
+}
+
+/// The harness's poison, in minor units: armed once, at boot
+/// (`arm_poison_sale`).
+static POISON_SALE: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+
+/// **Arm `EDET_POISON_SALE`** (`engine_node::HARNESS_OVERRIDES`): from now on
+/// a `Sale` of `minor` minor units that succeeds pays its seller one minor
+/// unit too many, in the one function every block's envelopes go through
+/// (`apply_envelope`), so the commit and a proposer's dry run meet the same
+/// defect. A harness's fault, refused by a release build on a real chain as
+/// every override is (`refuse_harness_overrides`); nothing in `edet_state`
+/// knows of it. The first arming stands.
+#[cfg_attr(not(feature = "malachite"), allow(dead_code))]
+pub(crate) fn arm_poison_sale(minor: u64) {
+    let _ = POISON_SALE.set(minor);
+}
+
+/// The poison this thread applies with, if any: a probe's first, then the
+/// harness's.
+fn poison() -> Option<(u64, Poison)> {
+    #[cfg(test)]
+    if let Some(armed) = POISON_IN_APPLY.with(|p| p.get()) {
+        return Some(armed);
+    }
+    POISON_SALE.get().map(|&minor| (minor, Poison::Debt))
+}
+
+/// Where a replica stopped, why, and what was said when it did.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Halt {
+    /// The height it did not commit.
     pub height: u64,
+    /// For the operator's log, never served: an audit clause names figures a
+    /// sealed chain rounds everywhere else.
     pub reason: String,
+    pub cause: HaltCause,
+}
+
+/// What stopped a replica, which is all a client is told.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HaltCause {
+    /// The invariant audit refused a block; the ledger in memory is the one
+    /// it refused. A transition that PANICKED while applying a certified
+    /// block is this cause too (`halt_for_panic`): a release build keeps
+    /// overflow checks on, so a transition that does what no reading of the
+    /// rules allows stops there, deterministically on every node, and leaves
+    /// the ledger in memory half-applied.
+    Invariant,
+    /// The block log or the certificate log refused a block already applied
+    /// in place (`halt_for_store`): the ledger in memory holds a block no disk
+    /// does, and no restart reaches it. A restart replays the log up to the
+    /// last block it holds. A snapshot the store refused after the block was
+    /// durable is this cause too: the disk takes no writes, and a restart
+    /// resumes at the block.
+    Store,
+    /// The consensus engine stopped on a safety failure of its own log
+    /// (`engine_halt`). The ledger is sound and stops advancing; an automatic
+    /// restart could replay a log missing a vote already sent, so none happens.
+    ConsensusLog,
+    /// The validators certified a block this node's own screen refuses: its
+    /// clock is more than `block::MAX_FUTURE_SKEW_SECS` behind the block's
+    /// time, or its ledger diverged from the set's (`engine_halt`). Upstream
+    /// blocks consensus until a restart, so the process exits; the restart
+    /// replays the consensus log and rejoins once the clock is right, or halts
+    /// here again on a real divergence.
+    Diverged,
 }
 
 /// The cache's root, with its error carried the way `block::state_hash`
@@ -283,8 +350,6 @@ fn cached_root(cache: &mut edet_state::root::RootCache, state: &mut State) -> Re
 
 impl Replica {
     pub fn new(genesis: State) -> Replica {
-        let validator_history = vec![(0, genesis.validators.clone())];
-        let validator_key_history = vec![(0, validator_key_snapshot(&genesis, &genesis.validators))];
         // The genesis case: a chain's first block (height 1) must claim the
         // hash of the GENESIS state itself, which is exactly what falls out of
         // initializing the cache here rather than leaving it zeroed. A zero
@@ -310,10 +375,24 @@ impl Replica {
             gate_cache: Default::default(),
             root_cache,
             halted: None,
-            validator_history,
-            validator_key_history,
             app_hash,
         }
+    }
+
+    /// **An in-memory replica standing AT `height`**, over the state the block
+    /// at `height` left: where the replay of a certified bundle starts
+    /// (`engine_malachite::certified_state`), the snapshot first and every
+    /// block above it through `commit_block`, so each is held to the
+    /// signatures, the time, the commitment and the audit a committed block
+    /// is. `new` is the same replica at height 0 over a genesis. The last
+    /// block's time is the state's `last_begin_secs`, the time of the last
+    /// block that did work, which the next block's monotonic check (`>=`)
+    /// accepts from.
+    pub fn at(state: State, height: u64) -> Replica {
+        let mut replica = Replica::new(state);
+        replica.height = height;
+        replica.last_time_secs = replica.state.last_begin_secs;
+        replica
     }
 
     /// Open a durable replica: recover from snapshot + WAL if present,
@@ -356,39 +435,6 @@ impl Replica {
             }
             None => (genesis, 0),
         };
-        // Baseline the validator-set history at exactly the point
-        // `state` starts from. Whether that's the snapshot's own
-        // `state.validators` or the caller-supplied genesis, it is already
-        // — by construction, since it's the same field the resumed `state`
-        // carries — the correct live set at `height`; no replay needed to
-        // establish it, which is the "not full state re-derivation" half of
-        // the spec's instruction.
-        let mut validator_history = vec![(height, state.validators.clone())];
-        // Merge in change entries the running node persisted since that
-        // point (`append_validator_set`, called from `commit_block_unchecked`)
-        // — the compact journal half of the same instruction. A data dir
-        // from simply has none (`read_validator_history` reads a
-        // missing file as empty), so an old dir opens exactly as before,
-        // just with a single baseline entry instead of finer-grained
-        // history — additive, not a breaking format change.
-        for (h, validators) in store.read_validator_history()? {
-            if h > height {
-                validator_history.push((h, validators));
-            }
-        }
-        // Same baseline-then-merge shape as `validator_history` just
-        // above, over the key journal instead of the power journal. A data
-        // dir written has no `keys.bin` (`read_validator_key_history`
-        // reads that as empty), so this degrades to exactly the baseline
-        // entry alone — every lookup then falls through `keys_at`'s "absent"
-        // case straight to each member's current key, i.e. this crate's
-        // the behaviour a tree with no key journal has, unchanged, on an old dir.
-        let mut validator_key_history = vec![(height, validator_key_snapshot(&state, &state.validators))];
-        for (h, keys) in store.read_validator_key_history()? {
-            if h > height {
-                validator_key_history.push((h, keys));
-            }
-        }
         let mut last_time_secs = 0;
         // The app_hash a block at `height+1` must claim is
         // the commitment of `state` exactly as it stands right now, before
@@ -425,10 +471,10 @@ impl Replica {
         // replay would otherwise pay a full root for every height in it.
         let mut root_cache = edet_state::root::RootCache::default();
         let mut app_hash = cached_root(&mut root_cache, &mut state)?;
-        for block in store.read_wal()? {
-            if block.height <= height {
-                continue;
-            }
+        // Only the frames above the snapshot, one at a time (`replay_above`):
+        // the margin below it is history kept for peers, never replayed.
+        let snapshot_height = height;
+        store.replay_above(snapshot_height, |block| {
             if block.height != height + 1 {
                 return Err(ReplicaError::HeightGap { expected: height + 1, got: block.height });
             }
@@ -471,13 +517,14 @@ impl Replica {
                 return Err(ReplicaError::Refused { height: block.height, why });
             }
             apply_block_to(&mut state, &block, &mut gate_cache);
-            if let Err(v) = edet_state::invariants::audit_with_cache(&state, &mut audit_cache) {
+            if let Err(v) = edet_state::invariants::audit_with_cache(&mut state, &mut audit_cache) {
                 return Err(ReplicaError::InvariantViolated { height: block.height, detail: v.0 });
             }
             height = block.height;
             last_time_secs = block.time_secs;
             app_hash = cached_root(&mut root_cache, &mut state)?;
-        }
+            Ok(())
+        })?;
         Ok(Replica {
             state,
             height,
@@ -493,8 +540,6 @@ impl Replica {
             gate_cache,
             root_cache,
             halted: None,
-            validator_history,
-            validator_key_history,
             app_hash,
         })
     }
@@ -509,6 +554,21 @@ impl Replica {
         self.app_hash
     }
 
+    /// **The ledger the next block applies to, copied whole, with the two
+    /// caches the commit carries across blocks** (`Parent`): what a proposer's
+    /// dry run runs on (`dry_run`). A pass over the ledger, taken under the
+    /// node's lock: 0.26 s at a million accounts on the paper's shape, 0.75 s
+    /// the first a process takes, against under 0.1 ms for the caches
+    /// (`DRY_RUN_BUDGET`). Nothing of this replica is written.
+    pub fn parent(&self) -> Parent {
+        Parent {
+            state: self.state.clone(),
+            audit_cache: self.audit_cache.clone(),
+            gate_cache: self.gate_cache.clone(),
+            app_hash: self.app_hash,
+        }
+    }
+
     /// The earliest height this replica can still serve to a syncing peer.
     ///
     /// One, until the WAL is pruned; after that, the lowest height still in
@@ -520,44 +580,39 @@ impl Replica {
         self.store.as_ref().and_then(|s| s.min_block_height()).unwrap_or(1)
     }
 
-    /// The validator set live as of `height` — the value `state.validators`
-    /// held immediately after the block at `height` committed (height 0 =
-    /// the genesis set, before any block). A `Suspend`/`ValidatorPower`/
-    /// `Exit` committed at height H is reflected starting at `validators_at(H)`
-    /// and stays live at every later height until the next change, which is
-    /// exactly what lets a Suspend committed at H take effect for H+1
-    /// with no special-casing at the query site. Returns `None` only if
-    /// `height` predates the oldest entry this replica has ever retained
-    /// (older than its baseline at open/genesis).
-    pub fn validators_at(&self, height: u64) -> Option<&BTreeMap<MemberId, u64>> {
-        self.validator_history.iter().rev().find(|(h, _)| *h <= height).map(|(_, v)| v)
+    /// Hand over the compaction still copying beside the commit, if one is
+    /// (`Store::settle_compaction`). A prune moves the floor only at the
+    /// hand-over — the call after the copy ends, or the store's close — so a
+    /// reader that wants the floor NOW, a probe above all, asks for it here;
+    /// a running node never does, since the hand-over is the seconds the
+    /// background copy exists to keep off the commit path.
+    pub fn settle_history(&mut self) -> Result<(), ReplicaError> {
+        match self.store.as_mut() {
+            Some(s) => s.settle_compaction().map_err(ReplicaError::Store),
+            None => Ok(()),
+        }
     }
 
-    /// The validator KEY map live as of `height` — the companion to
-    /// `validators_at`. Unlike `validators_at`, returns an OWNED, possibly
-    /// EMPTY map rather than `Option<&_>`: "no journal entry at or before
-    /// `height`" is the common, expected case (most validators never rotate)
-    /// and callers (`EdetValidatorSet::build`) need to treat "id absent from
-    /// this map" as "fall back to the member's current key" regardless of
-    /// whether that's because the whole map is empty or just missing that
-    /// one id — folding both into the same lookup keeps that fallback a
-    /// single rule instead of two.
-    ///
-    /// Soundness of the fallback: an id absent from `keys_at(height)` means
-    /// no block ever recorded a key rotation for a validator holding that id
-    /// at a height `<= height` (`commit_block_unchecked`'s trigger rule) —
-    /// which means either this member has never rotated a key at all, or
-    /// every rotation they've ever done happened while they were NOT a
-    /// validator. Either way, their key at every height they WERE validating
-    /// through `height` equals their key right now, so resolving from
-    /// `state.members` at query time is exactly correct, not a guess.
-    pub fn keys_at(&self, height: u64) -> BTreeMap<MemberId, Key> {
-        self.validator_key_history
+    /// **The set that decides the NEXT height: every validator's consensus key
+    /// and power, read off the ledger as it stands.** The set at height
+    /// `h + 1` is the one block `h` left, and that is this replica's state
+    /// whenever it has committed `h`, so it is a function of the state and of
+    /// nothing kept beside it. Any record beside it is a second one that can
+    /// disagree with the first: written after the block's own fsync and read
+    /// back at open in place of the replay, a node that stops between the two
+    /// writes comes back on the set the block replaced
+    /// (`a_node_that_stops_right_after_writing_a_block_resumes_on_the_set_that_block_left`),
+    /// and a key map recorded only when a SITTING validator rotates names a
+    /// readmitted validator by the key it replaced while out
+    /// (`a_validator_readmitted_after_changing_its_key_outside_the_set_is_named_with_the_ledgers_key`).
+    /// A validator with no key is left out rather than guessed; the ledger
+    /// refuses power without one (`ET-VAL-004`).
+    pub fn live_validator_set(&self) -> Vec<(Key, u64)> {
+        self.state
+            .validators
             .iter()
-            .rev()
-            .find(|(h, _)| *h <= height)
-            .map(|(_, k)| k.clone())
-            .unwrap_or_default()
+            .filter_map(|(id, &power)| Some((self.state.members.get(id)?.consensus_key?, power)))
+            .collect()
     }
 
     /// Apply a decided block, refusing any whose transactions are not
@@ -619,6 +674,13 @@ impl Replica {
     /// that path must go through `commit_block`, which authenticates it. (WAL
     /// replay in `open` is likewise trusted and applies its blocks directly.)
     pub fn commit_block_unchecked(&mut self, block: &Block) -> Result<Vec<TxOutcome>, ReplicaError> {
+        self.commit_applied(block, None)
+    }
+
+    /// The one commit path: `commit_block_unchecked` with no certificate,
+    /// `commit_block_with_certificate` with the certified block's. Whatever
+    /// goes to disk goes after the audit.
+    fn commit_applied(&mut self, block: &Block, certificate: Option<&[u8]>) -> Result<Vec<TxOutcome>, ReplicaError> {
         // A halted replica commits nothing. The in-memory ledger is the one
         // the audit refused, so applying anything on top of it would be
         // building on the state the fail-stop exists to stop at.
@@ -634,12 +696,6 @@ impl Replica {
         if let Err(why) = crate::block::deterministic_validity(block, &self.state) {
             return Err(ReplicaError::Refused { height: block.height, why });
         }
-        let validators_before = self.state.validators.clone();
-        // Snapshot keys BEFORE applying the block, over the PRE-block
-        // validator set — this is what a rotation comparison needs to be
-        // against: the key each currently-validating member held going into
-        // this block.
-        let keys_before = validator_key_snapshot(&self.state, &validators_before);
         // **Applied IN PLACE, and the fail-stop is a halt rather than a
         // rollback.**
         //
@@ -650,74 +706,89 @@ impl Replica {
         // a working copy. What a copy would protect is the in-memory state
         // between the audit's refusal and the process exiting, and `halted`
         // is what that costs instead: this replica commits nothing further
-        // and every read answers with the height it stopped at and why.
+        // and every read answers with the height it stopped at.
         //
         // The copy was a whole-ledger pass per block for that window —
         // measured at 17.5 ms at 10,000 rows and 73.7 ms at 100,000, the same
         // order as the root and the audit beside it.
+        #[cfg(test)]
+        if PANIC_IN_APPLY.with(|p| p.get()) {
+            panic!("attempt to add with overflow (a probe's induced panic in apply)");
+        }
         let outcomes = apply_block_to(&mut self.state, block, &mut self.gate_cache);
         // The invariants run on the path that actually commits, not only in
         // tests and the development driver: they are the only thing standing
         // between a defect in the transition function and a corrupted ledger
         // being certified by quorum and becoming history.
         //
-        // **They are not cheap.** "Cheap next to the epoch machinery
-        // `begin_block` already ran" is the sentence that would put them here
-        // unconditionally, and it is wrong: `begin_block` returns at its first
-        // line on a repeated timestamp
-        // and otherwise falls straight past its `while` without entering it, so
-        // the epoch machinery is paid once per `EPOCH_SECS` — a day, against a
-        // consensus round of a few seconds. The audit is paid every block, and
-        // invariant 1 is evaluated over sets: `1 + U + 2` full max-flow queries
-        // whatever the block contained, including nothing.
+        // **What they cost is what the block wrote, not the ledger.** An
+        // invariant is a conjunction of atoms and an atom can change only where
+        // a row it names was written, so the audit reads the rows the block
+        // wrote (the journals say which, and hand back the three two-sided maps
+        // as they stood before) and moves its sums by their before and after.
+        // Invariant 1 is carried by a witness, never by a cut: every live hold
+        // is a flow, each arc's holds fit its stake, and each seed's holds,
+        // less what is lifted from its arc (`State::lifted`), fit its
+        // declaration, which settles the cut over every set without one
+        // max-flow query. The whole state is read where that record cannot be
+        // trusted: a cold start, every epoch boundary, a re-denomination, a
+        // removed member row and an audit that found a hold that is not a flow.
+        // `audit` itself, the definition, is `1 + U` full cut queries and a
+        // walk of the whole state, and the delta path agrees with it on every
+        // state (`edet_state::invariants::AuditCache`).
         //
-        // Measured on an idle box (`just cost`, `crates/state/tests/cost.rs`),
-        // at 1,000 / 5,000 / 10,000 / 20,000 accounts with `U = n/100`: the
-        // ordinary block's `begin_block` is below the timer's resolution, the
-        // epoch-crossing one costs 0.30 / 2.46 / 5.16 / 11.78 ms, and this
-        // audit costs 8.4 / 271 / 1031 / 5107 ms — 28x to 434x the thing it is
-        // said to be cheap beside, on the one block in ~17,000 that pays that
-        // at all. At the top row a commit costs more than the whole default
-        // consensus round this engine runs. The paper's §Implementation carries
-        // the decision; this note carries what it costs.
-        //
-        // **Decided: memoise the cut rather than check fewer sets.** The
-        // invariant must HOLD over the whole family after every block; it does
-        // not follow that every set must be RECOMPUTED after every block. A
-        // cut reads `(edges, supplies, id space)` and nothing else, and is
-        // monotone in all three, so a cut this audit already verified stays a
-        // valid lower bound until one of them falls — and `drawn(S) <= that`
-        // closes the clause with no query. What may fall is a short structural
-        // list rather than a hope about traffic: decay at the epoch boundary,
-        // a governed re-denomination, and a `DeclareSupply` that reduces.
-        // Settlement raises stakes and can only ever raise them.
-        //
-        // The three shapes NOT taken, because each changes what the ledger
-        // means rather than what it computes: capping `U` closes §Standing's open
-        // underwriter role; charging a standing fee for a live underwriter
-        // seat is rent (`prop:no-rent`); and taking the audit off the commit
-        // path changes what a commit guarantees. This one never changes a
-        // verdict — only whether dominated work is performed — which is also
-        // why the cache may be history-dependent without touching determinism:
-        // that is a claim about the DECISION, not about the work, so this
-        // replica resuming from a snapshot starts cold, does more of it, and
-        // halts on exactly the states a warm replica halts on.
-        if let Err(v) = edet_state::invariants::audit_with_cache(&self.state, &mut self.audit_cache) {
+        // Measured by `just cost` (`crates/state/tests/cost.rs`), and the paper's
+        // §Implementation carries the figures and the decision. Three shapes
+        // are NOT taken, because each changes what the ledger means rather
+        // than what it computes: capping `U` closes §Standing's open seed
+        // member role; charging a standing fee for a live seed member seat is
+        // rent (`prop:no-rent`); and taking the audit off the commit path
+        // changes what a commit guarantees. The cache never changes a verdict,
+        // only how much is read, which is also why it may be
+        // history-dependent without touching determinism: that is a claim
+        // about the DECISION, not about the work, so this replica resuming
+        // from a snapshot starts cold and does more of it. The one exception
+        // is the delta-only heights fact, which a cold start never compares
+        // (see `AuditCache`); a warm replica may halt where a cold one passes,
+        // never the reverse.
+        if let Err(v) = edet_state::invariants::audit_with_cache(&mut self.state, &mut self.audit_cache) {
             // Nothing has been written: the WAL does not contain this block,
             // `height` has not advanced and `app_hash` still names the state
             // the previous block left. What HAS changed is the in-memory
             // ledger, so this replica stops — it commits nothing further and
-            // answers every read with the height and the reason, rather than
+            // answers every read with the height it stopped at, rather than
             // serving a state the invariants say cannot exist for as long as
             // it takes the process to come down.
-            self.halted = Some(Halt { height: block.height, reason: v.0.clone() });
+            self.halted = Some(Halt { height: block.height, reason: v.0.clone(), cause: HaltCause::Invariant });
             return Err(ReplicaError::InvariantViolated { height: block.height, detail: v.0 });
         }
         // The WAL append is here rather than at the top, and that ordering is
         // the whole of the fail-stop's depth: a block that fails the audit
-        // must not be on disk to be replayed by the next restart.
+        // must not be on disk to be replayed by the next restart. Its
+        // certificate is no earlier: a certificate is the proof of a height
+        // this node took in, and the audit decides whether it did. The
+        // certificate goes first of the two, so that a crash between the
+        // writes leaves an orphan certificate (never served: the block is
+        // looked up first) rather than an applied block nobody can prove.
+        //
+        // **A refused append is a halt too.** The block was applied in place
+        // and is on no disk: the ledger in memory is one no restart reaches,
+        // so this replica stops where the audit's refusal would have stopped
+        // it, and nothing serves or builds on it.
         if let Some(store) = &mut self.store {
-            store.append_block(block)?;
+            if let Some(certificate) = certificate {
+                if let Err(e) = store.append_certificate(block.height, certificate) {
+                    self.halt_for_store(
+                        block.height,
+                        format!("the certificate log refused height {}: {e}", block.height),
+                    );
+                    return Err(e.into());
+                }
+            }
+            if let Err(e) = store.append_block(block) {
+                self.halt_for_store(block.height, format!("the block log refused height {}: {e}", block.height));
+                return Err(e.into());
+            }
         }
         self.height = block.height;
         self.last_time_secs = block.time_secs;
@@ -734,72 +805,57 @@ impl Replica {
         // cleared. Computed exactly once per commit either way, so this
         // ordering costs nothing.
         self.app_hash = cached_root(&mut self.root_cache, &mut self.state)?;
-        // Retain a new history entry only when this block actually
-        // changed the validator set (`Suspend`/`ValidatorPower`/`Exit`,
-        // `apply.rs`) — not on every block, which would make the journal
-        // grow as fast as the WAL for no benefit.
-        if self.state.validators != validators_before {
-            self.validator_history.push((self.height, self.state.validators.clone()));
-            if let Some(store) = &mut self.store {
-                store.append_validator_set(self.height, &self.state.validators)?;
-            }
-        }
-        // Retain a new KEY history entry only when this block actually
-        // ROTATED the key of a member who was a validator both before and
-        // after it (`RotateFinalize` on a `state.validators` member) — never
-        // once per block, and deliberately NOT on a bare membership change
-        // (a validator joining or leaving with no key rotation involved):
-        // membership churn alone needs no new entry because `keys_at`'s
-        // fallback already resolves an unseen id correctly (see its doc
-        // comment). Detected by comparing, for every id that was a validator
-        // BOTH before and after this block, its pre-block key
-        // (`keys_before`) against its post-block key — restricting to that
-        // intersection (rather than comparing the two maps wholesale) is
-        // exactly what keeps a plain join/leave from registering as a
-        // "rotation": a joining validator has no `keys_before` entry to
-        // differ from, and a leaving one has no post-block entry to compare.
-        // On an actual rotation, the value stored is the FULL post-block key
-        // snapshot over `self.state.validators` (not just the one id that
-        // changed) — so any later `keys_at(height)` lookup at or after this
-        // height is a complete, self-sufficient map, never needing to merge
-        // across multiple journal entries.
-        let keys_after = validator_key_snapshot(&self.state, &self.state.validators);
-        let rotated = keys_before
-            .iter()
-            .any(|(id, old_key)| keys_after.get(id).is_some_and(|new_key| new_key != old_key));
-        if rotated {
-            self.validator_key_history.push((self.height, keys_after.clone()));
-            if let Some(store) = &mut self.store {
-                store.append_validator_keys(self.height, &keys_after)?;
-            }
-        }
         if self.snapshot_interval > 0 && self.height.is_multiple_of(self.snapshot_interval) {
-            if let Some(store) = &mut self.store {
-                store.write_snapshot(self.height, &self.state)?;
-                // **Prune the log the snapshot just made redundant.** Nothing
-                // replays a height below the last snapshot, and a WAL that is
-                // never pruned grows with the chain's AGE rather than with its
-                // content: an empty block is paced at one a second, which is
-                // about 31.5 million frames a year on an idle chain, every one
-                // of them read and decoded at every start.
-                //
-                // **The margin is how long a validator may be down**, not a
-                // tidiness setting: a node below every peer's floor cannot
-                // catch up from anybody, and the only way back is an operator
-                // carrying a snapshot. A node that has pruned says so through
-                // `history_min_height` rather than answering a sync request
-                // for a block it no longer holds.
-                //
-                // Never less than two snapshot intervals, whatever the margin
-                // says: what a syncing peer needs is a snapshot AND every
-                // block above it, so cutting inside the last interval would
-                // leave a hole nothing can serve.
-                let margin = self.prune_margin_blocks.max(2 * self.snapshot_interval);
-                let keep_from = self.height.saturating_sub(margin).max(1);
-                store.prune_below(keep_from)?;
+            // **A refused snapshot is a halt too.** Unlike the appends above,
+            // the block is already durable here (it, and its certificate where
+            // it came with one, were synced before the height moved), and a
+            // snapshot is only ever replaced whole, so the store holds this
+            // height and a restart replays it above the last snapshot. What the refusal says is that
+            // the disk no longer takes writes, so the next block's append is
+            // about to be refused too and the log cannot be pruned; the replica
+            // stops here, every read answering 503 with the cause named, rather
+            // than leaving the engine's exit as the only sign.
+            if let Err(e) = self.snapshot_now() {
+                self.halt_for_store(block.height, format!("the snapshot at height {} was refused: {e}", block.height));
+                return Err(e);
             }
         }
         Ok(outcomes)
+    }
+
+    /// **Write a snapshot at this height and prune the log it made
+    /// redundant.** What the interval does on its own schedule, and what a
+    /// halt for an upgrade does at the height it stops at, so the binary that
+    /// starts next replays no block written under rules it does not speak. A
+    /// no-op for a replica with no store.
+    ///
+    /// Nothing replays a height below the last snapshot, and a WAL that is
+    /// never pruned grows with the chain's AGE rather than with its content:
+    /// an empty block is paced at one a second, which is about 31.5 million
+    /// frames a year on an idle chain, every one of them read and decoded at
+    /// every start.
+    ///
+    /// **The margin is how long a validator may be down**, not a tidiness
+    /// setting: a node below every peer's floor cannot catch up from anybody,
+    /// and the only way back is an operator carrying a snapshot. A node that
+    /// has pruned says so through `history_min_height` rather than answering
+    /// a sync request for a block it no longer holds.
+    ///
+    /// Never less than two snapshot intervals, whatever the margin says: what
+    /// a syncing peer needs is a snapshot AND every block above it, so cutting
+    /// inside the last interval would leave a hole nothing can serve. The
+    /// second interval is what keeps every block above the snapshot this one
+    /// replaced (`Store::write_snapshot` keeps it), which `export-snapshot`
+    /// starts from where a chain stopped at this height.
+    pub fn snapshot_now(&mut self) -> Result<u64, ReplicaError> {
+        let height = self.height;
+        if let Some(store) = &mut self.store {
+            store.write_snapshot(height, &self.state)?;
+            let margin = self.prune_margin_blocks.max(2 * self.snapshot_interval);
+            let keep_from = height.saturating_sub(margin).max(1);
+            store.prune_below(keep_from)?;
+        }
+        Ok(height)
     }
 
     /// Where this replica stopped, if it did. `None` is a replica still
@@ -808,9 +864,48 @@ impl Replica {
         self.halted.as_ref()
     }
 
+    /// Stop committing because applying the block certified at `height`
+    /// panicked (`engine_malachite::commit_certified`): the ledger in memory
+    /// is half-applied, like one the audit refused, and every read answers
+    /// 503. The first cause stands.
+    pub fn halt_for_panic(&mut self, height: u64, reason: String) {
+        if self.halted.is_none() {
+            self.halted = Some(Halt { height, reason, cause: HaltCause::Invariant });
+        }
+    }
+
+    /// Stop committing because the block log or the certificate log refused
+    /// the block applied at `height` (`commit_block_unchecked`): the ledger in
+    /// memory holds a block no disk does, and every read answers 503. The
+    /// snapshot written at a committed height is held the same way
+    /// (`commit_applied`). The first cause stands.
+    pub fn halt_for_store(&mut self, height: u64, reason: String) {
+        if self.halted.is_none() {
+            self.halted = Some(Halt { height, reason, cause: HaltCause::Store });
+        }
+    }
+
+    /// Stop committing because the consensus engine this replica serves has
+    /// stopped on a safety failure of its own log (`engine_halt`). The first
+    /// cause stands.
+    pub fn halt_for_consensus_log(&mut self, reason: String) {
+        if self.halted.is_none() {
+            self.halted = Some(Halt { height: self.height + 1, reason, cause: HaltCause::ConsensusLog });
+        }
+    }
+
+    /// Stop committing because the validators certified, at `height`, a block
+    /// this node refused (`engine_halt`, `HaltCause::Diverged`). The first
+    /// cause stands.
+    pub fn halt_for_divergence(&mut self, height: u64, reason: String) {
+        if self.halted.is_none() {
+            self.halted = Some(Halt { height, reason, cause: HaltCause::Diverged });
+        }
+    }
+
     /// Prove member `id`'s record against `app_hash`, off the cache the block
     /// that produced it left behind. Equal to `root::prove_member` on every
-    /// state, which the swarm driver's pair check underwrites.
+    /// state, which the swarm driver's pair check guarantees.
     pub fn prove_member(&self, id: u64) -> Result<Option<edet_state::root::InclusionProof>, ReplicaError> {
         self.root_cache
             .prove_member(&self.state, id)
@@ -836,29 +931,28 @@ impl Replica {
     /// `malachitebft-core-types`); encoding a real
     /// `CommitCertificate<EdetContext>` is `engine_malachite`'s job.
     ///
-    /// The certificate is written BEFORE the block, deliberately the
-    /// reverse of the naive order (commit, then certify). `Store` already
-    /// documents that these two writes are not atomic with each other — a
-    /// crash between them is always possible without a combined WAL frame
-    /// format, which is out of scope here. What this ordering controls is
-    /// WHICH of the two partial states that crash can leave behind:
+    /// The certificate is written AFTER the audit and BEFORE the block: a
+    /// block the audit refuses leaves no certificate on disk, as it leaves no
+    /// block. `Store` documents that the two writes are not atomic with each
+    /// other: a crash between them is always possible without a combined WAL
+    /// frame format. What the order controls is WHICH of the two partial
+    /// states that crash can leave behind:
     ///
     /// - certificate-first (this code): worst case is an ORPHAN
-    ///   certificate — one recorded for a height whose block never made it
+    ///   certificate, one recorded for a height whose block never made it
     ///   to the WAL. Harmless: `read_wal`/`find_block` have no idea it
     ///   exists, and `decided_value_at` below looks up the block FIRST and
     ///   returns `None` immediately on a miss, so an orphan certificate is
-    ///   simply never reached, let alone served.
-    /// - block-first (the old order): worst case is a committed, APPLIED
-    ///   block with no certificate — state has already moved, but nothing
-    ///   can ever prove to a syncing peer that this height was legitimately
-    ///   decided. That is the strictly worse half to land on, since it
-    ///   corrupts the one thing (state) this whole store exists to protect,
-    ///   where the certificate-first failure only ever loses a piece of
-    ///   provenance for a decision that itself never happened.
-    ///
-    /// So this reorder doesn't buy atomicity — nothing here does — it picks
-    /// the crash outcome that costs nothing when it happens.
+    ///   simply never reached, let alone served. The height is certified
+    ///   again after the restart, and `Store::append_certificate` keeps the
+    ///   first certificate per height, as the index built at open does.
+    /// - block-first: worst case is a committed, APPLIED block with no
+    ///   certificate. State has already moved, but nothing can ever prove to
+    ///   a syncing peer that this height was legitimately decided. That is
+    ///   the strictly worse half to land on, since it corrupts the one thing
+    ///   (state) this whole store exists to protect, where the
+    ///   certificate-first failure only ever loses a piece of provenance for
+    ///   a decision that itself never happened.
     ///
     /// Refuses a rewinding block exactly like `commit_block`, and for the
     /// same reason (see that doc comment) — monotonicity only, checked before
@@ -884,15 +978,12 @@ impl Replica {
         if block.app_hash != self.app_hash {
             return Err(ReplicaError::AppHashMismatch { expected: self.app_hash, got: block.app_hash });
         }
-        if let Some(store) = &mut self.store {
-            store.append_certificate(block.height, certificate_bytes)?;
-        }
-        self.commit_block_unchecked(block)
+        self.commit_applied(block, Some(certificate_bytes))
     }
 
     /// Serve a previously decided `(Block, certificate bytes)` pair for
     /// `height` from the durable store — the light-client/sync path
-    /// (`GetDecidedValue`), driven by peer sync requests, i.e. by untrusted
+    /// (`GetDecidedValues`), driven by peer sync requests, i.e. by untrusted
     /// remote input. Returns `None` for an in-memory replica (no `data_dir`,
     /// `store` is `None`), a height this replica never committed a
     /// certificate for (heights committed via `commit_block`/
@@ -916,31 +1007,6 @@ impl Replica {
     }
 }
 
-/// Snapshot each CURRENT validator's signing key, keyed by member id —
-/// the exact shape `validator_key_history`/`ValidatorKeysAt` entries carry.
-/// "Signing key" means `member.keys.first()`, the same key
-/// `EdetValidatorSet::build` has always resolved a validator's identity
-/// from — a member's `keys` vector can hold more than one key (multi-device
-/// rotation overlap, `apply.rs`), but only the first has ever been the
-/// consensus-signing key. A validator id with no member record, or a member
-/// record with an empty `keys` vector, is simply omitted, not an error: this
-/// is a snapshot of what's there, not a validity check — `EdetValidatorSet::
-/// build`'s `MissingMember`/`UnparseableKey` refusal is what surfaces a
-/// truly broken key at the point it actually matters (verification).
-/// The CONSENSUS key of every current validator — what a certificate signed at
-/// this height was signed with.
-///
-/// Reading `m.keys.first()` here would resolve a validator by its MEMBER key,
-/// which is the separation this field exists to keep. A validator with no
-/// consensus key is impossible by invariant, so the `filter_map` drops nothing
-/// a reachable state contains.
-fn validator_key_snapshot(state: &State, validators: &BTreeMap<MemberId, u64>) -> BTreeMap<MemberId, Key> {
-    validators
-        .keys()
-        .filter_map(|&id| state.members.get(&id).and_then(|m| m.consensus_key).map(|k| (id, k)))
-        .collect()
-}
-
 /// Computes each transaction's envelope id (`SignedTx::id`, bound to
 /// THIS state's `chain_id`) and passes it — together with the envelope's own
 /// claimed `not_after_epoch` — into `apply`, which is what actually enforces
@@ -955,25 +1021,294 @@ fn apply_block_to(state: &mut State, block: &Block, gate: &mut edet_state::bond:
     block
         .txs
         .iter()
-        .map(|stx| match stx.id(&chain_id) {
-            Ok(tx_id) => edet_state::apply_with_cache(
-                state,
-                stx.tx.clone(),
-                tx_id,
-                stx.not_after_epoch,
-                &stx.signers,
-                block.time_secs,
-                gate,
-            ),
-            Err(_) => Err(edet_state::errors::Error(edet_state::errors::ET_TX_UNDIGESTABLE)),
-        })
+        .map(|stx| apply_envelope(state, stx, &chain_id, block.time_secs, gate))
         .collect()
+}
+
+/// **One envelope as a block applies it**, after the block's `begin_block`:
+/// the commit's, the replay's and a proposer's dry run's one door
+/// (`apply_block_to`, `dry_run`), so what the dry run meets is what the
+/// commit would.
+fn apply_envelope(
+    state: &mut State,
+    stx: &SignedTx,
+    chain_id: &str,
+    time_secs: u64,
+    gate: &mut edet_state::bond::GateCache,
+) -> TxOutcome {
+    let outcome = match stx.id(chain_id) {
+        Ok(tx_id) => edet_state::apply_with_cache(
+            state,
+            stx.tx.clone(),
+            tx_id,
+            stx.not_after_epoch,
+            &stx.signers,
+            time_secs,
+            gate,
+        ),
+        Err(_) => Err(edet_state::errors::Error(edet_state::errors::ET_TX_UNDIGESTABLE)),
+    };
+    if let (Ok(()), Some((minor, how))) = (outcome, poison()) {
+        if let edet_state::Tx::Sale { seller: edet_state::types::Party::Member(seller), amount, .. } = &stx.tx {
+            if State::to_minor(*amount) == minor {
+                #[cfg(test)]
+                if how == Poison::Panic {
+                    panic!("attempt to add with overflow (a probe's poisoned sale)");
+                }
+                let _ = how;
+                if let Some(m) = state.members.get_mut(seller) {
+                    m.pos += 1;
+                }
+            }
+        }
+    }
+    outcome
+}
+
+/// **How long a proposer's dry run may take before its batch is cut**: one
+/// second from the moment it starts copying the ledger, read before each
+/// envelope (`dry_run`). Advisory and node-local, like the bond filter: it
+/// decides how much of its batch this node offers, never what a voter takes,
+/// and what it leaves stays in the mempool for the next block.
+///
+/// **Sized against the propose timeout**, upstream's default of 3 s at round
+/// 0 and half a second more a round (`sync::height_params`), inside which the
+/// proposer copies the ledger, runs the batch and streams the block, and every
+/// voter reassembles and screens it. Measured on the paper's shape at a
+/// million accounts (`a_proposers_dry_run_on_an_exact_copy_to_a_million_accounts`
+/// in `crates/state/tests/cost.rs`, least of seven, copy included): the copy
+/// 0.26 s and 0.75 s the first a process takes, its two caches under 0.1 ms,
+/// 512 covered trades 0.88 s, the epoch boundary alone 1.62 s, and the
+/// boundary carrying the 512 covered trades 2.15 s. The boundary's sweep runs
+/// before the first envelope, inside the budget, and the whole audit after the
+/// last, outside it: so a second takes an ordinary block of covered trades
+/// whole, and a boundary block to about two seconds with whatever trades fit
+/// beside the sweep, a second of round 0 left for the stream and the screens.
+/// A batch refused at a boundary there costs round 0: after the first pass,
+/// the second run takes a copy, the sweep and the whole audit again, about
+/// 1.6 s more. At 100,000 accounts each of those figures is a fifth of a
+/// second or less, and the budget cuts only trades past capacity.
+///
+/// **One envelope is never interrupted.** The budget is read before each, and
+/// the first always runs, so a block carries an envelope whenever its batch
+/// does. A trade past capacity among neighbours read up to 5 to 8 s at a
+/// million accounts on the whole search, which answers it where the cover
+/// index waits to be rebuilt or declines: first in a batch, such a trade takes
+/// its proposer past round 0's timeout, the round passes to the next
+/// validator, and each proposer pays it again until a round's timeout covers
+/// it. The index's slowest, the trade that rebuilds it, read 1.1 s: inside
+/// round 0, with the copy.
+///
+/// **It bounds what an honest proposer's block costs every validator to
+/// commit**, since the commit applies exactly what the dry run ran. A block of
+/// 512 trades past capacity among neighbours took 3.1 s to apply at 10,000
+/// accounts, 12 s at 100,000 and 84 to 108 s at a million with the whole
+/// search, and 1.8 s, 0.74 s and 3.2 s with the cover index rebuilt in it
+/// (`state::cover`); cut at a second, it costs each validator that second,
+/// one envelope more and the audit.
+pub const DRY_RUN_BUDGET: Duration = Duration::from_secs(1);
+
+/// **When a dry run's budget runs out**, on a clock a probe can step: what
+/// `ratelimit::Clock` is to a bucket.
+#[derive(Clone, Copy)]
+pub struct Deadline {
+    at: Instant,
+    now: fn() -> Instant,
+}
+
+impl Deadline {
+    /// `budget` from now, by `now`.
+    pub fn after(budget: Duration, now: fn() -> Instant) -> Deadline {
+        Deadline { at: now() + budget, now }
+    }
+
+    fn passed(&self) -> bool {
+        (self.now)() >= self.at
+    }
+}
+
+/// **An exact copy of the ledger the next block applies to**, with the audit
+/// cache and the write gate's memo the commit carries (`Replica::parent`).
+///
+/// The audit cache travels with it, or the copy's audit cannot trust the
+/// journals' record and reads the whole state (`audit_with_cache`'s tokens);
+/// the copy's own audit then takes the delta path, and this replica's next
+/// audit takes it too, since nothing of its own was drained. The generation's
+/// copy (`NodeCore::generation_copy`) is not the parent: an empty block inside
+/// an epoch moves the clock the root hashes and re-stamps the journals'
+/// tokens, and moves no generation.
+pub struct Parent {
+    state: State,
+    audit_cache: edet_state::invariants::AuditCache,
+    gate_cache: edet_state::bond::GateCache,
+    /// The commitment of the state copied, so a fresh copy is known to be of
+    /// the same parent.
+    app_hash: [u8; 32],
+}
+
+/// **What a proposer's dry run found** (`dry_run`), by each envelope's place
+/// in the batch it was given.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DryRun {
+    /// The envelopes to propose, in the batch's order.
+    pub kept: Vec<usize>,
+    /// Each envelope left out, and what refused it: the audit's clause, or
+    /// what a panic said. For the operator's log, never served: a clause names
+    /// figures a sealed chain rounds everywhere else.
+    pub excluded: Vec<(usize, String)>,
+    /// What refused the state `begin_block` alone left, where it did: no
+    /// envelope can be left out of that, so the batch is kept as it was and
+    /// the commit halts the set together.
+    pub boundary: Option<String>,
+    /// The first envelope the budget left unrun (`DRY_RUN_BUDGET`): it and
+    /// those after it stay in the mempool for the next block.
+    pub cut: Option<usize>,
+}
+
+/// What a caught panic said.
+fn panicked(payload: Box<dyn std::any::Any + Send>) -> String {
+    let said = payload
+        .downcast_ref::<&str>()
+        .map(|s| s.to_string())
+        .or_else(|| payload.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "a panic that carried no message".into());
+    format!("it panicked ({said})")
+}
+
+/// The audit as the commit runs it, a panic counted as a refusal.
+fn audited(copy: &mut Parent) -> Result<(), String> {
+    match catch_unwind(AssertUnwindSafe(|| {
+        edet_state::invariants::audit_with_cache(&mut copy.state, &mut copy.audit_cache)
+    })) {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(v)) => Err(v.0),
+        Err(payload) => Err(format!("the audit: {}", panicked(payload))),
+    }
+}
+
+/// **A proposer's dry run: the batch as the commit would apply it, on an exact
+/// copy of the ledger, before it is proposed.**
+///
+/// On `first`, `begin_block(time_secs)`, every envelope through the commit's
+/// own function (`apply_envelope`) and the audit as the commit runs it. A
+/// batch that passes is kept, as far as the budget ran it (`DRY_RUN_BUDGET`):
+/// the first envelope always runs, and the budget is read before each after
+/// it. A batch the audit refuses, or one that panics, runs again on a fresh
+/// copy (`again`): `begin_block` alone and its audit, then envelope by
+/// envelope, audited after each. The first that trips is left out, and the
+/// rest go on, on another fresh copy with what was kept replayed onto it, so
+/// each envelope kept ran on what the commit will apply it to. Until its
+/// first exclusion this second run is not cut by the budget, since it re-runs
+/// what the first ran inside it; after one it stops where the budget has run
+/// out, and what it did not reach stays queued.
+///
+/// **If `begin_block` alone trips, nothing can be left out**: the batch is
+/// kept as it was, and the commit halts the set together (`DryRun::boundary`).
+///
+/// A panic on a copy is caught there, and counts as that envelope's refusal;
+/// the copy is dropped. Nothing of the replica is touched: its state, its
+/// commitment and both caches are the copy's sources and never its targets.
+/// Returns the verdict and the last copy, which the caller drops off its lock
+/// and off the path to the proposal: freeing a ledger is a pass over it too.
+pub fn dry_run(
+    first: Parent,
+    mut again: impl FnMut() -> Parent,
+    time_secs: u64,
+    txs: &[SignedTx],
+    deadline: Deadline,
+) -> (DryRun, Parent) {
+    let parent = first.app_hash;
+    let chain_id = first.state.chain_id.clone();
+    let mut copy = first;
+    if let Err(payload) = catch_unwind(AssertUnwindSafe(|| copy.state.begin_block(time_secs))) {
+        let why = format!("begin_block: {}", panicked(payload));
+        return (DryRun { kept: (0..txs.len()).collect(), boundary: Some(why), ..DryRun::default() }, copy);
+    }
+    // The first pass: the commit's own sequence.
+    let mut ran = 0;
+    let mut tripped = false;
+    for (i, stx) in txs.iter().enumerate() {
+        if i > 0 && deadline.passed() {
+            break;
+        }
+        ran = i + 1;
+        let applied = catch_unwind(AssertUnwindSafe(|| {
+            apply_envelope(&mut copy.state, stx, &chain_id, time_secs, &mut copy.gate_cache)
+        }));
+        if applied.is_err() {
+            tripped = true;
+            break;
+        }
+    }
+    if !tripped && audited(&mut copy).is_ok() {
+        let cut = (ran < txs.len()).then_some(ran);
+        return (DryRun { kept: (0..ran).collect(), cut, ..DryRun::default() }, copy);
+    }
+    // Refused: `begin_block` alone first, then envelope by envelope. The
+    // parent cannot move under a dry run (the engine's one loop commits, and
+    // it is inside `GetValue`); were it to, nothing is offered.
+    drop(copy);
+    let mut copy = again();
+    if copy.app_hash != parent {
+        return (DryRun { cut: Some(0), ..DryRun::default() }, copy);
+    }
+    let alone = match catch_unwind(AssertUnwindSafe(|| copy.state.begin_block(time_secs))) {
+        Err(payload) => Err(format!("begin_block: {}", panicked(payload))),
+        Ok(()) => audited(&mut copy),
+    };
+    if let Err(why) = alone {
+        return (DryRun { kept: (0..txs.len()).collect(), boundary: Some(why), ..DryRun::default() }, copy);
+    }
+    let mut run = DryRun::default();
+    for (i, stx) in txs.iter().enumerate() {
+        if (i >= ran || !run.excluded.is_empty()) && deadline.passed() {
+            run.cut = Some(i);
+            break;
+        }
+        let verdict = match catch_unwind(AssertUnwindSafe(|| {
+            apply_envelope(&mut copy.state, stx, &chain_id, time_secs, &mut copy.gate_cache)
+        })) {
+            Err(payload) => Err(panicked(payload)),
+            Ok(_) => audited(&mut copy),
+        };
+        let Err(why) = verdict else {
+            run.kept.push(i);
+            continue;
+        };
+        run.excluded.push((i, why));
+        if i + 1 == txs.len() {
+            break;
+        }
+        if deadline.passed() {
+            run.cut = Some(i + 1);
+            break;
+        }
+        // The copy holds what the refused envelope wrote: the rest run on a
+        // fresh one, with what was kept replayed onto it as the commit will
+        // apply it. That replay ran once already, on the same parent and in
+        // the same order, and passed.
+        drop(copy);
+        copy = again();
+        let replayed = copy.app_hash == parent
+            && catch_unwind(AssertUnwindSafe(|| {
+                copy.state.begin_block(time_secs);
+                for &k in &run.kept {
+                    let _ = apply_envelope(&mut copy.state, &txs[k], &chain_id, time_secs, &mut copy.gate_cache);
+                }
+            }))
+            .is_ok();
+        if !replayed {
+            run.cut = Some(i + 1);
+            break;
+        }
+    }
+    (run, copy)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::block::{dev_seed, pubkey_of, sign_tx, SignedTx};
+    use crate::block::{dev_secret, pubkey_of, sign_tx, SignedTx};
     use edet_state::tx::Tx;
     use edet_state::types::Party;
 
@@ -982,7 +1317,7 @@ mod tests {
     fn genesis() -> State {
         let mut st = State::default();
         for i in 0..2u8 {
-            st.add_underwriter(vec![pubkey_of(&dev_seed(i))], 25_000.0).expect("unique");
+            st.add_seed_member(vec![pubkey_of(&dev_secret(i))], 25_000.0).expect("unique");
         }
         st
     }
@@ -996,9 +1331,9 @@ mod tests {
     fn commit_block_authenticates_but_unchecked_does_not() {
         // Trial-sized (< 0.05·V_base) so the economics permit it — the point
         // is authentication, not capacity.
-        let tx = Tx::Accept {
-            debtor: Party::Member(0),
-            creditor: Party::Member(1),
+        let tx = Tx::Sale {
+            seller: Party::Member(1),
+            buyer: Party::Member(0),
             amount: 40.0,
             maturity_epochs: 30,
             arb: None,
@@ -1015,7 +1350,7 @@ mod tests {
                 tx: tx.clone(),
                 nonce: crate::block::counter_nonce(0),
                 not_after_epoch: 30,
-                signers: vec![pubkey_of(&dev_seed(0)), pubkey_of(&dev_seed(1))],
+                signers: vec![pubkey_of(&dev_secret(0)), pubkey_of(&dev_secret(1))],
                 signatures: vec![], // forged: keys claimed, nothing signed
             }],
         };
@@ -1042,7 +1377,7 @@ mod tests {
                 tx,
                 crate::block::counter_nonce(1),
                 30,
-                &[dev_seed(0), dev_seed(1)],
+                &[dev_secret(0), dev_secret(1)],
             )
             .expect("sign")],
         };
@@ -1054,7 +1389,7 @@ mod tests {
     /// The core property — a block whose `app_hash` does not match what
     /// this replica actually holds is refused, not silently applied. Proven
     /// against `commit_block`'s checked path; `screen`'s equivalent refusal
-    /// (`engine_malachite.rs`) is what stops this from ever reaching a vote.
+    /// (`engine_malachite::screen`) is what stops this from ever reaching a vote.
     #[test]
     fn commit_block_rejects_a_wrong_app_hash() {
         let mut r = Replica::new(genesis());
@@ -1282,16 +1617,16 @@ mod tests {
             app_hash: app0,
             txs: vec![sign_tx(
                 crate::block::DEV_CHAIN_ID,
-                Tx::Accept {
-                    debtor: Party::Member(0),
-                    creditor: Party::Member(1),
+                Tx::Sale {
+                    seller: Party::Member(1),
+                    buyer: Party::Member(0),
                     amount: 40.0,
                     maturity_epochs: 30,
                     arb: None,
                 },
                 crate::block::counter_nonce(0),
                 30,
-                &[dev_seed(0), dev_seed(1)],
+                &[dev_secret(0), dev_secret(1)],
             )
             .expect("sign")],
         };
@@ -1312,6 +1647,156 @@ mod tests {
             "the cached commitment must describe the state this replica now holds, not the one it left behind"
         );
         assert_ne!(r.app_hash(), app0, "and it must not still be the pre-block value");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Swap `/dev/full` under this process's open descriptor on `dir/name`:
+    /// every later write to that log fails as a full disk does.
+    #[cfg(target_os = "linux")]
+    fn fill_the_disk_under(dir: &std::path::Path, name: &str) {
+        use std::os::fd::AsRawFd;
+        let want = dir.join(name).canonicalize().expect("the log exists");
+        let fd = std::fs::read_dir("/proc/self/fd")
+            .expect("procfs")
+            .filter_map(|e| e.ok())
+            .find(|e| std::fs::read_link(e.path()).is_ok_and(|p| p == want))
+            .and_then(|e| e.file_name().to_str()?.parse::<i32>().ok())
+            .expect("a descriptor open on the log");
+        let full = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open("/dev/full")
+            .expect("/dev/full");
+        assert_eq!(unsafe { libc::dup2(full.as_raw_fd(), fd) }, fd, "dup2");
+    }
+
+    /// **A block whose WAL append fails halts this replica.** The block was
+    /// applied in place and is not on disk, so the ledger in memory is one no
+    /// restart can reach: serving it, or committing a child on it, is the
+    /// state the fail-stop exists to prevent. The disk filling is induced as
+    /// `tests/malachite_wal.rs` does it, `/dev/full` swapped under the
+    /// block log's open descriptor.
+    ///
+    /// Mutation that bites: return the append's error without `halt_for_store`.
+    /// The replica reports no halt, and the next block commits on top.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_failed_wal_append_halts_the_replica() {
+        let dir = scratch_dir("wal-append-halt");
+        let mut r = Replica::open(&dir, genesis(), 0).expect("open");
+        let app0 = r.app_hash();
+        r.commit_block(&Block { height: 1, time_secs: 86_400, app_hash: app0, txs: Vec::new() })
+            .expect("an ordinary block commits");
+        fill_the_disk_under(&dir, "wal.bin");
+
+        let app1 = r.app_hash();
+        let err = r
+            .commit_block(&Block { height: 2, time_secs: 2 * 86_400, app_hash: app1, txs: Vec::new() })
+            .expect_err("a block that cannot reach the disk does not commit");
+        assert!(matches!(err, ReplicaError::Store(_)), "unexpected error: {err:?}");
+        let halt = r.halted().expect("the replica must have stopped").clone();
+        assert_eq!((halt.height, halt.cause), (2, HaltCause::Store), "at the height it could not write");
+        assert!(!halt.reason.is_empty(), "and it says why");
+        assert_eq!(r.height, 1, "the height did not advance");
+
+        let app = r.app_hash();
+        let err = r
+            .commit_block(&Block { height: 2, time_secs: 3 * 86_400, app_hash: app, txs: Vec::new() })
+            .expect_err("a halted replica commits nothing");
+        assert!(matches!(err, ReplicaError::Halted { height: 2, .. }), "unexpected error: {err:?}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// **A certificate whose append fails halts this replica too**, and the
+    /// block it certifies is not written after it: the certificate goes first
+    /// (`commit_applied`), so a full disk leaves a store that ends at the
+    /// height before, and the restart that follows a repaired disk is at that
+    /// height. The block log is untouched and sound.
+    ///
+    /// Mutation that bites: return the certificate append's error without
+    /// `halt_for_store`; the replica reports no halt and the retry commits on
+    /// top of a ledger that is on no disk.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_failed_certificate_append_halts_the_replica() {
+        let dir = scratch_dir("cert-append-halt");
+        let mut r = Replica::open(&dir, genesis(), 0).expect("open");
+        let app0 = r.app_hash();
+        r.commit_block_with_certificate(
+            &Block { height: 1, time_secs: 86_400, app_hash: app0, txs: Vec::new() },
+            b"cert-1",
+        )
+        .expect("an ordinary block commits with its certificate");
+        fill_the_disk_under(&dir, "certificates.bin");
+
+        let app1 = r.app_hash();
+        let block2 = Block { height: 2, time_secs: 2 * 86_400, app_hash: app1, txs: Vec::new() };
+        let err = r
+            .commit_block_with_certificate(&block2, b"cert-2")
+            .expect_err("a certificate that cannot reach the disk does not commit");
+        assert!(matches!(err, ReplicaError::Store(_)), "unexpected error: {err:?}");
+        let halt = r.halted().expect("the replica must have stopped").clone();
+        assert_eq!((halt.height, halt.cause), (2, HaltCause::Store), "at the height it could not write");
+        assert!(halt.reason.contains("certificate log"), "and says which log: {}", halt.reason);
+        assert_eq!(r.height, 1, "the height did not advance");
+
+        let err = r
+            .commit_block_with_certificate(&block2, b"cert-2")
+            .expect_err("a halted replica commits nothing");
+        assert!(matches!(err, ReplicaError::Halted { height: 2, .. }), "unexpected error: {err:?}");
+        drop(r);
+
+        let mut reopened = Replica::open(&dir, genesis(), 0).expect("the store reopens once the disk is sound");
+        assert_eq!(reopened.height, 1, "no block 2 reached the block log");
+        assert!(reopened.decided_value_at(2).expect("query").is_none());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// **A snapshot the store refuses halts this replica too**, with the block
+    /// durable. The snapshot is written after the block and its certificate
+    /// were synced, so the height is on disk whatever happens to the snapshot,
+    /// and a snapshot is only ever replaced whole: a restart on a repaired
+    /// disk resumes at the block, replayed above the last snapshot. What the
+    /// refusal means is that the disk takes no writes, so the replica stops
+    /// where the appends' refusals stop it, rather than the engine's exit
+    /// being the only sign and reads in the meantime served from a store that
+    /// can no longer be pruned or extended.
+    ///
+    /// The failure is a DIRECTORY where `write_snapshot` needs to create
+    /// `snapshot.tmp` (the sibling probe above does the same).
+    ///
+    /// Mutation that bites: return `snapshot_now`'s error without
+    /// `halt_for_store`. The replica reports no halt, and the next block
+    /// commits on top.
+    #[test]
+    fn a_failed_snapshot_write_halts_the_replica_with_the_block_on_disk() {
+        let dir = scratch_dir("snapshot-halt");
+        let mut r = Replica::open(&dir, genesis(), 1).expect("open with a snapshot every block");
+        std::fs::create_dir(dir.join("snapshot.tmp")).expect("block the snapshot write");
+
+        let app0 = r.app_hash();
+        let err = r
+            .commit_block(&Block { height: 1, time_secs: 86_400, app_hash: app0, txs: Vec::new() })
+            .expect_err("a snapshot that cannot be written does not commit quietly");
+        assert!(matches!(err, ReplicaError::Store(_)), "unexpected error: {err:?}");
+        let halt = r.halted().expect("the replica must have stopped").clone();
+        assert_eq!((halt.height, halt.cause), (1, HaltCause::Store), "on the store, at the height it wrote");
+        assert!(halt.reason.contains("snapshot"), "and says which write: {}", halt.reason);
+        assert_eq!(r.height, 1, "the block took its height: it is on the log");
+        let app1 = r.app_hash();
+        assert_ne!(app1, app0, "and the commitment describes it");
+
+        let err = r
+            .commit_block(&Block { height: 2, time_secs: 2 * 86_400, app_hash: app1, txs: Vec::new() })
+            .expect_err("a halted replica commits nothing");
+        assert!(matches!(err, ReplicaError::Halted { height: 1, .. }), "unexpected error: {err:?}");
+        drop(r);
+
+        std::fs::remove_dir(dir.join("snapshot.tmp")).expect("the disk is repaired");
+        let reopened = Replica::open(&dir, genesis(), 1).expect("the store reopens once the disk is sound");
+        assert_eq!(reopened.height, 1, "the restart resumes at the block the snapshot could not follow");
+        assert_eq!(reopened.app_hash(), app1, "to the same ledger");
+        assert!(reopened.halted().is_none(), "a restart is not halted");
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -1398,6 +1883,180 @@ mod tests {
         }
         assert_eq!(r.height, 5);
         assert_eq!(r.last_time_secs, 150);
+    }
+
+    // --- the proposer's dry run -----------------------------------------
+
+    /// The poison's amount: 41.00, a trial-sized sale like the others here.
+    const POISON: f64 = 41.0;
+
+    /// The poison armed on this thread for as long as it is held.
+    struct Armed;
+
+    impl Armed {
+        fn with(how: Poison) -> Armed {
+            POISON_IN_APPLY.with(|p| p.set(Some((State::to_minor(POISON), how))));
+            Armed
+        }
+    }
+
+    impl Drop for Armed {
+        fn drop(&mut self) {
+            POISON_IN_APPLY.with(|p| p.set(None));
+        }
+    }
+
+    /// A sale of `amount` by member 1 to member 0, signed by both.
+    fn sale(amount: f64, n: u64) -> SignedTx {
+        sign_tx(
+            crate::block::DEV_CHAIN_ID,
+            Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount, maturity_epochs: 30, arb: None },
+            crate::block::counter_nonce(n),
+            30,
+            &[dev_secret(0), dev_secret(1)],
+        )
+        .expect("sign")
+    }
+
+    /// A clock that stands still: the budget never runs out.
+    fn still() -> Instant {
+        static AT: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+        *AT.get_or_init(Instant::now)
+    }
+
+    fn deadline() -> Deadline {
+        Deadline::after(DRY_RUN_BUDGET, still)
+    }
+
+    /// The time of the blocks the probes build on a warm replica: inside the
+    /// day its second block opened.
+    const AT: u64 = 2 * 86_400 + 10;
+
+    /// A replica two blocks in, the second across a day, so its audit cache is
+    /// warm and has read the whole state twice (the cold start and the
+    /// boundary).
+    fn warm() -> Replica {
+        let mut r = Replica::new(genesis());
+        let app = r.app_hash();
+        r.commit_block(&Block { height: 1, time_secs: 86_400, app_hash: app, txs: vec![sale(40.0, 0)] })
+            .expect("an ordinary block commits");
+        let app = r.app_hash();
+        r.commit_block(&Block { height: 2, time_secs: 2 * 86_400, app_hash: app, txs: Vec::new() })
+            .expect("and the next day's");
+        assert_eq!(r.audit_cache.full_audits(), 2, "the cold start and the boundary read the whole state");
+        r
+    }
+
+    /// **The poison is a real defect**: a block carrying it halts the replica
+    /// that commits it, on the seller's row (its negative debt one minor unit
+    /// past what its dated parts and the book account for), where the same
+    /// block without it commits. Every probe below rests on this.
+    #[test]
+    fn a_poisoned_sale_halts_the_replica_that_commits_it() {
+        let _armed = Armed::with(Poison::Debt);
+        let mut r = warm();
+        let app = r.app_hash();
+        let err = r
+            .commit_block(&Block { height: 3, time_secs: AT, app_hash: app, txs: vec![sale(POISON, 1)] })
+            .expect_err("the poisoned sale leaves a state the audit refuses");
+        assert!(
+            matches!(&err, ReplicaError::InvariantViolated { height: 3, detail } if detail.starts_with("member 1:")),
+            "on the seller's row, whose negative debt its dated parts no longer sum to: {err:?}"
+        );
+        let mut clean = warm();
+        let app = clean.app_hash();
+        clean
+            .commit_block(&Block { height: 3, time_secs: AT, app_hash: app, txs: vec![sale(40.0, 1)] })
+            .expect("and an ordinary sale commits");
+    }
+
+    /// **A dry run leaves the replica as it found it**: its state, its
+    /// commitment and its audit cache, so the next block it commits is audited
+    /// on the delta path, as it would have been with no dry run at all. And the
+    /// copy's own audit took that path too: its cache travelled with it.
+    ///
+    /// Mutation that bites: run the dry run on the replica's own audit cache
+    /// (`Replica::parent` takes it, leaving the replica a cold one); the
+    /// replica's next commit reads the whole state.
+    #[test]
+    fn a_dry_run_leaves_the_state_the_commitment_and_the_next_audits_delta_path_as_found() {
+        let _armed = Armed::with(Poison::Debt);
+        let r = warm();
+        let (app, root, full) =
+            (r.app_hash(), crate::block::state_hash(&r.state).expect("a root"), r.audit_cache.full_audits());
+        let txs = [sale(40.0, 1), sale(POISON, 2), sale(40.0, 3)];
+        let first = r.parent();
+        let (run, copy) = dry_run(first, || r.parent(), AT, &txs, deadline());
+        assert_eq!(run.kept, vec![0, 2], "the two sales are kept");
+        assert_eq!(run.excluded.len(), 1, "and the poison left out");
+        assert_eq!(run.excluded[0].0, 1);
+        assert!(run.excluded[0].1.starts_with("member 1:"), "on the seller's row: {:?}", run.excluded);
+        assert_eq!((run.boundary.clone(), run.cut), (None, None));
+        assert_eq!(
+            copy.audit_cache.full_audits(),
+            full,
+            "the copy's audit read the delta: its cache travelled with it"
+        );
+        drop(copy);
+
+        let mut r = r;
+        assert_eq!(r.app_hash(), app, "the commitment is the one it held");
+        assert_eq!(crate::block::state_hash(&r.state).expect("a root"), root, "and so is the ledger");
+        assert!(r.halted().is_none());
+        let kept: Vec<SignedTx> = run.kept.iter().map(|&i| txs[i].clone()).collect();
+        r.commit_block(&Block { height: 3, time_secs: AT, app_hash: app, txs: kept })
+            .expect("the block the dry run passed commits");
+        assert_eq!(r.audit_cache.full_audits(), full, "and its audit reads the delta, as with no dry run");
+    }
+
+    /// **A panic on the copy leaves the replica standing and the envelope
+    /// out.** A release build keeps overflow checks on, so a transition that
+    /// overflows panics; on a copy that panic is caught, counts as that
+    /// envelope's refusal, and the rest of the batch goes on.
+    ///
+    /// Mutation that bites: let the panic of the envelope-by-envelope run
+    /// unwind (drop its `catch_unwind`); the probe panics.
+    #[test]
+    fn a_panic_on_the_copy_leaves_the_replica_standing_and_the_envelope_out() {
+        let _armed = Armed::with(Poison::Panic);
+        let mut r = warm();
+        let app = r.app_hash();
+        let txs = [sale(40.0, 1), sale(POISON, 2), sale(40.0, 3)];
+        let first = r.parent();
+        let (run, _) = dry_run(first, || r.parent(), AT, &txs, deadline());
+        assert_eq!(run.kept, vec![0, 2]);
+        assert_eq!(run.excluded.len(), 1);
+        assert!(run.excluded[0].1.contains("panicked"), "what the panic said: {:?}", run.excluded);
+        assert!(r.halted().is_none(), "the replica stands");
+        assert_eq!(r.app_hash(), app);
+        let kept: Vec<SignedTx> = run.kept.iter().map(|&i| txs[i].clone()).collect();
+        r.commit_block(&Block { height: 3, time_secs: AT, app_hash: app, txs: kept })
+            .expect("and the rest commits");
+    }
+
+    /// **A state `begin_block` alone leaves refused leaves nothing to leave
+    /// out**: the batch is kept as it was, the refusal is said, and the commit
+    /// halts the replica on it as it would have with no dry run.
+    ///
+    /// Mutation that bites: drop the audit of `begin_block` alone from the
+    /// second run; the first envelope is left out in its place.
+    #[test]
+    fn a_refused_boundary_proposes_the_batch_as_it_was() {
+        let mut r = warm();
+        // The conservation clause broken in the ledger itself: whatever a block
+        // carries, the state its `begin_block` leaves is refused.
+        r.state.members.get_mut(&0).expect("member 0").debt_out = 99_900;
+        let app = r.app_hash();
+        let txs = [sale(40.0, 1), sale(40.0, 2)];
+        let first = r.parent();
+        let (run, _) = dry_run(first, || r.parent(), AT, &txs, deadline());
+        assert_eq!(run.kept, vec![0, 1], "the batch as it was");
+        assert!(run.excluded.is_empty(), "nothing left out");
+        assert!(run.boundary.is_some(), "and the refusal said");
+        let err = r
+            .commit_block(&Block { height: 3, time_secs: AT, app_hash: app, txs: txs.to_vec() })
+            .expect_err("the commit halts on it");
+        assert!(matches!(err, ReplicaError::InvariantViolated { height: 3, .. }), "unexpected error: {err:?}");
     }
 
     /// WAL replay must apply the same monotonicity rule a live commit

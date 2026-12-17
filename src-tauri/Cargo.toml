@@ -1,6 +1,6 @@
 [package]
 name = "edet-tauri"
-version = "0.7.1"
+version = "0.8.1"
 edition = "2021"
 description = "edet desktop/mobile client — signs locally, reads and submits over a node's HTTP API"
 license = "GPL-3.0-or-later"
@@ -30,7 +30,6 @@ tauri-build = { version = "2", features = [] }
 # into a hide: an app with no window and no tray icon is an app the member
 # cannot get back to, and cannot quit (`lib.rs::background_arm`).
 tauri = { version = "2", features = ["tray-icon"] }
-tauri-plugin-shell = "2"
 # One notification plugin for every platform this client runs on — Linux,
 # Windows, macOS and Android — rather than the Android service posting its own
 # and the desktop growing a second path. What it carries is the one thing a
@@ -40,7 +39,7 @@ tauri-plugin-notification = "2"
 # No `edet-node`. The client used to depend on the whole node — engine,
 # store, consensus — to serve its own reads in-process. It reads over HTTP
 # now, so the ledger crates are not in this build graph at all; what is left
-# is a WebView, custody, and the shell plugin. (This is also most of the APK:
+# is a WebView and custody. (This is also most of the APK:
 # the packaged .so was ~48 MB of it.)
 # `serde` only, and only for `android_keystore`'s two plugin payloads. The
 # node's view types were what needed `serde_json` here; they are the node's
@@ -50,9 +49,10 @@ serde = { version = "1", features = ["derive"] }
 # Credential Manager, Linux freedesktop Secret Service (zbus, pure Rust — no
 # libdbus at build time). NOT compiled for Android: keyring has no Android
 # Keystore backend and would silently fall back to a non-persistent mock
-# store — the keychain commands refuse there and the UI uses the app-sandbox
-# storage path instead. Real Android custody needs a small Tauri mobile
-# plugin (Kotlin + Android Keystore); tracked as the follow-up.
+# store — the keychain commands refuse there. Android custody is its own
+# Tauri mobile plugin instead (`android_keystore` in `src/`, Kotlin in
+# `gen/android/edet-keystore`): a random device key wrapped by a
+# non-exportable Android Keystore key.
 [target.'cfg(not(target_os = "android"))'.dependencies]
 keyring = { version = "3", features = ["apple-native", "windows-native", "async-secret-service", "tokio", "crypto-rust"] }
 

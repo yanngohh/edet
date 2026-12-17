@@ -45,6 +45,13 @@ ui/player/dist/
 civitas-cfg*.json
 
 
+# Fuzzing. The working corpus and the crashes a run saves are a run's output;
+# `fuzz/seeds/` and `fuzz/regressions/` are the tree's.
+/fuzz/corpus/
+/fuzz/artifacts/
+/fuzz/coverage/
+/fuzz/target/
+
 # Environment values
 .env
 .env*

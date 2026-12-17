@@ -12,7 +12,7 @@
     import QrCodeDisplay from './QrCodeDisplay.svelte';
     import { forgetOffer, myOffers, pruneOffers, type OpenOffer } from '../lib/offer';
     import { networkView } from '../lib/node';
-    import { amountsSealed, copyText, formatAmount, memberName } from '../lib/display';
+    import { copyText, memberName } from '../lib/display';
     import { epochDate } from '../lib/epoch';
     import { partyKeyHex, partyMember } from '../lib/api';
     import { formatNumber } from '../common/functions';
@@ -55,35 +55,35 @@
                         {#if o.sent}
                             {$_('offers.openLineSent', {
                                 values: {
-                                    amount: formatAmount(formatNumber, o.amount, $amountsSealed),
+                                    amount: formatNumber(o.amount),
                                     seller: sellerOf(o),
                                     date: $epochDate(o.notAfterEpoch),
                                 },
-                                default: `Buying ${formatAmount(formatNumber, o.amount, $amountsSealed)} from ${sellerOf(o)} — sent to their app, valid until ${$epochDate(o.notAfterEpoch)}`,
+                                default: `Buying ${formatNumber(o.amount)} from ${sellerOf(o)} — sent to their app, valid until ${$epochDate(o.notAfterEpoch)}`,
                             })}
                         {:else}
                             {$_('offers.openLine', {
                                 values: {
-                                    amount: formatAmount(formatNumber, o.amount, $amountsSealed),
+                                    amount: formatNumber(o.amount),
                                     seller: sellerOf(o),
                                     date: $epochDate(o.notAfterEpoch),
                                 },
-                                default: `Buying ${formatAmount(formatNumber, o.amount, $amountsSealed)} from ${sellerOf(o)} — valid until ${$epochDate(o.notAfterEpoch)}`,
+                                default: `Buying ${formatNumber(o.amount)} from ${sellerOf(o)} — valid until ${$epochDate(o.notAfterEpoch)}`,
                             })}
                         {/if}
                     </span>
-                    <div class="actions">
-                        <Button variant="raised" on:click={() => (shown = shown === o.payload ? null : o.payload)}>
+                    <div class="button-stack">
+                        <Button variant="raised" onclick={() => (shown = shown === o.payload ? null : o.payload)}>
                             <Label>
                                 {shown === o.payload
                                     ? $_('offers.hideCode', { default: 'Hide code' })
                                     : $_('offers.showCode', { default: 'Show code' })}
                             </Label>
                         </Button>
-                        <Button variant="outlined" on:click={() => copy(o)}>
+                        <Button variant="outlined" onclick={() => copy(o)}>
                             <Label>{$_('offers.copy', { default: 'Copy as text' })}</Label>
                         </Button>
-                        <Button variant="outlined" on:click={() => forgetOffer(o.payload)}>
+                        <Button variant="outlined" onclick={() => forgetOffer(o.payload)}>
                             <Label>{$_('offers.forget', { default: 'Forget' })}</Label>
                         </Button>
                     </div>
@@ -136,15 +136,12 @@
     }
     :global(.dark-theme) .offer {
         background: #1e1e1e;
-        border-color: rgba(255, 255, 255, 0.1);
+        border-top-color: rgba(255, 255, 255, 0.1);
+        border-right-color: rgba(255, 255, 255, 0.1);
+        border-bottom-color: rgba(255, 255, 255, 0.1);
     }
     .line {
         font-weight: 600;
-    }
-    .actions {
-        display: flex;
-        gap: 8px;
-        flex-wrap: wrap;
     }
     .code {
         display: flex;

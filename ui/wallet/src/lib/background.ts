@@ -3,7 +3,7 @@
  * in front of the member.
  *
  * **The engine is this page.** `autosign.ts` polls the pending pool over
- * `fetch` and signs with the seed held in this JavaScript context; no
+ * `fetch` and signs with the secret held in this JavaScript context; no
  * signature crosses IPC. So "does the rule keep deciding" is exactly "does
  * this page keep running", and every platform answers it differently:
  *
@@ -13,12 +13,14 @@
  *     WebView's "extra processing … DOM, plugins, JavaScript". `MainActivity`
  *     re-resumes it while this mode is armed, and a foreground service
  *     (`edet-background`) keeps the process off the cached-process list and
- *     the app out of App Standby. Neither reaches past Doze: an unplugged,
- *     stationary device with the screen off has its network suspended for
- *     every app outside the battery-optimisation allowlist, foreground
- *     service or not. That is documented rather than fought
- *     (`openBatteryOptimisationSettings`), because a wallet that pretends to
- *     be awake is worse than one that says when it sleeps.
+ *     the app out of App Standby. Doze does not cut that process's network:
+ *     on a handset left unplugged and still in deep idle, outside the
+ *     battery-optimisation allowlist, every request was announced. The device
+ *     still sleeps between wake-ups and the page's timers sleep with it, so
+ *     the poll comes late. That is documented rather than fought
+ *     (`openBatteryOptimisationSettings` is for the phones that stop
+ *     background apps), because a wallet that pretends to be awake is worse
+ *     than one that says when it sleeps.
  *   - **The desktop ends the process when the window closes.** With this on,
  *     the close button hides the window to a tray icon instead, and the page
  *     goes on running behind it.
@@ -46,11 +48,12 @@ import {
 
 import { formatNumber } from '../common/functions';
 import { isTauri } from './api';
-import { currentActorId, holdsSeed } from './actors';
+import { currentActorId, holdsSecret } from './actors';
 import { memberName } from './display';
 import { epochDate } from './epoch';
-import { setPollInterval } from './node';
+import { contractsList, networkView, setPollInterval } from './node';
 import { acceptancePolicy, type AcceptancePolicy } from './policy';
+import { netsEntirely } from './repay';
 import { txSummary } from './txSummary';
 import { isTauriAndroid, lockState, withTimeout, type LockState } from '../common/vault';
 
@@ -92,6 +95,7 @@ const IPC_TIMEOUT_MS = 5_000;
  */
 export const CHANNEL_PAYMENTS = 'edet-payments';
 export const CHANNEL_WAITING = 'edet-waiting';
+export const CHANNEL_NEWCOMERS = 'edet-newcomers';
 
 /**
  * Declare them, in the member's own language.
@@ -117,7 +121,14 @@ async function ensureChannels(): Promise<void> {
             id: CHANNEL_WAITING,
             name: t('background.channelWaiting', { default: 'Waiting for you' }),
             description: t('background.channelWaitingDesc', {
-                default: 'A request or an approval that only you can decide.',
+                default: 'A request only you can decide, or a date only you can meet.',
+            }),
+        },
+        {
+            id: CHANNEL_NEWCOMERS,
+            name: t('background.channelNewcomers', { default: 'A new account buying from you' }),
+            description: t('background.channelNewcomersDesc', {
+                default: 'A first purchase from somebody with no account yet, waiting for your signature.',
             }),
         },
     ];
@@ -135,11 +146,11 @@ async function ensureChannels(): Promise<void> {
 /**
  * Why this device is, or is not, deciding in the background.
  *
- *   armed  — the rule is on, this device holds the seed, the vault is open.
+ *   armed  — the rule is on, this device holds the secret, the vault is open.
  *   off    — the member has not asked for it (or has turned the rule off).
- *   nokey  — no acting identity, or its seed is not on this device: there is
+ *   nokey  — no acting identity, or its secret is not on this device: there is
  *            nothing here that could sign.
- *   locked — a passphrase is set and has not been entered. The seed is in the
+ *   locked — a passphrase is set and has not been entered. The secret is in the
  *            vault and the vault is shut, so the rule cannot decide anything
  *            until the member unlocks it — which is worth saying out loud.
  */
@@ -153,7 +164,7 @@ export function armState(
     policy: AcceptancePolicy,
     actor: number | null,
     lock: LockState,
-    holds: (id: number) => boolean = holdsSeed,
+    holds: (id: number) => boolean = holdsSecret,
 ): ArmState {
     if (!policy.auto || !policy.background) return 'off';
     if (actor === null || !holds(actor)) return 'nokey';
@@ -254,8 +265,23 @@ async function notify(title: string, body: string, channelId: string): Promise<v
  * (`lib/waiting.ts` is the other caller) so that rule is stated once.
  */
 export async function notifyIfAway(title: string, body: string, channelId = CHANNEL_WAITING): Promise<void> {
-    if (typeof document !== 'undefined' && document.visibilityState === 'visible') return;
+    if (!isAway()) return;
     await notify(title, body, channelId);
+}
+
+/**
+ * **Is nobody looking at the screen?**
+ *
+ * On Android, with the rule armed, the page is kept "visible" to the WebView
+ * on purpose while the app is away, so Chromium does not suspend its timers —
+ * which makes `document.visibilityState` a lie about who is watching. The
+ * native side says so explicitly (`window.__edetAway`, and an `edet-away`
+ * event when it changes); where it says nothing, the page's own visibility is
+ * the answer, as it is on the desktop and in a browser.
+ */
+export function isAway(): boolean {
+    if (typeof window !== 'undefined' && (window as { __edetAway?: boolean }).__edetAway === true) return true;
+    return typeof document !== 'undefined' && document.visibilityState === 'hidden';
 }
 
 /**
@@ -275,6 +301,11 @@ export async function notifySigned(tx: Record<string, any>): Promise<void> {
             nameOf: get(memberName),
             fmt: (n, d) => formatNumber(n, d ?? 2),
             dateOf: get(epochDate),
+            epoch: get(networkView)?.epoch,
+            coverHorizon: get(networkView)?.cover_horizon_epochs,
+            // A repayment the rule signed reads as one, not as a purchase.
+            netsEntirely: (t) => netsEntirely(t, get(contractsList), get(networkView)?.dust ?? 0),
+            me: get(currentActorId),
         });
         await notifyIfAway(t('background.signedTitle', { default: 'Signed for you' }), body, CHANNEL_PAYMENTS);
     } catch (e) {
@@ -291,7 +322,6 @@ export async function notifySigned(tx: Record<string, any>): Promise<void> {
  */
 async function apply(state: ArmState): Promise<void> {
     if (state === applied) return;
-    const previous = applied;
     applied = state;
     // The first pass at boot is a DISARM when the mode is off, and that is
     // deliberate: it costs one round trip and it leaves no room for a service
@@ -315,27 +345,20 @@ async function apply(state: ArmState): Promise<void> {
         backgroundArmed.set(false);
         console.warn('background mode', e);
     }
-    // The one transition worth a notification: the member asked this device to
-    // keep deciding, and it has stopped because the vault shut. Nothing else
-    // would tell them — that is exactly the state in which they are not
-    // looking at the app.
-    if (state === 'locked' && previous === 'armed') {
-        const t = get(_);
-        await notify(
-            t('background.lockedTitle', { default: 'Unlock to keep deciding' }),
-            t('background.lockedBody', {
-                default: 'Your acceptance rule is paused: open edet and enter your passphrase.',
-            }),
-            // The rule has stopped and only the member can restart it, which is
-            // the waiting channel's whole subject.
-            CHANNEL_WAITING,
-        );
-    }
+    // **No notice when the vault shuts under an armed rule, because nothing
+    // shuts it behind the member.** The passphrase gate is at boot, before the
+    // page arms anything, and no timer locks a vault that is open under an
+    // ARMED rule; a rule that stops because the vault shut would be the one
+    // failure this mode could hide. What `lib/relock.ts` shuts on its own is a
+    // vault left open with the rule OFF, where nothing was deciding and
+    // nothing stops. The one control that shuts it under an armed rule is the
+    // member's own "Lock now" (`edet/AccountActions.svelte`), whose confirmation says
+    // the rule stops signing until the passphrase is entered again.
 }
 
 /** Re-pace the poll for whether anybody is watching the screen. */
 function onVisibility(): void {
-    const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    const hidden = isAway();
     // Coming back to the front is the other moment the system bars may have
     // changed under the app — a rotation while it was away raises no `resize`
     // it was there to hear.
@@ -371,6 +394,7 @@ export function startBackground(): void {
     ];
     if (typeof document !== 'undefined' && !listening) {
         document.addEventListener('visibilitychange', onVisibility);
+        window.addEventListener('edet-away', onVisibility);
         window.addEventListener('resize', onResize);
         listening = true;
     }
@@ -385,6 +409,7 @@ export function stopBackground(): void {
     unsubscribers = [];
     if (listening && typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', onVisibility);
+        window.removeEventListener('edet-away', onVisibility);
         window.removeEventListener('resize', onResize);
         listening = false;
     }
@@ -464,7 +489,7 @@ export async function needsBatteryExemption(): Promise<boolean> {
 
 /**
  * Open Android's battery-optimisation settings, where a member can exempt
- * edet from Doze.
+ * edet from it.
  *
  * Nothing in this app acquires a wake lock or otherwise stays awake past what
  * the OS allows; the exemption is the member's to grant, on their own device,

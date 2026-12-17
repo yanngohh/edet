@@ -3,80 +3,74 @@
 
 \subsection{What \edet\ is}
 
-\edet\ is a clearing medium for a community of mutual producers: people and small
-enterprises who buy from one another regularly enough to clear their obligations against
-each other instead of settling in national currency.
+\edet\ is a clearing medium for a community of mutual producers: people and enterprises who
+buy from one another often enough to clear their obligations against each other. A member's
+debt is one signed number, below zero a \emph{negative debt} the community owes it in kind
+(\S\ref{sec:medium}), and what its record earns it is \emph{capacity}, a ceiling on how much
+of its credit the community's seed will cover (\S\ref{sec:standing}).
 
-Its unit is a debt contract, created by a sale from buyer to seller in a community unit.
-It discharges when the buyer delivers value onward --- to the seller, or to anyone the
-seller directs it to --- so an obligation moves through the community as production does
-and is worked off rather than paid out of a stock. There is no token, no bearer
-instrument, no balance and nothing to hoard: a large claim is a large expectation of
-future delivery, not a holding. What a member accumulates is \emph{capacity}, a ceiling on
-how much the community will underwrite them for: bounded, non-transferable, not for sale,
-living in the stakes others have placed on them and falling when they withdraw
-(\S\ref{sec:standing}).
-
-The design is measured for communities up to the order of $10^5$ accounts on one ledger
-(\S\ref{sec:implementation}); a larger ledger is an open problem this paper states rather
-than escapes, since a stake graph cannot be split without severing every edge across the
-cut.
+\textbf{Capacity is a minimum cut} over the stakes and obligations the ledger stores. So one
+equation settles four questions: admission (no stakes, no capacity), reputation (the stakes),
+Sybil resistance (a set's capacity is bounded by the stakes crossing into it) and fraud
+(volume internal to a set never crosses its boundary). These are theorems argued once
+(Theorem~\ref{thm:cut}), not a process. Costs are measured to a million accounts on one ledger
+(\S\ref{sec:implementation}); how large one connected community can grow is open
+(\S\ref{sec:oneledger}).
 
 \subsection{The two structural commitments}
 
-\paragraph{Capacity is a minimum cut.} A member's capacity is the maximum flow from the
-community's underwriters to their account, across directed stakes recording what creditors
-have placed. Nobody can stake beyond what they may confer, outstanding credit reserves the
-flow that justified it, and an underwriter is any member who has declared a supply they
-will stand behind. The ledger stores stakes and outstanding obligations; capacity is the
-cut computed from them.
+\paragraph{Capacity covers, it does not permit.} Within the buyer's capacity a purchase is
+\emph{covered}: it reserves flow, pays the seller in negative debt, and the community's
+recourse stands behind it. Beyond it a purchase is \emph{uncovered}, an IOU the seller bears
+alone; one purchase may be both. So a community can begin from zero: a newcomer's first
+purchase is covered by its inviter, or by the member that bought from it, its payment stakes,
+and capacity is the residue (\S\ref{sec:standing}).
 
-One equation settles four questions a credit system normally answers with policy.
-Admission: an account with no stakes has capacity zero, so creating one grants nothing.
-Reputation: the stakes \emph{are} the reputation. Sybil resistance: the capacity of any set
-of accounts is bounded by the stakes crossing into it, so identities are free and worthless
-together. Fraud: volume internal to a set never crosses that set's own boundary, so
-fabricated trade is arithmetically void. These are theorems rather than process ---
-Theorem~\ref{thm:cut} is argued once --- where a rule that must be remembered can be
-forgotten, one that must be enforced can be evaded, and a bound re-argued for each new
-attack is eventually re-argued wrongly.
+\paragraph{Ledger-scoped total order.} The network is many ledgers, each one replicated
+total order within which every quantity is computed (\S\ref{sec:oneledger}). Communities
+that trade closely share a ledger, the stronger bound; between ledgers a corridor carries a
+funded payment and hubs forward it, nothing else crossing (\S\ref{sec:corridors}).
+Consensus is load-bearing, since reservation makes capacity a conserved budget over a shared
+graph (Remark~\ref{rem:order}).
 
-\paragraph{Capacity underwrites, it does not permit.} Credit within a debtor's capacity is
-\emph{insured}: it reserves flow, and the community's recourse machinery stands behind it.
-Credit beyond it is permitted but \emph{uninsured}, and the creditor bears it alone. This
-is what lets a community begin: first trades are uninsured, they settle, they create
-stakes, and capacity is their residue (\S\ref{sec:standing}).
+\subsection{Prior art}
+\label{sec:prior-art}
 
-\paragraph{Ledger-scoped total order.} A ledger is one replicated state machine under
-Byzantine-fault-tolerant consensus among validators its members operate themselves, with
-no world-global chain, no gas and no fee token, and every quantity in the model computed
-within one order. A ledger is not a community: a community is a region of the stake
-graph, one ledger carries as many as its members form, and communities that expect to
-trade belong on one, which is why there is no bridge (\S\ref{sec:model},
-\S\ref{sec:oneledger}). Consensus is load-bearing: reservation makes capacity a conserved
-budget over a shared graph, and a conserved budget needs a serialization point
-(Remark~\ref{rem:order}).
+Credit along trust paths with a flow bound is not new. Fugger's Ripple~\cite{fugger2004} lets
+members extend trust to one another and pays along a path of it found by a maximum flow, and
+the Trustlines Network~\cite{trustlines} carries the same shape onto a replicated ledger; the
+maximum flow is Dinic's~\cite{dinic1970}. The cut bound on what a set of identities can draw,
+that it is at most the trust crossing into the set, is the bound of SybilGuard~\cite{sybilguard}
+and SybilLimit~\cite{sybillimit}, which count the attack edges between the honest members and
+the Sybil ones; Circles~\cite{circles} issues a personal currency to each member and lets trust
+carry payments between them. The community currencies that operate are the comparables on the
+other side: Sardex~\cite{sardex} and the Swiss WIR~\cite{stodder2009}. The ledger is ordered by
+Tendermint~\cite{tendermint}, run through Malachite~\cite{malachite}.
+
+What this design adds is four things. The seed is the only source of credit, brought from
+outside by a ceremony, so that no member's trust creates any. A stake is written by a payment
+and not declared, so that what a member may confer is evidence of debts paid and not a promise.
+Reservation makes the cut a conserved budget, so that credit is lent against the edges one
+request at a time and the bound holds under contention. And consequence is the only
+enforcement: a default lands on the seed members whose seed carried it, and nothing scores,
+bans or polices anybody.
+
+The family carries a warning each. Ripple's original network never found the liquidity its
+paths needed, Trustlines stalled at the bootstrap, Circles fought Sybils and acceptance, Sardex
+grew on brokers who found its members their trades, and WIR survived as a bank. No ledger
+answers them: \S\ref{sec:adoption} states the antecedent they all turn on.
 
 \subsection{The boundaries that remain}
 
-Two limits are structural, and neither is acceptance. The limitation usually written here
---- that nobody can be made to want a medium they cannot hold --- describes a bearer
-instrument; a sale here discharges before it creates (\S\ref{sec:sale}), so a producer
-with obligations is paid by ceasing to owe. What binds is the thesis's antecedent, that
-enough of what a community buys is available from within it: a property of the community,
-measurable before founding, which no protocol changes (\S\ref{sec:adoption}). And zero is
-absorbing: a community that underwrites nothing at genesis can never leave that state from
-inside, and \S\ref{sec:seed-amendments} is its only door. The newcomer's first uninsured
-trade is not a third limit but a priced cost: somebody extends a small uninsured risk, it
-settles, and the stake it writes makes the next trade insured (Remark~\ref{rem:friction}).
+Two boundaries remain, and neither is acceptance, since a member who owes is paid by selling
+to anybody (\S\ref{sec:sale}). The first: enough of what a community buys must be available
+within it, measurable before founding (\S\ref{sec:adoption}). The second: zero is absorbing,
+and a community that declares no seed at genesis never leaves that state from inside
+(\S\ref{sec:seed-amendments}). The cover a newcomer's inviter, or first buyer, stands behind
+is a priced cost, not a third limit (Remark~\ref{rem:friction}).
 
-\subsection{Reader's map}
-
-\S\ref{sec:model} fixes the system model; \S\ref{sec:medium} defines the contract and
-how it clears; \S\ref{sec:standing} defines capacity and is the core of the design;
-\S\ref{sec:stability} treats containment; \S\ref{sec:recourse} covers default,
-substitution and arbitration; \S\ref{sec:governance} covers governed constants and
-re-denomination; \S\ref{sec:security} states and proves the security results;
-\S\ref{sec:economics} through \S\ref{sec:provision} take the economic position; and
-\S\ref{sec:implementation} and \S\ref{sec:verification} describe what is built and what
-is checked.
+\S\ref{sec:model} fixes the model, \S\ref{sec:medium} the medium, \S\ref{sec:standing}
+capacity, \S\ref{sec:stability} containment, \S\ref{sec:recourse} recourse,
+\S\ref{sec:governance} governance and \S\ref{sec:security} security;
+\S\ref{sec:economics}--\S\ref{sec:provision} take the economic position, and
+\S\ref{sec:implementation} and \S\ref{sec:verification} describe what is built and checked.

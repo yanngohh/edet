@@ -49,30 +49,74 @@ pub const MAX_AMOUNT_MINOR: u64 = 2_251_799_813_685_247;
 /// Per-epoch stake decay, as `STAKE_DECAY_NUM / DECAY_DEN`.
 ///
 /// Standing reflects present backing, so an edge fades unless trade renews it.
-/// At this ratio an unrenewed edge halves in about thirty epochs, which is the
-/// same order as the trading rhythm the community is built around — fast
-/// enough that backing withdrawn in practice is withdrawn on the ledger, slow
-/// enough that a member who trades seasonally is not erased between seasons.
-pub const STAKE_DECAY_NUM: u64 = 977;
+/// At this ratio an unrenewed edge halves in about a year (346 epochs) and
+/// keeps 83% after a quarter, at every size, since the part of a stake below a
+/// minor unit is carried (`flow::Remainders`): floored to whole units an epoch,
+/// `w x 998 / 1000` was `w - 1` for every stake of 500 units or less, and 1.00
+/// was gone in 100 epochs. Slow enough that a member who trades by the
+/// season, selling at harvest and buying through the winter, meets the next
+/// season with most of its standing, and still fading, so backing nobody
+/// renews is down to a quarter in two years. Halving in thirty epochs, the
+/// minimum term, the swarm's honest communities covered 55% of trade where a
+/// half-life of 138 covered 71%, and the growing ones saw their covered share
+/// FALL through the year; a year's half-life is the genesis value because a
+/// community's trade is seasonal before it is daily.
+pub const STAKE_DECAY_NUM: u64 = 998;
 pub const DECAY_DEN: u64 = 1000;
-
-/// Cascade drain coefficient ν — the paper's citation of the multiple.
+/// The most one enactment may move `ParamKey::StakeDecay`, per `DECAY_DEN`,
+/// from the ratio in force.
 ///
-/// The ledger multiplies by the rational pair below and never by this float:
-/// a stake is an integer of minor units, and scaling it through an `f64` and
-/// back was a third crossing of the boundary the ledger crosses exactly twice.
-/// `edet_kernel::cascade`'s tests hold the three equal.
-pub const NU_DRAIN: f64 = 1.0;
-/// ν as the ratio the ledger applies to a stake in minor units.
-pub const NU_DRAIN_NUM: u64 = 1;
-pub const NU_DRAIN_DEN: u64 = 1;
-/// Support-cascade recursion ceiling.
-pub const MAX_CASCADE_DEPTH: u32 = 20;
+/// **The one dial whose damage outlives its undo.** Decay drops an edge it
+/// takes to nothing, and an edge gone is standing gone, not paused: voted to
+/// the floor of its range in one enactment, the ratio takes a backing of 1,000
+/// to 42 in thirty epochs, and the cooldown keeps the vote that would move it
+/// back closed until nothing is left to restore. Ten per thousand an enactment
+/// keeps every step inside one cooldown of recoverable: at 988 an unrenewed
+/// edge keeps a third of itself through the cooldown, and the next enactment
+/// may move the ratio back as far as the last one moved it. Asked at the
+/// proposal and at the enacting assent, as the re-denomination band is.
+pub const STAKE_DECAY_STEP: u64 = 10;
 
 /// Operation-bond unit, as a FRACTION of `BASE_CAPACITY` rather than an
 /// absolute amount, so the genesis bond survives re-denomination unchanged in
-/// real terms (the params field it seeds is itself rescaled).
-pub const BOND_UNIT_FRACTION: f64 = 0.02;
+/// real terms (the params field it seeds is itself rescaled). One per cent:
+/// what a write beyond the free allowance encumbers of its payer's headroom
+/// for `BOND_RELEASE_EPOCHS`. It prices WRITES only; a seat has a unit of its
+/// own (`SEAT_UNIT_FRACTION`).
+pub const BOND_UNIT_FRACTION: f64 = 0.01;
+/// **The seat unit**, as a FRACTION of `BASE_CAPACITY`: what one row holds of
+/// its sponsor's reach on the seat layer, for the life of the row. One per
+/// cent, the bond fraction's genesis value, so a seed of 1,000 seats a hundred
+/// rows (`just size-seed`) and a founding membership of M needs a seed of M
+/// units before any credit is sized. Governed apart from the bond
+/// (`ParamKey::SeatFraction`, in (0.001, 0.10)): a vote halving it doubles the
+/// rows a seed carries and leaves the price of every write where it was, and
+/// one moving the bond leaves the seats where they were.
+pub const SEAT_UNIT_FRACTION: f64 = 0.01;
+/// **The fraction φ of what a payer may confer that one stake carries**
+/// (`ParamKey::StakeFraction`, in (1/16, 1), one off): a payment stakes its
+/// debtor by the least of what it paid down and φ of the payer's conferrable,
+/// so what a seed member's seed reaches through any one payee is at most φ of
+/// the seed, through a path k hops deep φ^k of it, and deploying a seed takes
+/// at least 1/φ payees. Stakes are only ever smaller for it, so the cut and
+/// the Sybil bound stand. One half, measured: in the swarm and the sizing
+/// rehearsal it bound nothing a quarter bound and moved covered credit by under
+/// two per cent, where a quarter cut a fifth of it in the adversarial mix.
+/// Moved within `DIAL_STEP_FACTOR` of the value in force an enactment.
+pub const STAKE_FRACTION: f64 = 0.5;
+/// **How far one enactment may move a dial measured as a ratio of itself**:
+/// `ParamKey::CoverHorizon`, `ParamKey::BondFraction`,
+/// `ParamKey::SeatFraction` and `ParamKey::StakeFraction` each move within
+/// this factor of the value in force, up or down. A horizon cut from a year to a month in one vote leaves
+/// every producer's season to the seller's own signature, and a bond or a seat
+/// unit raised tenfold prices members out of writing or out of seating, while
+/// the cooldown keeps the vote moving it back closed for a season; halving or
+/// doubling, every value a dial passes through is one the next vote can undo.
+pub const DIAL_STEP_FACTOR: f64 = 2.0;
+/// The most one enactment may move `ParamKey::FadeTerms`, in terms, from the
+/// window in force: from four terms to one in one vote runs every listed
+/// holder's next negative debt down four times as fast.
+pub const FADE_TERMS_STEP: f64 = 1.0;
 /// Free transitions per member per epoch (the allowance `A`).
 ///
 /// This is what carries a new account. Capacity starts at zero and an account
@@ -83,7 +127,8 @@ pub const BOND_FREE_ALLOWANCE: u32 = 32;
 pub const BOND_RELEASE_EPOCHS: u64 = 1;
 /// Consecutive saturated epochs before a member's bonds may be forfeited
 /// (`F`). A member is saturated in an epoch iff the gate DENIED it at least
-/// once and it never came back under the ceiling.
+/// once in it, whatever it wrote after; an epoch with no denial resets the
+/// count (`State::begin_block`).
 pub const BOND_FORFEIT_EPOCHS: u64 = 3;
 /// Risk sigmoid midpoint K (client-advisory only) and the claim pin.
 pub const RISK_K: f64 = 0.75;
@@ -117,6 +162,40 @@ pub const THETA_ADOPT: f64 = 0.5;
 /// guards.
 pub const THETA_ADOPT_VALIDATOR: f64 = 0.6666666666666666;
 pub const GOV_COOLDOWN_EPOCHS: u64 = 90;
+/// **Terms a lent leg may stand unpaid past its date before its seed member
+/// votes with what is left.** A seed member's vote is its declaration, less
+/// what the levy lent of its legs and it has left unpaid more than this many
+/// terms past their dates (`State::live_seed_minor`): the leg had its term to
+/// be paid by what the seed member sells, the term of slices the levy lends it
+/// over, and two more, so at the genesis term the franchise moves a quarter
+/// after the leg's date, the governance cooldown. A defaulted founder does not
+/// keep the vote for ever, and nobody imposes the discount: it is the seed
+/// member's own unpaid debt, and it is undone by the member alone, the day it
+/// repays. A count of terms, so it survives re-denomination.
+///
+/// **Three readers, one notice.** The same three terms are how long an act
+/// the live roll carries only because seed members fell silent waits before
+/// it takes effect (`apply::wait_on_silence`, `apply::silence_wait_epochs`):
+/// a lapsed member has a full season to notice and sign, and any signature
+/// counts it again. And they are how long a chain must stand still before
+/// its recovery is carried by more than half of the live roll rather than
+/// two thirds (`edet_node::recovery`), which tells a third of the power away
+/// from one gone.
+pub const LEVY_FRANCHISE_TERMS: u64 = 3;
+/// **Terms a seed member may go without a signature before its vote
+/// lapses.** A seed member votes with nothing while the epoch is past
+/// `Member.last_signed_epoch` plus this many of the chain's terms
+/// (`State::live_seed_minor`), so a founder that has gone silent, dead or
+/// keyless, stops standing in the denominator of every vote, the
+/// two-thirds acts above all, and its next applied signature restores its
+/// weight at once; an act carried only because of the lapse waits
+/// `LEVY_FRANCHISE_TERMS` more before it takes effect, the notice the lapsed
+/// member gets. Twelve: a year at the genesis term, which a seasonal
+/// institution outsigns many times over, since one assent, one restated
+/// declaration or any trade is a signature. Only the vote reads it; the
+/// declaration keeps cover, the floor, the seats and the room a default
+/// locks. A count of terms, so it survives re-denomination.
+pub const FRANCHISE_SILENCE_TERMS: u64 = 12;
 /// Seed-amendment rate β: how much external seed one epoch may admit, as a
 /// fraction of the external seed already tracked.
 ///
@@ -136,29 +215,98 @@ pub const GOV_COOLDOWN_EPOCHS: u64 = 90;
 pub const SEED_RATE: f64 = 0.02;
 /// Re-denomination band: max |ln pi| per event.
 pub const REDENOM_BAND_LN: f64 = 0.5;
+/// The band's lower edge as a factor, `e^-REDENOM_BAND_LN` to the double: a
+/// proposed `num / den` is compared with it and `REDENOM_BAND_HI` after one
+/// IEEE division, so no transcendental runs on the commit path.
+pub const REDENOM_BAND_LO: f64 = 0.6065306597126334;
+/// The band's upper edge as a factor, `e^REDENOM_BAND_LN` to the double.
+pub const REDENOM_BAND_HI: f64 = 1.6487212707001282;
+
 /// The length of an epoch, in seconds — a constant of the PROTOCOL, not a
 /// choice a community makes.
 ///
-/// An epoch number is `unix_secs / EPOCH_SECS`, so it is absolute rather than
-/// relative to any genesis: epoch N names the same stretch of time in every
-/// community there is. That is what makes an epoch usable as a unit ACROSS a
-/// boundary — the correspondent's two legs (§Model) are ordered by comparing two
-/// integers, and the comparison is only meaningful because the integers mean
-/// the same thing on both sides.
-///
-/// It was per-community state once, ungoverned and never changed, which made
-/// the alignment true in fact and unguaranteed in principle: two communities
-/// could differ, nothing would notice, and every cross-boundary deadline would
-/// be silently wrong. A client cannot check it either — it reads the number,
-/// not the clock behind it. Fixing it here makes the comparison sound by
-/// construction and deletes the conversion that stood in for the guarantee.
+/// `epoch_at(unix_secs)` is the CALENDAR day: day N names the same stretch of
+/// time in every community there is, so a client reading a day can place it
+/// without asking anybody. The LEDGER's epoch is that day less the days the
+/// chain did not run (`State::begin_block`, `State::pauses`): a calendar day
+/// in which no block committed is no ledger day, so every date the ledger
+/// keeps — a maturity, a slice of the levy, a part's stamp, the vote's lapse,
+/// an envelope's window — counts the days the chain ran, and a halt postpones
+/// nothing relative to anything else. `State::calendar_epoch` turns a ledger
+/// epoch back into its day.
 ///
 /// A community wanting a different rhythm has the dials that actually mean
 /// that: `stake_decay` for how fast standing fades, and per-contract maturity
 /// for how long credit runs. Neither is the clock.
 pub const EPOCH_SECS: u64 = 86_400;
-/// Minimum contract maturity, in epochs.
+/// **How long after its day an epoch begins**: calendar day N starts at
+/// `N × EPOCH_SECS + EPOCH_OFFSET_SECS`.
+///
+/// A block's time is its proposer's clock, which a voter accepts up to the
+/// node's `MAX_FUTURE_SKEW_SECS` ahead of its own, and the block that crosses a
+/// boundary is the one that marks the day's matured obligations in default.
+/// Were epoch N to begin at `N × EPOCH_SECS`, a proposer running that far fast
+/// would close the day ten minutes before midnight, and a settlement both
+/// parties signed at 23:52 would reach a row the sweep had already expired.
+/// Offset by at least the skew, no block an honest two thirds voted for ends a
+/// day before it has ended by their own clocks: the proposer's discretion over
+/// the boundary still exists, and it is spent after midnight, where it catches
+/// nobody who acted before the date on the claim.
+///
+/// Consensus, unlike the skew, which is each voter's policy: the node asserts
+/// `MAX_FUTURE_SKEW_SECS <= EPOCH_OFFSET_SECS` at compile time, so the skew can
+/// be lowered freely, and moving THIS constant re-dates every block a chain
+/// has committed.
+pub const EPOCH_OFFSET_SECS: u64 = 600;
+/// The CALENDAR day a unix time falls in: day N runs from `epoch_start(N)`
+/// to `epoch_start(N + 1)`. The one conversion from a clock to a day; every
+/// caller goes through it. The ledger's epoch is this day less the days the
+/// chain did not run (`State::begin_block`), and only on a chain that never
+/// halted are the two one number.
+pub const fn epoch_at(unix_secs: u64) -> u64 {
+    unix_secs.saturating_sub(EPOCH_OFFSET_SECS) / EPOCH_SECS
+}
+/// The first second of calendar day `n`: `n` whole days after the unix
+/// epoch, plus `EPOCH_OFFSET_SECS`. Inverse of `epoch_at` on its range. A
+/// LEDGER epoch's first second is `State::epoch_start`, through the days
+/// paused before it.
+pub const fn epoch_start(n: u64) -> u64 {
+    n.saturating_mul(EPOCH_SECS).saturating_add(EPOCH_OFFSET_SECS)
+}
+/// **The community's term at genesis**, in epochs, unless the ceremony names
+/// another (`genesis init --term`, `Params::min_maturity_epochs`): the
+/// shortest maturity a purchase may name, the term a substitution leg falls
+/// due in, and the unit a part of negative debt is stamped in (§Medium:
+/// `FADE_TERMS` terms ahead of its creation). One number, because a negative
+/// debt is the other face of a debt that falls due a term after it was written.
+/// Genesis data and no governed dial: it dates every claim already written.
 pub const MIN_MATURITY_EPOCHS: u64 = 30;
+/// **How many terms ahead a part of negative debt is stamped**, at genesis:
+/// the window a listing runs the part down over, and past which the part is
+/// parked: the levy for a default's legs lends from parked parts before any
+/// younger balance but a seed member's (`sale::levy_order`), and a covered
+/// debt falling due unpaid is carried by them (`sale::carry`). Governed
+/// (`ParamKey::FadeTerms`) from one term to four: below one, a listing runs a part down before the debt it was paid
+/// for falls due; above four, a listing carries its beneficiaries too slowly
+/// to matter and every member's list of parts, one per epoch of the window
+/// ahead, lengthens. A part keeps the stamp it was created with
+/// (`Member.pos_parts`), so a vote reaches no negative debt already held.
+/// Three at genesis: a quarter at the genesis term, the time a listed seller
+/// has to spend what it was paid before its listing has run the part down.
+pub const FADE_TERMS: f64 = 3.0;
+/// **How many terms out a substitution writes its leg**: the seed member's own
+/// debt for its share of a default, paid by what it sells, and lent by the
+/// levy only once it falls due unpaid. Two, measured: where defaults are paid
+/// back, a payment reaches the leg before the levy lends, and the levy's lend
+/// and hand-back fell by 86% in the municipality scene against one term; a
+/// third term takes most of the rest and keeps a seed member that owes voting
+/// whole for one term more.
+pub const LEG_TERMS: u64 = 2;
+/// **The shortest term a ceremony may choose.** Two weeks, so every window
+/// read against the term fits inside it: a debt the member's note names as
+/// due soon (7) is due inside one term.
+pub const MIN_TERM_EPOCHS: u64 = 14;
+const _: () = assert!(MIN_TERM_EPOCHS <= MIN_MATURITY_EPOCHS);
 
 /// Guardian threshold minimum; veto window (epochs).
 pub const GUARDIAN_MIN: u32 = 2;
@@ -166,19 +314,21 @@ pub const VETO_WINDOW_EPOCHS: u64 = MIN_MATURITY_EPOCHS;
 /// Ceiling on any epoch horizon a transaction may name for itself — a
 /// contract's maturity, an arbitration window, a guardian veto window.
 pub const MAX_HORIZON_EPOCHS: u64 = 10_000;
-/// The insured horizon at genesis, in epochs: how far past its ACCEPTANCE a
+/// The cover horizon at genesis, in epochs: how far past its ACCEPTANCE a
 /// claim may mature and still hold a reservation. Governed
-/// (`ParamKey::InsuredHorizon`) between `MIN_MATURITY_EPOCHS` and
-/// `MAX_HORIZON_EPOCHS`, and measured from the acceptance epoch — which a
-/// transfer and a routed successor inherit — so no chain of extensions rolls
-/// it: past the horizon an acceptance is booked uninsured and an extension
-/// drops the insurance, on the creditor's own signature either way, and the
-/// way to keep a claim insured longer is to settle and re-accept it against
-/// the current cut. A year, erring short: understating it costs friction —
-/// a long claim falls to the uninsured tier, where its creditor signed for
-/// it — while overstating it locks an underwriter's supply on a performing
-/// claim for a term nobody priced to them.
-pub const INSURED_HORIZON_EPOCHS: u64 = 365;
+/// (`ParamKey::CoverHorizon`) between the chain's term and
+/// `MAX_HORIZON_EPOCHS`: past the horizon a purchase is booked as an IOU
+/// the seller carries, on the seller's own signature, and a covered row is
+/// never extended, so the way to keep credit covered longer is to pay it
+/// down and buy again against the current cut. A year: the cycle the medium
+/// is built for is a producer's, inputs bought on the community's cover and
+/// the harvest paying them down, and a season is up to a year, which a
+/// shorter horizon would leave to the seller's own signature. The cost is
+/// the seed's: a performing claim locks a seed member's seed for up to a
+/// year, which is what the seed is sized against (`just size-seed`); a
+/// community whose trade turns faster votes a shorter horizon.
+pub const COVER_HORIZON_EPOCHS: u64 = 365;
+const _: () = assert!(MIN_MATURITY_EPOCHS <= COVER_HORIZON_EPOCHS);
 /// Ceiling on any single validator's voting power.
 pub const MAX_VALIDATOR_POWER: u64 = 1_000_000;
 /// The validator floor a chain founds with when its genesis names none — the
@@ -205,27 +355,33 @@ pub const MIN_VALIDATORS: usize = 1;
 /// the founding and nothing after it — a four was a three on one member's
 /// free `Exit`, on no vote at all.
 pub const MIN_VALIDATORS_REAL_CHAIN: usize = 4;
-/// Client wallet default thresholds (advisory).
+/// Client wallet default thresholds (advisory). A purchase the buyer's capacity
+/// covers whole is signed for a buyer scoring at or below `WALLET_ACCEPT` and
+/// held for the member above it, never declined on the score; one that would
+/// leave the seller an IOU is held, and declined at or above `WALLET_REJECT`.
 pub const WALLET_ACCEPT: f64 = 0.40;
 pub const WALLET_REJECT: f64 = 0.80;
-/// Hard ceiling on epochs a single block may close. A block whose timestamp
-/// is wildly out of range (a poisoned WAL, a bug upstream of the timestamp
-/// rule) would otherwise turn one `apply` call into an unbounded loop. This
-/// is UNREACHABLE in a healthy network — the block timestamp validity rule
-/// refuses such a block long before `begin_block` sees it — and exists purely
-/// as a structural net, turning an unbounded hang into a shrug.
+/// Hard ceiling on epochs a single block may close. A chain caught up with
+/// the clock closes at most one a block, since a day with no block is a pause
+/// and not a day (`State::begin_block`), so what this bounds is a fresh
+/// chain's climb from epoch 0 to the day, some 20,000 epochs over its first
+/// blocks, and a block whose timestamp is wildly out of range (a poisoned
+/// WAL, a bug upstream of the timestamp rule), which would otherwise turn one
+/// `apply` call into an unbounded loop: a structural net, turning an
+/// unbounded hang into a shrug.
 pub const MAX_EPOCH_ADVANCE_PER_BLOCK: u64 = 10_000;
 /// **The longest ring of defaults the epoch sweep will net**, in hops.
 ///
-/// Ring discovery is a bounded depth-first walk over the defaulted book, and
-/// the bound is what keeps a sweep's cost a function of the constants rather
-/// than of the graph: without one, a book with a long chain of defaults costs
-/// a walk proportional to it on every epoch boundary, on every validator.
+/// Ring discovery is a bounded depth-first walk over the strongly connected
+/// components of the defaulted book, one hop to a pair of members. This bound
+/// is the walk's DEPTH: it keeps a ring a short one and the recursion a
+/// constant. What the walk COSTS is bounded by `NETTING_MAX_VISITS_PER_EPOCH`,
+/// not by this: the number of paths of this depth grows with the book.
 ///
 /// Eight because netting is worth most where it is common, and a ring of
 /// obligations that closes at all closes short: A owes B who owes C who owes A
 /// is the shape trade produces. A longer one is not refused as illegitimate —
-/// it is simply not found, and the parties may still cure or settle.
+/// it is simply not found, and the parties may still repay by a sale.
 pub const NETTING_MAX_RING: usize = 8;
 /// **How many rings one epoch boundary nets.**
 ///
@@ -235,22 +391,39 @@ pub const NETTING_MAX_RING: usize = 8;
 /// than of a moment, and every ring netted destroys its own (at least one hop
 /// closes), so a sweep cannot repeat one.
 pub const NETTING_MAX_RINGS_PER_EPOCH: usize = 64;
+/// **How many hops one epoch boundary's ring search may examine**, every start
+/// and every ring of the sweep together.
+///
+/// The search is zero-priced and permissionless, and a book of defaults is
+/// anything its debtors made it, so the work of a sweep has to be bounded by a
+/// constant and not by the book's shape: parallel rows between a pair are one
+/// hop (`apply::net_rings`), a book with no cycle is not searched, and the walk
+/// follows only a hop with a way back to its start inside the depth, so a
+/// component with no short ring costs each start its backward search and its
+/// first hop; what is left, a component of many thousands of such hops, is
+/// spent here. When the examinations are spent the sweep stops and keeps no
+/// cursor, so the state carries nothing for it: the starts are searched in an
+/// order the epoch draws afresh at every boundary, and a ring the sweep did
+/// not reach is reached at a later one.
+pub const NETTING_MAX_VISITS_PER_EPOCH: u64 = 1_000_000;
 
 /// Longest validity window a transaction may claim, in epochs. Bounds the
 /// replay cache: no applied transaction id is retained longer than this many
 /// epochs past the epoch it was applied in.
 pub const MAX_TX_LIFETIME_EPOCHS: u64 = 30;
 
-/// **The most installments an obligation may be discharged in.** A partial
-/// `Settle` or `Cure` is at least this fraction of the original amount; the
-/// payment that closes the row is any size.
+/// **The most free installments an obligation may be discharged in.** A
+/// partial payment is a repayment, and free, only if the row it stops on takes
+/// at least this fraction of the original amount; below it the sale still nets
+/// and pays its bond, and the payment that closes the row is any size.
 ///
-/// A discharge is free, and "bounded by the amount on a row that was bonded
-/// when it was created" was the sentence that priced it. An uninsured amount
-/// is bounded by nothing but the ingress ceiling, so one allowance slot bought
-/// `2^51` free settles of one minor unit — each a durable replay id, and on an
-/// insured row each a re-hold on every validator. Pricing the settle by class
-/// instead would refuse a member at their ceiling curing in parts, which is
+/// A repayment is free, and "bounded by the amount on a row that was bonded
+/// when it was created" is the sentence that prices it. An uncovered amount
+/// is bounded by nothing but the ingress ceiling, so without the floor one
+/// allowance slot buys `2^51` free repayments of one minor unit — each a
+/// durable replay id, and on a covered row each a re-hold on every validator.
+/// Pricing the repayment by class instead would refuse a member at their
+/// ceiling paying in parts, which is
 /// the absorbing default the schedule exists to prevent; a floor on the SHARE
 /// bounds the count and leaves the recovery path free. A five-year monthly
 /// plan is sixty installments.
@@ -280,13 +453,15 @@ pub const CLOSED_RETENTION_EPOCHS: u64 = 365;
 /// and a row that is empty is not one.** Empty is a property nobody can
 /// impose on another member: an edge into a row is written by a creditor
 /// settling with it, a contract by both parties, a bond by the member, a
-/// supply by a ceremony, and the sweep asks for all of them to be gone —
-/// every edge in either direction, every contract in any status, every
-/// bond, default, supply, vote, pending rotation and every reference from a
-/// panel, a proposal or a guardian roll — so the rule is not a lever anyone
-/// can pull, and a member keeps their row by trading, which is what a row is
-/// for. What retirement gives back is the seat, to the sponsor's reach, and
-/// the key, which a later trade may seat again for the price of a seat.
+/// seed by a ceremony, and the sweep asks for all of them to be gone —
+/// every stake in either direction at the establishment floor or above, or
+/// carrying a reservation, every contract in any status, every bond,
+/// default, seed, vote, pending rotation and every reference from a panel, a
+/// proposal or a guardian roll — so the rule is not a lever anyone can pull,
+/// and a member keeps their row by trading, which is what a row is for. A
+/// stake under the floor names nobody and goes with the row. What
+/// retirement gives back is the seat, to the sponsor's reach, and the key,
+/// which a later trade may seat again for the price of a seat.
 ///
 /// Without it a community that seated its ceiling holds its dead for ever: at
 /// a churn of a fifth a year, two fifths of its rows are alive in year four
@@ -298,9 +473,22 @@ pub const CLOSED_RETENTION_EPOCHS: u64 = 365;
 /// this window.
 ///
 /// A year: the same window a closed obligation is kept, which is the last
-/// thing that names a row after its last trade, and the window in which an
-/// edge of one denomination unit decays out of the graph.
+/// thing that names a row after its last trade. Decay is exact at every size,
+/// so a stake of one denomination unit stands above a minor unit for about
+/// 2,300 epochs; what lets the window churn is the floor: a stake of 100.00
+/// halves to the establishment floor of 50.00 in 347 epochs (ln 2 / 0.002),
+/// inside the year, so a newcomer seated on one such purchase and nothing
+/// since is retired at the first boundary past it.
 pub const ROW_RETENTION_EPOCHS: u64 = 365;
+
+/// How many of a seller's buyers a seat drawn for the seller asks before it
+/// refuses (`State::drawn_sponsor`), most recent obligation first.
+///
+/// Each is one flow on the seat layer, and a seating trade the gate refuses
+/// charges nothing, so the search is bounded rather than the book. A seller's
+/// newest customers come first, so a buyer whose reach has run out falls
+/// behind the next one who buys.
+pub const DRAW_CANDIDATES: usize = 4;
 
 /// How long a proposal is kept after it stops being actionable: an enacted one
 /// past this, and one nobody carried past this from the epoch it opened.
@@ -309,4 +497,102 @@ pub const ROW_RETENTION_EPOCHS: u64 = 365;
 /// member can write. An enacted proposal changes nothing by staying — the
 /// change is in `Params` and the cooldown is in `last_amend_epoch` — and an
 /// un-enacted one that has sat unassented for a year is not going to carry.
+/// One that waited on silence is kept this long past the end of its wait,
+/// enacted or not (`apply::prune_closed_rows`): an act enacted at a boundary
+/// has no transaction in any block, and its row is the record that it did.
 pub const PROPOSAL_RETENTION_EPOCHS: u64 = 365;
+
+/// How many calendar days a partner's send waits on this ledger before a
+/// refusal of it may be recorded (`CorridorRefuse`): the days the recipient
+/// has to mirror it, and the partner to be read. A mirror inside the wait
+/// still applies; a refusal inside it is refused. Counted in calendar days
+/// (`State::calendar_epoch`) on both sides, the one clock two ledgers share.
+pub const CORRIDOR_WAIT_DAYS: u64 = 3;
+
+/// **How many of the partner's sends a corridor handles out of order**: a
+/// mirror or a refusal applies to any number in `[next_mirror, next_mirror +
+/// CORRIDOR_WINDOW)` the ledger has not handled, each number once, and the
+/// watermark moves past the prefix handled whole (`Corridor.next_mirror`,
+/// `Corridor.refused`, `Corridor.entered`). A send nobody signs for holds its
+/// own place and no other's: the sends behind it are mirrored around it, and
+/// it is refused after its own wait, counted from the later of its day and the
+/// day its number entered the window.
+///
+/// The window bounds three stocks. On the ledger, what a corridor keeps ahead
+/// of its watermark: the refused numbers and the mirrored records, at most
+/// this many; on a node, the pending entries it holds for one corridor, one
+/// per number, at most this many; and the pages of the partner's line a node
+/// reads in one poll. A line is this deep before a stuck prefix stops new
+/// numbers entering it, and then the line moves as the refusals land, each on
+/// its own day. 1,024 is more than three days of a send every five minutes to
+/// beneficiaries who never sign, which is what the wait admits before the
+/// refusals move the line; a flood past it waits on them without stalling the
+/// numbers inside.
+pub const CORRIDOR_WINDOW: u64 = 1_024;
+
+/// **How long a corridor trusts the partner's validator set it recorded**, in
+/// epochs from the epoch it was recorded or last read again
+/// (`Corridor.recorded_epoch`): the opening, a repointing and every accepted
+/// set update write it. Past it nothing the recorded keys attest is evidence
+/// for a mirror, a forward, a refusal, a settlement or a unit update
+/// (`ET-COR-017`), so keys a partner rotated away from, or leaked, stop
+/// counting once nobody has read the set again. Reading it again needs only
+/// the same set at a higher partner height (`CorridorSetUpdate`), which the
+/// node's corridor service does at half this period; a set that outran the
+/// record is followed by the two-thirds repointing. One governance cooldown.
+pub const CORRIDOR_TRUST_EPOCHS: u64 = 90;
+
+/// **How many chains a corridor send may route on to past the partner**
+/// (`CorridorSend.route`): each is a hub that forwards the payment on its own
+/// corridor to the next, the last the chain the beneficiary is paid on. Three
+/// is a spoke, a hub, a hub and a spoke: enough for ten thousand ledgers to
+/// reach each other through hubs joined to hubs, and few enough that a
+/// payment's refusal walks back in a handful of settlements. Every hop costs
+/// the sender a crossing's latency, a hub row's standing and, on a dead end,
+/// that hub's wait.
+pub const MAX_ROUTE_HOPS: usize = 3;
+
+/// **A send in flight is STALE once it is older than this many calendar
+/// days**: its beneficiary has not signed within a day of it, so it is
+/// holding a place in the partner's window for the wait, which is what the
+/// cap below counts. A fresh send is bounded by its funding alone.
+pub const STALE_SEND_DAYS: u64 = 1;
+
+/// **The most stale sends one member may have waiting on one corridor**
+/// (`ET-COR-012`): a payment nobody can mirror holds its place in the
+/// partner's window for the wait, so what one member can put there is
+/// bounded, while a merchant or a payroll pays as many people across as it
+/// can fund.
+pub const MAX_STALE_SENDS: usize = 2;
+
+/// **The most stale forwards one corridor row may have waiting on one
+/// corridor**, as the sender of a hub's onward sends for one partner's
+/// members: the hub cannot tell that partner's members apart and the partner
+/// caps each of them at `MAX_STALE_SENDS`, so a row is bounded per
+/// originating partner instead.
+pub const MAX_STALE_FORWARDS: usize = 64;
+
+/// **A hub's onward send is lost this many calendar days sooner for every
+/// hop the payment has already made** (`corridor::lost_day`): a forward with
+/// `r` chains still ahead is lost `(MAX_ROUTE_HOPS − r) × this` days before
+/// `CLOSED_RETENTION_EPOCHS`, so the last hop's send is given up first, its
+/// loss read as a refusal by the hop before, and so on back to the sender,
+/// whose own ledger refunds it before it would have lost the send itself. A
+/// week is a poll, a block and a settlement many times over, and three of
+/// them are three weeks of a year.
+pub const FORWARD_LOST_LEAD_DAYS: u64 = 7;
+
+#[cfg(test)]
+mod band {
+    use super::*;
+
+    /// **The band's factors are `e^∓0.5` to the double**, the two figures the
+    /// commit path compares a proposed factor with in place of a logarithm.
+    ///
+    /// Mutation that bites: move either literal by one unit in the last place.
+    #[test]
+    fn the_band_edges_are_the_exponentials_of_its_half_width() {
+        assert_eq!(REDENOM_BAND_LO.to_bits(), libm::exp(-REDENOM_BAND_LN).to_bits());
+        assert_eq!(REDENOM_BAND_HI.to_bits(), libm::exp(REDENOM_BAND_LN).to_bits());
+    }
+}

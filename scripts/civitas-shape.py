@@ -75,7 +75,7 @@ NOT_FIELDS: set[str] = {
     "ok", "status",
     # the defaults register the player derives from `expired_today`
     # (`analytics.defaultsRegister`): when a marked default was resolved,
-    # whether the same day, and whether an underwriter took the claim over
+    # whether the same day, and whether a seed member took the claim over
     "steps", "marked", "what",
     # the browser's own vocabulary, which reading names in ANY case exposed:
     # keyboard and pointer events, the canvas's drawing state, the observers.
@@ -184,8 +184,8 @@ def read(source: str) -> set[str]:
     source = code_only(source)
     names = set()
     # The receiver is a lookbehind, not part of the match: a chain such as
-    # `a.result.cash_moved` would otherwise consume `result` as the receiver of
-    # one match and never see `.cash_moved` as a read.
+    # `a.result.code` would otherwise consume `result` as the receiver of one
+    # match and never see `.code` as a read.
     # A call is never a read of a field: JSON holds no functions.
     for m in re.finditer(r"(?<=[\w$)\]])\??\.([A-Za-z_][A-Za-z0-9_]*)\b(?!\s*\()", source):
         names.add(m.group(1))
@@ -225,7 +225,7 @@ def main(argv: list[str]) -> int:
     # **A collision is a warning and no longer a verdict.** When this was
     # written the player only READ the index; it now also authors a demo run
     # in the index's own shape and derives series over it, so it builds
-    # objects whose fields are the same vocabulary — `capacity`, `insured`,
+    # objects whose fields are the same vocabulary — `capacity`, `covered`,
     # `from`, `to` — and must. What is still a verdict is the read: a field
     # the player reads that neither the index writes nor the player builds.
     # A collision can hide a disappearance, so it is still said out loud.

@@ -4,12 +4,14 @@
 //! releases; a row that holds nothing, owes nothing and is named by nothing
 //! is not a stock, and the epoch sweep drops it once `ROW_RETENTION_EPOCHS`
 //! have passed since it was seated. Every condition is something only the
-//! member, a counterparty or a ceremony can put there — an edge in either
-//! direction, a contract in any status, a bond, a default, a supply, voting
-//! power, a pending rotation, a place on a panel, a proposal or a guardian
-//! roll — so nobody can empty another member's row, and the rule is not a
-//! lever. What comes back is the seat, to the sponsor's reach, and the key,
-//! which a later trade seats again for the price of a seat.
+//! member, a counterparty or a ceremony can put there — a stake in either
+//! direction at the establishment floor or above, or carrying a reservation,
+//! a contract in any status, a bond, a default, a seed, voting power, a
+//! pending rotation, a place on a panel, a proposal or a guardian roll — so
+//! nobody can empty another member's row, and the rule is not a lever. A
+//! stake under the floor names nobody and goes with the row. What comes back
+//! is the seat, to the sponsor's reach, and the key, which a later trade
+//! seats again for the price of a seat.
 //!
 //! Every probe drives `Chain`, so the seven-invariant audit and both caches
 //! run after each transition and the root's two implementations are held
@@ -22,6 +24,29 @@ use edet_state::errors::*;
 use edet_state::state::State;
 use edet_state::tx::Tx;
 use edet_state::types::*;
+
+/// The governed dial at its floor's side, for a scene that needs a sponsor's
+/// own backing to fall under the establishment floor well inside a retention
+/// window, so that only the seat it sponsors names it: at 0.977 a stake of
+/// 500.00 is under 50.00 in 99 epochs, at the genesis 0.998 in about 1,150.
+const FAST_DECAY: f64 = 977.0;
+
+/// The establishment floor, in minor units: a stake under it names nobody.
+fn floor(st: &State) -> u64 {
+    State::to_minor(st.params.v_base * edet_state::bond::ESTABLISHED_FRACTION)
+}
+
+/// The stake `amount_minor` reads after `epochs` boundaries of decay at the
+/// genesis ratio, by the kernel's own decay over a one-edge graph.
+fn decayed(amount_minor: u64, epochs: u64) -> u64 {
+    let mut edges = std::collections::BTreeMap::from([((0usize, 1usize), amount_minor)]);
+    let mut parts = edet_kernel::flow::Remainders::new();
+    let reserved = std::collections::BTreeMap::new();
+    for _ in 0..epochs {
+        edet_kernel::flow::decay(&mut edges, &mut parts, &reserved, k::STAKE_DECAY_NUM, k::DECAY_DEN);
+    }
+    edges.get(&(0, 1)).copied().unwrap_or(0)
+}
 
 /// A key belonging to nobody.
 fn stranger(tag: u8, n: u32) -> Key {
@@ -36,9 +61,9 @@ fn stranger(tag: u8, n: u32) -> Key {
 fn seat_and_settle(c: &mut Chain, sponsor: MemberId, key: Key, amount: f64) -> MemberId {
     let contract = c.st.next_contract;
     c.ok(
-        Tx::Accept {
-            debtor: Party::Key(key),
-            creditor: Party::Member(sponsor),
+        Tx::Sale {
+            seller: Party::Member(sponsor),
+            buyer: Party::Key(key),
             amount,
             maturity_epochs: MATURITY,
             arb: None,
@@ -46,7 +71,7 @@ fn seat_and_settle(c: &mut Chain, sponsor: MemberId, key: Key, amount: f64) -> M
         &[key, common::key(sponsor as usize)],
     );
     let row = c.st.member_of_key(&key).expect("the trade seated the key");
-    c.ok(Tx::Settle { contract, amount }, &[key, common::key(sponsor as usize)]);
+    c.ok(repay_tx(&c.st, contract, amount), &[key, common::key(sponsor as usize)]);
     row
 }
 
@@ -57,9 +82,10 @@ fn seat_total(st: &State) -> u64 {
 /// **A row with nothing in it is retired a year after its last trade closed,
 /// and its seat is released.** The seating trade settles at once; the closed
 /// obligation names the row for `CLOSED_RETENTION_EPOCHS`, the in-edge of
-/// 1.00 decays out of the graph inside that, and the sweep that drops the
-/// obligation drops the row with it. The key is free again, and seating it
-/// again costs a seat again.
+/// 1.00 is under the establishment floor and names nobody (at the genesis
+/// 0.998 it stands above a minor unit for about 2,300 epochs), and the sweep
+/// that drops the obligation drops the row and that stake with it. The key is
+/// free again, and seating it again costs a seat again.
 ///
 /// Mutation that bites: skip `retire_empty_rows` in the sweep. The row stays,
 /// the seat stays spent, and `member_of_key` still answers.
@@ -70,7 +96,7 @@ fn an_empty_row_is_retired_after_a_year_and_its_seat_comes_back() {
     let key = stranger(0x61, 0);
     let seated_at = c.st.epoch;
     let row = seat_and_settle(&mut c, 1, key, 1.0);
-    let unit = State::to_minor(c.st.params.bond_unit());
+    let unit = State::to_minor(c.st.params.seat_unit());
     assert_eq!(seat_total(&c.st), unit, "one row, one seat");
     assert_eq!(c.st.member_of_key(&key), Some(row));
 
@@ -78,12 +104,11 @@ fn an_empty_row_is_retired_after_a_year_and_its_seat_comes_back() {
     c.goto(seated_at + k::CLOSED_RETENTION_EPOCHS);
     assert!(c.st.members.contains_key(&row), "a closed obligation still names the row");
     assert_eq!(seat_total(&c.st), unit);
-    // The sponsor keeps trading, or the same sweep would retire it too — its
-    // own backing has decayed out and its last obligation is this one.
-    c.back(0, 1, 500.0);
+    assert!(c.st.edges.contains_key(&(1, row as usize)), "a stake under the floor still stands");
 
     c.goto(c.st.epoch + 1);
     assert!(!c.st.members.contains_key(&row), "nothing names the row, and it is gone");
+    assert!(!c.st.edges.contains_key(&(1, row as usize)), "with the stake under the floor");
     assert_eq!(c.st.member_of_key(&key), None, "the key is free");
     assert_eq!(seat_total(&c.st), 0, "the seat came back");
     assert!(c.st.seat_reserved.is_empty(), "and holds no arc");
@@ -110,35 +135,232 @@ fn a_row_is_kept_for_the_retention_window_from_its_seating() {
     assert!(!c.st.members.contains_key(&row), "and retired past it");
 }
 
+/// **A row backed by one stake of 100.00 and nothing else is retired at the
+/// first boundary past its window**, the stake under the establishment floor
+/// by then: decay halves every stake in 347 epochs (ln 2 / -ln 0.998 =
+/// 346.2), so 100.00 reads 50.02 after 346 boundaries and 49.92 after 347, a
+/// year of decay taking it under 50.00 inside the 365-epoch window. Inside the
+/// window the row stays, however faint its stake; past it, the stake names
+/// nobody, and goes with the row.
+///
+/// Mutation that bites: name the ends of every edge whatever its size in
+/// `retire_empty_rows`. The stake still reads 48.10 at the sweep, and the row
+/// keeps its seat for the 3,600 epochs a stake of 100.00 stands above a minor
+/// unit.
+#[test]
+fn a_row_backed_by_one_stake_of_100_retires_at_the_first_boundary_past_the_window() {
+    let mut c = Chain::founded_with(&[10_000.0], 1);
+    c.back(0, 1, 10_000.0);
+    let key = stranger(0x6a, 0);
+    let seated_at = c.st.epoch;
+    let row = seat_and_settle(&mut c, 1, key, 100.0);
+    let stake = (1usize, row as usize);
+    assert_eq!(c.st.edges.get(&stake), Some(&State::to_minor(100.0)), "the one stake the seating left");
+    c.goto(seated_at + 346);
+    assert_eq!(c.st.edges[&stake], State::to_minor(50.02), "at the floor after 346 boundaries");
+    c.goto(seated_at + 347);
+    assert!(c.st.edges[&stake] < floor(&c.st), "and under it at the 347th");
+    c.goto(seated_at + k::ROW_RETENTION_EPOCHS);
+    assert!(c.st.members.contains_key(&row), "inside the window the row stays, its stake under the floor");
+    assert_eq!(c.st.member_of_key(&key), Some(row));
+    c.goto(seated_at + k::ROW_RETENTION_EPOCHS + 1);
+    assert!(!c.st.members.contains_key(&row), "the first boundary past the window, the row is retired");
+    assert!(!c.st.edges.contains_key(&stake), "and its stake with it");
+    assert_eq!(c.st.member_of_key(&key), None, "the key is free");
+    assert_eq!(seat_total(&c.st), 0, "the seat came back");
+}
+
+/// **At the floor a stake names its row; a minor unit under it, nobody.**
+/// Two rows are seated in one epoch on stakes chosen, by the kernel's own
+/// decay, to read exactly 50.00 and 49.99 at the sweep a window later. The
+/// boundary is the floor itself, as the allowance's test is.
+///
+/// Mutation that bites: compare `w > floor` in `retire_empty_rows`, and the
+/// row at the floor is retired with the other.
+#[test]
+fn a_row_whose_stake_reads_the_floor_at_the_sweep_stays_and_one_a_unit_under_it_goes() {
+    let mut c = Chain::founded_with(&[10_000.0], 1);
+    c.back(0, 1, 10_000.0);
+    let window = k::ROW_RETENTION_EPOCHS + 1;
+    let at_floor = floor(&c.st);
+    // The least stake that still reads the floor after a window of decay.
+    let (mut lo, mut hi) = (at_floor, 4 * at_floor);
+    while lo < hi {
+        let mid = (lo + hi) / 2;
+        if decayed(mid, window) >= at_floor {
+            hi = mid;
+        } else {
+            lo = mid + 1;
+        }
+    }
+    assert_eq!(decayed(lo, window), at_floor, "a stake of {lo} reads the floor exactly");
+    assert_eq!(decayed(lo - 1, window), at_floor - 1, "and one a unit smaller a unit under it");
+    let (ka, kb) = (stranger(0x69, 0), stranger(0x69, 1));
+    let seated_at = c.st.epoch;
+    let on = seat_and_settle(&mut c, 1, ka, State::from_minor(lo));
+    let under = seat_and_settle(&mut c, 1, kb, State::from_minor(lo - 1));
+    assert_eq!(c.st.edges[&(1, on as usize)], lo);
+    assert_eq!(c.st.edges[&(1, under as usize)], lo - 1);
+    c.goto(seated_at + window);
+    assert_eq!(c.st.edges[&(1, on as usize)], at_floor, "the kernel's decay, through the ledger");
+    assert!(c.st.members.contains_key(&on), "a stake at the floor names its row");
+    assert!(!c.st.members.contains_key(&under), "a unit under it names nobody");
+    assert!(!c.st.edges.contains_key(&(1, under as usize)), "and goes with the row it no longer names");
+}
+
+/// **A row whose one stake left is one it placed itself, under the floor, is
+/// retired, and the member it staked loses that stake.** X buys from the row
+/// on its cover and the row pays X's debt down with what that sale paid it,
+/// staking X 10.00 (whoever pays stakes); the row then owes nothing, holds
+/// nothing, and its two stakes, the 30.00 it was seated on and the 10.00 it
+/// placed, are under the floor. A year on it goes with both, and X keeps its
+/// own backing.
+///
+/// Mutation that bites: name the creditor of every edge whatever its size in
+/// `retire_empty_rows`; the row stays on the stake it placed, and X keeps it.
+#[test]
+fn a_row_that_staked_somebody_under_the_floor_retires_and_its_debtor_loses_the_stake() {
+    let mut c = Chain::founded(1, 2);
+    let (u, s, x) = (0u64, 1u64, 2u64);
+    c.back(u, s, 1000.0);
+    c.back(u, x, 1000.0);
+    let rk = stranger(0x68, 0);
+    let seated_at = c.st.epoch;
+    let row = seat_and_settle(&mut c, s, rk, 30.0);
+    c.ok(
+        Tx::Sale {
+            seller: Party::Member(row),
+            buyer: Party::Member(x),
+            amount: 10.0,
+            maturity_epochs: MATURITY,
+            arb: None,
+        },
+        &[rk, common::key(x as usize)],
+    );
+    c.ok(
+        Tx::Sale {
+            seller: Party::Member(x),
+            buyer: Party::Member(row),
+            amount: 10.0,
+            maturity_epochs: MATURITY,
+            arb: None,
+        },
+        &[rk, common::key(x as usize)],
+    );
+    let out = (row as usize, x as usize);
+    assert_eq!(c.st.edges.get(&out), Some(&State::to_minor(10.0)), "the row paid X's debt, and staked X");
+    let m = &c.st.members[&row];
+    assert_eq!((m.pos, m.debt_out), (0, 0), "and holds and owes nothing");
+    c.goto(seated_at + k::ROW_RETENTION_EPOCHS);
+    assert!(c.st.members.contains_key(&row), "inside the window the row stays");
+    assert!(c.st.edges.contains_key(&out));
+    c.goto(seated_at + k::ROW_RETENTION_EPOCHS + 1);
+    assert!(!c.st.members.contains_key(&row), "past it, the row is retired");
+    assert!(
+        c.st.edges.keys().all(|&(a, b)| a != row as usize && b != row as usize),
+        "with every stake under the floor that named it, in and out"
+    );
+    assert!(c.st.members.contains_key(&x), "X stays, on its own backing");
+    assert!(c.st.edges.contains_key(&(u as usize, x as usize)));
+}
+
+/// **A stake under the floor that carries a reservation names both its
+/// ends.** A row R seated on 40.00 pays X's debt down and stakes X 30.00, and
+/// X, backed by nothing else, borrows on cover across A → R → X: both of R's
+/// stakes are under the floor a year on, and both hold X's live claim. R is
+/// kept while they do, and retired at the first boundary after X repays.
+///
+/// Mutation that bites: drop the reservation from the test that names an
+/// edge's ends in `retire_empty_rows`. R is retired with its stakes, X's claim
+/// reserves 10.00 on arcs that are gone, and the audit refuses the sweep with
+/// "invariant 4: … reserves 1000 against a stake of 0" — every node halted
+/// at one boundary.
+#[test]
+fn a_stake_under_the_floor_that_carries_a_reservation_keeps_both_its_ends() {
+    let mut c = Chain::founded(1, 2);
+    let (u, a, x) = (0u64, 1u64, 2u64);
+    c.back(u, a, 1000.0);
+    let rk = stranger(0x6b, 0);
+    let seated_at = c.st.epoch;
+    let row = seat_and_settle(&mut c, a, rk, 40.0);
+    let sale = |seller: MemberId, buyer: MemberId, amount: f64, term: u64| Tx::Sale {
+        seller: Party::Member(seller),
+        buyer: Party::Member(buyer),
+        amount,
+        maturity_epochs: term,
+        arb: None,
+    };
+    // A buys from R on its cover, X buys from A on an IOU (nothing backs X),
+    // and R spends what A paid it on X, whose receipt pays the IOU, whose
+    // receipt pays A's cover: every row closed, R staking X.
+    c.ok(sale(row, a, 30.0, MATURITY), &[common::key(a as usize), rk]);
+    c.ok(sale(a, x, 30.0, MATURITY), &[common::key(a as usize), common::key(x as usize)]);
+    c.ok(sale(x, row, 30.0, MATURITY), &[common::key(x as usize), rk]);
+    let (into, out) = ((a as usize, row as usize), (row as usize, x as usize));
+    assert_eq!(c.st.edges.get(&out), Some(&State::to_minor(30.0)), "R staked X");
+    assert!(c.st.contracts.values().all(|r| r.status != ContractStatus::Active), "every row closed");
+
+    // A long claim of X's, covered across A -> R -> X alone.
+    c.goto(seated_at + 300);
+    let claim = c.st.next_contract;
+    c.ok(sale(a, x, 10.0, 200), &[common::key(a as usize), common::key(x as usize)]);
+    assert!(c.st.contracts[&claim].covered, "covered on R's stakes");
+    let held = State::to_minor(10.0);
+    assert_eq!(c.st.reserved.get(&into).copied(), Some(held));
+    assert_eq!(c.st.reserved.get(&out).copied(), Some(held));
+
+    c.goto(seated_at + k::ROW_RETENTION_EPOCHS + 1);
+    assert!(c.st.edges[&into] < floor(&c.st) && c.st.edges[&out] < floor(&c.st), "both under the floor");
+    assert!(c.st.members.contains_key(&row), "and both reserved, so R stays");
+
+    // X repays, by selling to A, and the reservation goes.
+    c.ok(sale(x, a, 10.0, MATURITY), &[common::key(a as usize), common::key(x as usize)]);
+    assert!(c.st.reserved.get(&out).is_none(), "the claim's hold is released");
+    c.goto(c.st.epoch + 1);
+    assert!(!c.st.members.contains_key(&row), "and R goes at the next boundary");
+    assert!(!c.st.edges.contains_key(&into) && !c.st.edges.contains_key(&out), "with both stakes");
+}
+
 /// **Each thing a row can hold keeps it**, one probe per clause of the
-/// precondition, on the row that would otherwise be retired. An edge that
-/// outlives the closed obligation; a live obligation; a default, which is
-/// live for ever; a supply; voting power; a place on a panel; a proposal;
-/// a guardian roll; a suspension.
+/// precondition, on the row that would otherwise be retired. A stake at the
+/// floor or above that outlives the closed obligation; a live obligation; a
+/// default, which is live for ever; a seed; voting power; a place on a panel;
+/// a proposal; a guardian roll; a suspension.
 ///
 /// Mutation that bites: drop one clause from `retire_empty_rows` and its
 /// probe goes red — the row is retired with the thing still in it.
+///
+/// Here the stake: an in-edge of 200.00 reads 96.12 when the closed
+/// obligation is dropped a year on, and the edge alone names the row until
+/// decay takes it under the floor of 50.00, 693 boundaries after it was
+/// placed (ln 4 / -ln 0.998 = 692.4); the row goes at that very boundary, and
+/// the stake with it.
 #[test]
-fn an_edge_that_outlives_the_closed_obligation_keeps_the_row() {
-    // An in-edge of 5,000.00 decays out of the graph about eighty epochs
-    // after a closed obligation is dropped — integer decay takes at least one
-    // minor unit an epoch below 43 of them, so an edge of 500.00 is gone in
-    // 346 — and between the two the edge is the only thing naming the row.
+fn a_stake_at_the_floor_that_outlives_the_closed_obligation_keeps_the_row_until_it_falls_under() {
     let mut c = Chain::founded_with(&[10_000.0], 1);
     c.back(0, 1, 10_000.0);
     let key = stranger(0x63, 0);
     let seated_at = c.st.epoch;
-    let row = seat_and_settle(&mut c, 1, key, 5_000.0);
-    c.goto(seated_at + k::CLOSED_RETENTION_EPOCHS);
-    // The sponsor keeps trading, for the reason the first probe gives.
-    c.back(0, 1, 10_000.0);
-    c.goto(c.st.epoch + 1);
+    let row = seat_and_settle(&mut c, 1, key, 200.0);
+    let stake = (1usize, row as usize);
+    assert_eq!(c.st.edges.get(&stake), Some(&State::to_minor(200.0)));
+    c.goto(seated_at + k::CLOSED_RETENTION_EPOCHS + 1);
     assert!(c.st.contracts.values().all(|x| x.debtor != row), "the obligation is dropped");
-    assert!(c.st.edges.contains_key(&(1, row as usize)), "the edge is still there");
-    assert!(c.st.members.contains_key(&row), "and the edge keeps the row");
-    c.goto(c.st.epoch + 200);
-    assert!(!c.st.edges.contains_key(&(1, row as usize)), "the edge has decayed out");
-    assert!(!c.st.members.contains_key(&row), "and the row goes with it");
+    assert!(c.st.edges[&stake] >= floor(&c.st), "the stake stands above the floor");
+    assert!(c.st.members.contains_key(&row), "and the stake keeps the row");
+    let mut before = c.st.edges[&stake];
+    let gone = loop {
+        let next = c.st.epoch + 1;
+        c.goto(next);
+        if !c.st.members.contains_key(&row) {
+            break next;
+        }
+        before = c.st.edges[&stake];
+        assert!(before >= floor(&c.st), "epoch {next}: a row kept by a stake under the floor");
+    };
+    assert_eq!(gone - seated_at, 693, "the first boundary the stake is under the floor");
+    assert!(decayed(before, 1) < floor(&c.st), "one decay from {before} is under the floor");
+    assert!(!c.st.edges.contains_key(&stake), "the stake goes with the row");
 }
 
 #[test]
@@ -151,9 +373,9 @@ fn a_live_obligation_keeps_the_row() {
     let row = c.st.member_of_key(&key).expect("seated");
     // A second obligation, the longest the ledger allows, left open.
     c.ok(
-        Tx::Accept {
-            debtor: Party::Member(row),
-            creditor: Party::Member(1),
+        Tx::Sale {
+            seller: Party::Member(1),
+            buyer: Party::Member(row),
             amount: 1.0,
             maturity_epochs: k::MAX_HORIZON_EPOCHS,
             arb: None,
@@ -172,9 +394,9 @@ fn a_default_keeps_the_row_for_ever() {
     let seated_at = c.st.epoch;
     let contract = c.st.next_contract;
     c.ok(
-        Tx::Accept {
-            debtor: Party::Key(key),
-            creditor: Party::Member(1),
+        Tx::Sale {
+            seller: Party::Member(1),
+            buyer: Party::Key(key),
             amount: 1.0,
             maturity_epochs: MATURITY,
             arb: None,
@@ -189,11 +411,11 @@ fn a_default_keeps_the_row_for_ever() {
 }
 
 #[test]
-fn a_supply_and_voting_power_keep_a_row_nobody_trades_with() {
-    // Two founders and a validator, none of whom ever trade: a supply and a
+fn a_seed_and_voting_power_keep_a_row_nobody_trades_with() {
+    // Two founders and a validator, none of whom ever trade: a seed and a
     // vote are what a ceremony put there, and they are not nothing.
     let mut c = Chain::founded(2, 0);
-    c.ok(Tx::SetConsensusKey { member: 0, key: Some([0x99; 32]) }, &[common::key(0)]);
+    c.ok(c.set_key(0, 0), &[common::key(0)]);
     c.st.validators.insert(0, 1);
     c.goto(c.st.epoch + k::ROW_RETENTION_EPOCHS + 5);
     assert!(c.st.members.contains_key(&0) && c.st.members.contains_key(&1));
@@ -227,9 +449,9 @@ fn a_guardian_roll_and_a_panel_keep_the_rows_they_name() {
         &[common::key(2)],
     );
     c.ok(
-        Tx::Accept {
-            debtor: Party::Member(2),
-            creditor: Party::Member(1),
+        Tx::Sale {
+            seller: Party::Member(1),
+            buyer: Party::Member(2),
             amount: 10.0,
             maturity_epochs: k::MAX_HORIZON_EPOCHS,
             arb: Some(ArbTermsWire {
@@ -247,19 +469,24 @@ fn a_guardian_roll_and_a_panel_keep_the_rows_they_name() {
 }
 
 /// **A farm gains nothing by letting its rows go empty.** A sponsor behind
-/// one edge of 500.00 seats 25 rows and is refused the 26th; the rows are
+/// one edge of 500.00 seats 50 rows and is refused the 51st; the rows are
 /// traded with never, so a year on they are retired and the seats return —
-/// and the sponsor seats 25 more. Live rows never exceed the ceiling, and
+/// and the sponsor seats 50 more. Live rows never exceed the ceiling, and
 /// the rows seated over the whole run are the ceiling times one plus the
 /// run's length over the retention window: a rate the release bounds, on
 /// rows that were carrying no allowance and no capacity while they lived.
+/// At the genesis ratio, where each row's stake of 1.00 stands above a minor
+/// unit for about 2,300 epochs: under the establishment floor, it names
+/// nobody, and goes with its row.
 ///
 /// Mutation that bites: give the seats back on `Exit` rather than on
-/// retirement, and a farm cycles its rows every epoch instead of every year.
+/// retirement, and a farm cycles its rows every epoch instead of every year;
+/// or name the ends of every edge whatever its size, and no row of the first
+/// wave is retired a year on.
 #[test]
 fn a_farm_cannot_recycle_seats_faster_than_the_retention_window() {
     let mut c = Chain::founded(1, 1);
-    let unit = c.st.params.bond_unit();
+    let unit = c.st.params.seat_unit();
     let ceiling = (500.0 / unit) as u32;
     let mut seated_total = 0u32;
     let mut live_peak = 0usize;
@@ -275,9 +502,9 @@ fn a_farm_cannot_recycle_seats_faster_than_the_retention_window() {
                 let key = stranger(0x70 + wave as u8, n);
                 n += 1;
                 match c.apply(
-                    Tx::Accept {
-                        debtor: Party::Key(key),
-                        creditor: Party::Member(1),
+                    Tx::Sale {
+                        seller: Party::Member(1),
+                        buyer: Party::Key(key),
                         amount: 1.0,
                         maturity_epochs: MATURITY,
                         arb: None,
@@ -286,7 +513,7 @@ fn a_farm_cannot_recycle_seats_faster_than_the_retention_window() {
                 ) {
                     Ok(()) => {
                         let contract = c.st.next_contract - 1;
-                        c.ok(Tx::Settle { contract, amount: 1.0 }, &[key, common::key(1)]);
+                        c.ok(repay_tx(&c.st, contract, 1.0), &[key, common::key(1)]);
                         wave_seated += 1;
                         seated_total += 1;
                     }
@@ -332,6 +559,10 @@ fn a_farm_cannot_recycle_seats_faster_than_the_retention_window() {
 #[test]
 fn a_sponsor_stays_seated_until_the_rows_it_seated_are_gone() {
     let mut c = Chain::founded(1, 2);
+    // Fast decay, set on the governed dial: the scene needs A's own backing
+    // under the establishment floor, so that only the seat names A, which at
+    // 0.977 takes 99 epochs from 500.00 and at the genesis ratio about 1,150.
+    c.st.params.stake_decay = FAST_DECAY;
     let (u, a, x) = (0u64, 1u64, 2u64);
     c.back(u, a, 500.0);
     c.back(u, x, 500.0);
@@ -341,13 +572,7 @@ fn a_sponsor_stays_seated_until_the_rows_it_seated_are_gone() {
     // N stays alive on a long-dated claim; A trades nothing more.
     let claim = c.st.next_contract;
     c.ok(
-        Tx::Accept {
-            debtor: Party::Member(x),
-            creditor: Party::Member(n),
-            amount: 10.0,
-            maturity_epochs: 9_000,
-            arb: None,
-        },
+        Tx::Sale { seller: Party::Member(n), buyer: Party::Member(x), amount: 10.0, maturity_epochs: 9_000, arb: None },
         &[key(x as usize), nk],
     );
     for e in (30..=800).step_by(30) {
@@ -359,9 +584,11 @@ fn a_sponsor_stays_seated_until_the_rows_it_seated_are_gone() {
 
     // N's claim closes; the closed row names N for its window, then N is
     // retired — and A goes at the boundary AFTER N's, never the same one.
-    c.ok(Tx::Settle { contract: claim, amount: 10.0 }, &[key(x as usize), nk]);
+    c.ok(repay_tx(&c.st, claim, 10.0), &[key(x as usize), nk]);
     let closed_at = c.st.epoch;
-    c.goto(closed_at + k::CLOSED_RETENTION_EPOCHS + 1);
+    while c.st.members.contains_key(&n) && c.st.epoch <= closed_at + k::CLOSED_RETENTION_EPOCHS {
+        c.goto(c.st.epoch + 1);
+    }
     assert!(!c.st.members.contains_key(&n), "N is empty and past its window");
     assert!(c.st.members.contains_key(&a), "A was named by N's seat in the sweep that retired N");
     c.goto(c.st.epoch + 1);
@@ -373,6 +600,7 @@ fn a_sponsor_stays_seated_until_the_rows_it_seated_are_gone() {
 #[test]
 fn a_sponsor_of_many_rows_stays_while_any_of_them_lives() {
     let mut c = Chain::founded(1, 2);
+    c.st.params.stake_decay = FAST_DECAY;
     let (u, a, x) = (0u64, 1u64, 2u64);
     c.back(u, a, 500.0);
     c.back(u, x, 500.0);
@@ -385,9 +613,9 @@ fn a_sponsor_of_many_rows_stays_while_any_of_them_lives() {
     // Only the last row holds a live claim.
     let (last, lk) = rows[4];
     c.ok(
-        Tx::Accept {
-            debtor: Party::Member(x),
-            creditor: Party::Member(last),
+        Tx::Sale {
+            seller: Party::Member(last),
+            buyer: Party::Member(x),
             amount: 10.0,
             maturity_epochs: 9_000,
             arb: None,

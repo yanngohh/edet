@@ -10,14 +10,18 @@ python3 run.py --fixtures            # the security probes + fixture freshness
 
 ## What's here
 
-- **`edet_ref.py`** — the v0.7.1 capacity model, computed with
+- **`edet_ref.py`** — the v0.8.1 capacity model, computed with
   `scipy.sparse.csgraph.maximum_flow`. The point is that this is **not the Rust
   kernel written twice**: capacity is a maximum flow, and scipy's is an
   implementation by people who had never heard of this project, so agreement
   says the kernel computes the right *mathematics* rather than that two copies
-  of one algorithm agree with each other.
+  of one algorithm agree with each other. The max-flow is independent; the
+  network it runs on is built here to the kernel's own modelling choices (the
+  module docstring lists them), so a choice both share is one the cross-pin
+  cannot catch. scipy works in int32, so every fixture stays below 2^31 minor
+  units.
 - **`gen_fixtures.py`** → **`fixtures/kernel.json`** — whole scenes (a stake
-  graph, an underwriter set, a measured account set) with the answer scipy
+  graph, a seed member set, a measured account set) with the answer scipy
   gives. `crates/kernel/tests/fixtures.rs` replays every one and demands
   **bit-identical** agreement.
 
@@ -40,7 +44,7 @@ python3 run.py --fixtures            # the security probes + fixture freshness
   wording matches.
 
   The seat probe drives the reserve path on the WRITE layer, with the target's
-  own supply arc in the network: a row is a stock, so its price is a
+  own seed arc in the network: a row is a stock, so its price is a
   reservation nothing releases, and the count one edge of 500.00 carries comes
   out at exactly `cut / bond unit` here as it does in the kernel. It is checked
   at every prefix as well as at the end, because a bound that holds only in
@@ -56,7 +60,7 @@ python3 run.py --fixtures            # the security probes + fixture freshness
 ## What is not here any more
 
 An agent-based model, a trust fixed point, a reliability quantile and
-the spectral radius of the contagion operator. None of them exists in v0.7.1 —
+the spectral radius of the contagion operator. None of them exists in v0.8.1 —
 standing is a cut, and a cut has no fixed point to converge to and no operator
 to take the radius of. Simulating them would have been simulating a design that
 was replaced.

@@ -1,26 +1,31 @@
-// The Gradle root that RUNS Android custody: `:edet-keystore`, the one module
-// it compiles against, and nothing else.
+// The Gradle root that compiles the two committed plugin modules without the
+// app, and RUNS Android custody: `:edet-keystore`, `:edet-background`, the one
+// tauri module both compile against, and nothing else.
 //
 // `gen/android` is the app project. Its `settings.gradle` applies
 // `tauri.settings.gradle`, and that file is written by the `tauri` crate's
 // build script during an Android build of the app — never by `tauri android
 // init` — so a checkout that has not cross-built the app cannot configure the
 // app project at all, and getting there needs the NDK, a Rust Android target
-// and a frontend build. The module under test is plain Android (a `Context`,
-// no Tauri types), so this root points at the module where it lives and at
-// the tauri crate's Android sources where cargo keeps them, located through
-// `cargo metadata` against `src-tauri/Cargo.lock`: what it compiles against
-// is the version the app links, not a copy.
+// and a frontend build. Neither module needs any of that: each is plain
+// Android beside a Tauri plugin adapter, so this root points at the modules
+// where they live and at the tauri crate's Android sources where cargo keeps
+// them, located through `cargo metadata` against `src-tauri/Cargo.lock`: what
+// they compile against is the version the app links, not a copy.
 //
-// `just android-keystore-test` runs the instrumented test from here on an
-// emulator; `.github/workflows/android-custody.yaml` runs the same task on
-// GitHub's image. `TAURI_ANDROID_DIR` overrides the lookup.
+// `just android-custody-device` runs the custody instrumented test from here on
+// a handset, and `.github/workflows/android-custody.yaml` runs the same task on
+// GitHub's image. `just android-background-check` compiles `:edet-background`
+// from here, as that workflow's `background` job does: short of building the
+// app, nothing else compiles it. `TAURI_ANDROID_DIR` overrides the lookup.
 import groovy.json.JsonSlurper
 
 rootProject.name = 'edet-android-custody'
 
 include ':edet-keystore'
 project(':edet-keystore').projectDir = new File(settingsDir, '../gen/android/edet-keystore')
+include ':edet-background'
+project(':edet-background').projectDir = new File(settingsDir, '../gen/android/edet-background')
 
 def tauriAndroid = System.getenv('TAURI_ANDROID_DIR')
 if (!tauriAndroid) {

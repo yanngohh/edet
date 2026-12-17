@@ -17,18 +17,25 @@ export function snapshotStats(day, run = null) {
     defaults: contracts.filter((c) => c.status === "expired").length,
     // **What the sweep marked expired this day**, whatever became of it by
     // the close. A snapshot is the day's close, and a default cured the same
-    // day — the insured path, where an underwriter takes the claim over and
+    // day — the covered path, where a seed member takes the claim over and
     // is paid — never shows in one; the indexer reads it at the opening. A
     // tape indexed before this carries no such list and reads as zero.
     expiredToday: (day.expired_today || []).length,
     closed: contracts.filter((c) => c.status === "settled" || c.status === "cured").length,
-    // A transfer CLOSES its row (`status = transferred`, outstanding 0) and
-    // opens a new contract for the successor, so a transferred row is neither
-    // live nor settled. Counted on its own, or the totals do not add up.
-    transferred: contracts.filter((c) => c.status === "transferred").length,
     stakes: day.edges.length,
-    insured: live.filter((c) => c.insured).length,
+    covered: live.filter((c) => c.covered).length,
     live: live.length,
+    // **The medium's other face, and the levy.** Negative debt is what the
+    // community owes its members; the levy lends it, a slice a day, to a member
+    // that left its share of a default unpaid past its date (a seed member, or
+    // the member that invited the defaulter), and that member owes it back.
+    // `levyLent` is the holders' side of that, `owedBack` the side of the
+    // members who stood behind defaults, and the reserve sits between. A tape
+    // indexed before these were written reads zero.
+    negativeDebt: day.members.reduce((sum, m) => sum + (m.negative_debt ?? 0), 0),
+    levyLent: day.members.reduce((sum, m) => sum + (m.levied ?? 0), 0),
+    owedBack: day.members.reduce((sum, m) => sum + (m.owed_back ?? 0), 0),
+    reserveHeld: day.reserve ?? 0,
   };
 }
 
@@ -94,7 +101,7 @@ export function economySeries(days) {
     for (const contract of day.contracts) {
       if (!seen.has(contract.id)) {
         seen.add(contract.id);
-        // A row a handover or a cascade reopened inherits its acceptance and
+        // A seed member's subrogated piece inherits its acceptance and
         // restarts its creation; counting its original again would book the
         // same credit twice. A tape without the two epochs counts every row.
         const successor =
@@ -105,18 +112,22 @@ export function economySeries(days) {
       }
     }
     let cash = 0;
-    let cashOffers = 0;
-    let valueOffers = 0;
+    let repayOffers = 0;
     for (const e of day.events) {
       const acts = e.event === "day" ? e.acts : e.event === "instructions" ? e.fired : [];
       for (const { act, result } of acts || []) {
         if (!act || !result) continue;
         if (act.act === "pay_cash" && result.result === "paid") cash += act.amount_minor;
-        if (result.result === "applied" && result.cash_moved) cash += result.cash_moved;
-        if (act.act === "offer" && act.paid_with === "cash") cashOffers++;
-        if (act.act === "offer" && act.paid_with === "value") valueOffers++;
+        // An offer to pay a debt. A debt is paid by a sale to its creditor
+        // (`repay`); a tape lived on a ledger that recorded a payment beside
+        // the trade names it `settle` or `cure`, and for this count it is the
+        // same act.
+        if (act.act === "offer" && ["repay", "settle", "cure"].includes(act.ask?.kind)) repayOffers++;
       }
     }
+    // A day's trade nobody recorded on edet, which the town paid in cash when
+    // the day ended. A tape lived before the town settled trades has none.
+    for (const s of day.settled || []) if (s.paid) cash += s.amount;
     return {
       ...snapshotStats(day),
       epoch: day.epoch,
@@ -124,8 +135,7 @@ export function economySeries(days) {
       cashPaid: cash,
       priceIndex: day.economy.index_ppm / 1e6,
       householdsCut: day.economy.published.households_with_income_cut,
-      cashOffers,
-      valueOffers,
+      repayOffers,
     };
   });
 }
@@ -184,8 +194,8 @@ export function milestones(days) {
  * Steps are, in order of appearance: `opened` (first seen, with the status
  * it had), `default marked` (the sweep's list, whatever the close shows),
  * then every status a close shows that the previous close did not, and
- * `creditor changed` where the claim moved — an underwriter taking over an
- * insured default is the case the run produces.
+ * `creditor changed` where the claim moved — a seed member taking over a
+ * covered default is the case the run produces.
  */
 export function contractRegister(days) {
   const rows = new Map();
@@ -202,7 +212,7 @@ export function contractRegister(days) {
           debtor: c.debtor,
           creditor: c.creditor,
           original: c.original,
-          insured: c.insured,
+          covered: c.covered,
           steps: [{ at: i, epoch: day.epoch, what: "opened", status: c.status }],
           status: c.status,
           marked: false,
@@ -244,9 +254,9 @@ export function registerMatches(r, filter) {
       return r.status === "expired";
     case "closed":
       return r.status === "settled" || r.status === "cured";
-    case "insured":
-      return r.insured;
-    case "underwriter":
+    case "covered":
+      return r.covered;
+    case "seed-member":
       return r.steps.some((s) => s.what === "creditor changed");
     default:
       return r.status === filter;
@@ -352,29 +362,24 @@ export const initials = (name) =>
 /** **What the ledger did, day by day**, beside what people decided.
  *
  * Most of this is not recorded anywhere as an event: the epoch sweep nets
- * rings, substitutes underwriters and marks defaults with nobody's signature
- * on it, and a sale moves a debt onto the buyer inside one transition. What
+ * rings, substitutes seed members and marks defaults with nobody's signature
+ * on it, and a purchase pays down its seller's debts inside one transition. What
  * the tape holds is the snapshots, so these are read by DIFFING consecutive
  * days. Inferred, and labelled as inferred.
  *
- * Three of these were read wrong before somebody checked them against the
- * kernel, and the corrections are the reason the names here are careful:
+ * One of these was read wrong before somebody checked it against the
+ * kernel, and the correction is the reason the names here are careful:
  *
- *   * **A debt that changes hands does not change `debtor` on its row.**
- *     `move_debtor` CLOSES the row (`status = transferred`, outstanding 0,
- *     insured false) and opens a new contract for the successor, so a diff on
- *     `debtor` can never fire. What is counted is the row closing.
- *   * **`insured` falling is not always insurance lost** — the same transfer
- *     clears it on the row it closes. Only a row that stays live counts.
- *   * **An amount that falls is not a netting.** A settlement, a cure, a part
- *     payment and a ring all lower it, and the tape does not say which: an act
- *     names a contract only when it OPENED one. So what is counted is the fall
- *     itself, under its own name, and no cause is claimed.
+ *   * **An amount that falls names no cause.** A repayment in full or in
+ *     part, the netting a sale to one's creditor makes and a ring the sweep
+ *     closed all lower it, and the tape does not say which: a repayment names
+ *     a contract only to say whom it pays, and nets whatever is due soonest.
+ *     So what is counted is the fall itself, under its own name.
  */
 export function ledgerSeries(days) {
   const prev = new Map();
   return days.map((day) => {
-    let substituted = 0, handedOn = 0, discharged = 0, defaulted = 0, lostInsurance = 0;
+    let substituted = 0, discharged = 0, defaulted = 0, lostCover = 0;
     let refused = 0;
     for (const e of day.events || []) {
       if (e.event === "day") refused += (e.refused || []).length;
@@ -388,10 +393,9 @@ export function ledgerSeries(days) {
       const was = prev.get(c.id);
       if (was) {
         if (was.creditor !== c.creditor) substituted += 1;
-        if (was.status !== "transferred" && c.status === "transferred") handedOn += 1;
         if (c.outstanding < was.outstanding) discharged += was.outstanding - c.outstanding;
         if (was.status !== "expired" && c.status === "expired") defaulted += 1;
-        if (was.insured && !c.insured && c.status !== "transferred") lostInsurance += 1;
+        if (was.covered && !c.covered) lostCover += 1;
       }
       prev.set(c.id, c);
     }
@@ -401,7 +405,7 @@ export function ledgerSeries(days) {
       refused,
       // A share of CREDIT is a share of what is owed, not of how many rows
       // there are: on the pilot's last day those are 4.7% and 12.8%.
-      insuredShare: owed ? (live.filter((c) => c.insured).reduce((sum, c) => sum + c.outstanding, 0) / owed) * 100 : 0,
+      coveredShare: owed ? (live.filter((c) => c.covered).reduce((sum, c) => sum + c.outstanding, 0) / owed) * 100 : 0,
       capacity: day.members.reduce((sum, m) => sum + (m.capacity || 0), 0),
       pending: day.pending_offers ?? 0,
       // Still to come, not already late: an expired row is past its maturity
@@ -414,9 +418,8 @@ export function ledgerSeries(days) {
         0,
       ),
       substituted,
-      handedOn,
       discharged,
-      lostInsurance,
+      lostCover,
       defaulted,
     };
   });
@@ -426,10 +429,9 @@ export function ledgerSeries(days) {
  *
  * Two different things end up here and they are not the same: the LEDGER
  * refuses with a code (`ET-BND-001`), and the world around it rejects with a
- * sentence ("the payer's cash does not cover the payment") — a wallet-level
- * check that never reached the ledger. Lumping the prose in with the codes
- * put two spellings of one cash shortfall in a monospace chip under a heading
- * that said the ledger had refused them. `fromLedger` says which is which.
+ * sentence ("not enough cash") — a check that never reached the ledger. In
+ * with the codes, a cash shortfall reads as a monospace chip under a heading
+ * that says the ledger refused it. `fromLedger` says which is which.
  *
  * An autopilot act is included: it carries its result inline rather than in a
  * `refused` list, and an act the ledger turned down is no less refused for
@@ -459,15 +461,15 @@ export function refusalsByCode(days, upto) {
 /** **What backings reach one member, and how much they could carry.**
  *
  * Capacity is the maximum flow into an account from the community's
- * underwriters across the directed stakes creditors have placed. This
- * computes that flow over the edges the tape carries — each underwriter a
- * source capped by its declared supply, the member the sink, the member's own
- * supply excluded, which is why a coalition cannot underwrite itself.
+ * seed members across the directed stakes creditors have placed. This
+ * computes that flow over the edges the tape carries — each seed member a
+ * source capped by its declared seed, the member the sink, the member's own
+ * seed excluded, which is why a coalition cannot seed itself.
  *
  * **`reach` is the GROSS cut, and the ledger's capacity is lower.** The
  * model's own sentence ends "outstanding credit reserves its flow": the
- * kernel builds the same network at `supply − committed` and `weight −
- * reserved` (`crates/kernel/src/flow.rs`), and `edet-state` keeps the two
+ * kernel builds the same network at `seed − committed` and `weight −
+ * reserved` (`crates/kernel/src/flow/`), and `edet-state` keeps the two
  * readings as separate functions with a warning not to conflate them. The
  * tape carries neither reservation, so the residual figure is NOT
  * reconstructible here — it is on every member row as `capacity`, written by
@@ -475,7 +477,7 @@ export function refusalsByCode(days, upto) {
  * day, one member's gross reach was 295.26 where the ledger's capacity was 0:
  * every unit of it was already reserved by credit drawn.
  *
- * So what this is for is the PATH, not the total: which underwriters reach
+ * So what this is for is the PATH, not the total: which seed members reach
  * this person, through whom, and where the cut binds.
  */
 export function capacityFlow(day, memberId) {
@@ -493,7 +495,7 @@ export function capacityFlow(day, memberId) {
     if (!cap.has(`${b}>${a}`)) cap.set(`${b}>${a}`, 0);
   };
   for (const m of day.members)
-    if (m.supply > 0 && m.id !== memberId) arc(SOURCE, id(m.id), m.supply);
+    if (m.seed > 0 && m.id !== memberId) arc(SOURCE, id(m.id), m.seed);
   for (const [from, to, weight] of day.edges) if (weight > 0) arc(id(from), id(to), weight);
 
   const neighbours = new Map();

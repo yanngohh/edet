@@ -13,6 +13,7 @@ pub mod griefer;
 pub mod hoarder;
 pub mod honest;
 pub mod late_defaulter;
+pub mod municipality;
 pub mod sleeper;
 pub mod sybil_farm;
 pub mod wash_ring;
@@ -47,6 +48,7 @@ pub enum Archetype {
     Sleeper(sleeper::Params),
     LateDefaulter(late_defaulter::Params),
     Hoarder(hoarder::Params),
+    Municipality(municipality::Params),
 }
 
 impl Archetype {
@@ -62,6 +64,7 @@ impl Archetype {
             Archetype::Sleeper(_) => "sleeper",
             Archetype::LateDefaulter(_) => "late-defaulter",
             Archetype::Hoarder(_) => "hoarder",
+            Archetype::Municipality(_) => "municipality",
         }
     }
 
@@ -86,6 +89,7 @@ impl Archetype {
             Archetype::Sleeper(p) => Box::new(sleeper::Sleeper::new(p.clone(), at)),
             Archetype::LateDefaulter(p) => Box::new(late_defaulter::LateDefaulter::new(p.clone(), at)),
             Archetype::Hoarder(p) => Box::new(hoarder::Hoarder::new(p.clone(), at)),
+            Archetype::Municipality(p) => Box::new(municipality::Municipality::new(p.clone(), at)),
         }
     }
 }

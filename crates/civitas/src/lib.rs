@@ -6,7 +6,8 @@
 //! is. The ledger is `edet_swarm::Driver` — `edet_state::apply` runs and
 //! `invariants::audit` decides — what a person may read is
 //! `edet_view::disclose`, and an offer waits in `edet_view::pending`, the node's
-//! own pool. Money that is not credit lives in [`economy`].
+//! own pool. Money that is not credit lives in [`world::economy`], and the
+//! goods and hours a town's sales take, where it has them, in [`world::stock`].
 //!
 //! **A run is its tape.** Nothing a person decides can be re-derived from a
 //! seed, so everything that happened is written as it happens: typed events,
@@ -20,18 +21,15 @@
 //! claims anything, and nothing in it runs in a gate.
 
 pub mod acts;
-pub mod cards;
 pub mod config;
-pub mod economy;
 pub mod event;
 pub mod index;
 pub mod model;
 pub mod prompt;
 pub mod report;
 pub mod run;
-pub mod schedule;
 pub mod session;
-pub mod social;
+pub mod shortfall;
 pub mod tape;
 pub mod tools;
 pub mod world;
@@ -49,6 +47,14 @@ pub mod streams {
     pub const SOCIAL: u64 = 0xA6E7_C1C0_0000_0004;
     /// Whether a person who does not use edet takes it up today.
     pub const ADOPTION: u64 = 0xA6E7_C1C0_0000_0005;
+    /// Which of the first day's acquaintances are long ones, and trusted.
+    pub const TRUST: u64 = 0xA6E7_C1C0_0000_0006;
+    /// Which of the people with no account come to the town later.
+    pub const ARRIVALS: u64 = 0xA6E7_C1C0_0000_0007;
+    /// Whether a person's drawn trade of the day is with the town's anchor
+    /// (`SocialConfig::buys_from_anchor`, `sells_to_anchor`), by day and by
+    /// person.
+    pub const ANCHOR: u64 = 0xA6E7_C1C0_0000_0008;
     /// Household `i`'s money is `HOUSEHOLD + i`.
     pub const HOUSEHOLD: u64 = 0xA6E7_C1C1_0000_0000;
 }
@@ -59,6 +65,15 @@ pub const MINOR: u64 = 100;
 /// `12345` minor units as `"123.45"`.
 pub fn fmt_minor(x: u64) -> String {
     format!("{}.{:02}", x / MINOR, x % MINOR)
+}
+
+/// A trade with its article, as a sentence names one: "a cleaning company",
+/// "an electrician".
+pub fn with_article(trade: &str) -> String {
+    match trade.starts_with(['a', 'e', 'i', 'o', 'u']) {
+        true => format!("an {trade}"),
+        false => format!("a {trade}"),
+    }
 }
 
 /// A decimal amount as a person types it — `"120"`, `"120.5"`, `"120.50"` — in

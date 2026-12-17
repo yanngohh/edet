@@ -9,6 +9,7 @@
 \usepackage{array}
 \usepackage{longtable}
 \usepackage{enumitem}
+\usepackage{tikz}
 \usepackage[hidelinks]{hyperref}
 
 % ---- theorem environments (kernel \newtheorem; amsthm unavailable) --------
@@ -25,15 +26,17 @@
 % ---- notation macros ------------------------------------------------------
 \newcommand{\Capa}{\mathrm{Cap}}
 \newcommand{\drawn}{\mathrm{drawn}}
-\newcommand{\uw}{\mathcal{U}}
-\newcommand{\supply}{\mathrm{sup}}
+\newcommand{\seedset}{\mathcal{U}}
+\newcommand{\seed}{\mathrm{seed}}
 \newcommand{\stake}{w}
 \newcommand{\res}{r}
 \newcommand{\free}{\mathrm{free}}
+\newcommand{\com}{\rho}
 \newcommand{\peak}{\mathrm{peak}}
 \newcommand{\seatres}{s}
 \newcommand{\seats}{\mathrm{seats}}
 \newcommand{\vbase}{V_{\mathrm{base}}}
+\newcommand{\stakefrac}{\varphi}
 \newcommand{\edet}{\emph{edet}}
 
 % ---- genesis-constant macros (generated; see scripts/paper-constants.py) --
@@ -43,16 +46,23 @@
 % file and the kernel disagree, so the two can no longer silently drift.
 \input{sections/generated-constants}
 
+% ---- swarm-figure macros (generated; see scripts/paper-figures.py) ---------
+% Every \fig... macro is a figure `edet-swarm` printed, not retyped by hand:
+% `just paper-figures-check` (part of `just ci`) re-runs the commands and fails
+% the build the moment this file and what they print disagree.
+\input{sections/generated-figures}
+
 \title{\edet\\[0.4em]
 \large A non-hoardable clearing medium in which credit capacity\\
-is a minimum cut over declared underwriting}
+is a minimum cut over a declared seed}
 \author{the \edet\ project}
-\date{v0.7 \textperiodcentered\ final}
+\date{v0.8 \textperiodcentered\ final}
 
 \begin{document}
 \maketitle
 
 \input{sections/00-preamble}
+\clearpage
 \tableofcontents
 \clearpage
 
@@ -70,5 +80,39 @@ is a minimum cut over declared underwriting}
 \input{sections/130-implementation}
 \input{sections/140-verification}
 \input{sections/150-conclusion}
+
+\begin{thebibliography}{99}
+
+\bibitem{fugger2004} R.~Fugger, \emph{Money as IOUs in social trust networks \& a proposal for
+a decentralized currency network protocol}, 2004.
+
+\bibitem{trustlines} Trustlines Foundation, \emph{The Trustlines Network} (whitepaper).
+
+\bibitem{sybilguard} H.~Yu, M.~Kaminsky, P.~B.~Gibbons and A.~Flaxman, SybilGuard: defending
+against Sybil attacks via social networks, \emph{Proc.\ ACM SIGCOMM}, 2006.
+
+\bibitem{sybillimit} H.~Yu, P.~B.~Gibbons, M.~Kaminsky and F.~Xiao, SybilLimit: a near-optimal
+social network defense against Sybil attacks, \emph{Proc.\ IEEE Symposium on Security and
+Privacy}, 2008.
+
+\bibitem{circles} Circles, \emph{Circles UBI} (whitepaper).
+
+\bibitem{sardex} G.~Littera, L.~Sartori, P.~Dini and P.~Antoniadis, From an idea to a
+scalable working model: merging economic benefits with social values in Sardex,
+\emph{International Journal of Community Currency Research} 21, 6--21, 2017.
+
+\bibitem{stodder2009} J.~Stodder, Complementary credit networks and macroeconomic stability:
+Switzerland's Wirtschaftsring, \emph{Journal of Economic Behavior \& Organization} 72(1),
+79--95, 2009.
+
+\bibitem{dinic1970} E.~A.~Dinic, Algorithm for solution of a problem of maximum flow in
+networks with power estimation, \emph{Soviet Math.\ Doklady} 11, 1277--1280, 1970.
+
+\bibitem{tendermint} E.~Buchman, J.~Kwon and Z.~Milosevic, The latest gossip on BFT
+consensus, arXiv:1807.04938, 2018.
+
+\bibitem{malachite} Circle, \emph{Malachite}, \texttt{github.com/circlefin/malachite}.
+
+\end{thebibliography}
 
 \end{document}

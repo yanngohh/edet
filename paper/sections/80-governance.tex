@@ -3,40 +3,46 @@
 
 \subsection{Three classes of constant}
 
-\paragraph{Genesis data.} Fixed when the community is created and never amendable: the
-chain id, the root salt, and the validator floor --- how few validators any removal may
-leave standing, $\kConstMinValidatorsRealChain$ for a real chain and $\kConstMinValidators$
-for the harness one. Governing the first two would defeat what they establish: a chain id
-that could change would stop separating one network's signatures from another's, and a
-salt that could change would stop protecting the preimages already committed under it.
-The floor is the ceremony's because only the ceremony knows which kind of chain it is
-founding, and the ledger holds it afterwards, because a floor the ceremony alone held
-binds the founding and nothing after it: a four becomes a three on one validator's free
-exit, and a one after three, on no vote at all.
+\paragraph{Genesis data.} Fixed at founding and never amendable: the chain id; the root salt;
+and the validator floor, how few validators any removal may leave,
+$\kConstMinValidatorsRealChain$ on a real chain and $\kConstMinValidators$ on the harness one.
+Two \emph{sets} are also written at genesis, neither frozen. The first is the validator set.
+Its voting power is amended by proposal, a new node voting from the height the grant passes
+(\S\ref{sec:implementation}); a grant to a node that does not run is a vote nobody casts.
+Registering or rotating a consensus key is a priced write, so the ceremony seats every
+founding validator as a seed member at the establishment floor. A registration carries the
+key's own signature over the chain id and the registrant's address, checked before the key is
+claimed. So a key published first, a peer identity carrying it included, cannot be registered
+by anybody else. A row names one consensus key and releases it on a move. The second set is
+the seed members. It grows only by an endorsed amendment (\S\ref{sec:seed-amendments}); any
+member may lower its own seed.
 
-Two \emph{sets} are also seeded at genesis, and neither is frozen: somebody has to be
-first. The validator set's initial composition is genesis data, but voting power is
-amendable at runtime by proposal, which is how a community replaces an institution that
-has left or misbehaved without starting a new chain. The initial underwriters are genesis
-data in the same sense: a supply rises thereafter only by an endorsed amendment
-(\S\ref{sec:seed-amendments}), and any member may lower one. A declaration confers
-nothing on the declarer and a coalition cannot underwrite itself
-(Corollary~\ref{cor:self-uw}); what it does is accept liability.
+\paragraph{Governed constants.} Amendable within static safe ranges by proposal and assent.
+There are nine:
+\begin{itemize}[leftmargin=1.4em]
+  \item the client-advisory risk midpoint;
+  \item the visibility policy;
+  \item the operation-bond fraction, which prices a write;
+  \item the seat fraction, which prices a row, from a thousandth to a tenth of the reference
+        denomination, $\kConstSeatUnitFraction$ at genesis;
+  \item the stake decay ratio;
+  \item the seed-amendment rate $\beta$;
+  \item the cover horizon;
+  \item the window, how many terms ahead negative debt is stamped, from one to four,
+        $\kConstFadeTerms$ at genesis;
+  \item the stake fraction $\stakefrac$, the part of what a payer may confer that one stake
+        carries (Definition~\ref{def:stake}), from a sixteenth to one, $\kConstStakeFraction$
+        at genesis, one switching it off. It is read at every stake written after the vote and
+        moves none standing.
+\end{itemize}
+Nothing prices cover, so no dial does. The term itself is genesis data. None of the nine is
+\emph{denominated in the unit}, so the safe ranges stay exact across re-denomination.
 
-\paragraph{Governed constants.} Amendable within static safe ranges by proposal and
-assent. There are six: the client-advisory risk midpoint, the visibility policy, the
-operation-bond fraction, the stake decay ratio, the seed-amendment rate $\beta$
-(\S\ref{sec:seed-amendments}), and the insured horizon --- how far past its acceptance a
-claim may mature and still hold a reservation (\S\ref{sec:recourse}). Every one is
-\emph{dimensionless}, which is what lets a static safe-range table stay exact across
-re-denomination: a denomination-valued constant would drift out of its own constitutional
-range the first time the unit was rescaled, while the range still read the same numbers.
-
-\paragraph{Frozen constants.} Amendable by nothing. The adoption threshold
-$\Theta_{\mathrm{adopt}}$, genesis $\kConstThetaAdopt$, is the mass an assenting coalition
-needs to enact an amendment --- including one targeting the threshold itself --- and
-$\Theta_{\mathrm{val}}$, genesis $\kConstThetaAdoptValidator$ --- two thirds, to the last
-bit a double carries --- is the mass it needs to change who orders the ledger.
+\paragraph{Frozen constants.} Amendable by nothing: the adoption threshold
+$\Theta_{\mathrm{adopt}}$, genesis $\kConstThetaAdopt$, the mass an assenting coalition must
+exceed to enact an amendment; and, two thirds, $\Theta_{\mathrm{val}}$, genesis
+$\kConstThetaAdoptValidator$, the mass it must exceed to change who orders the ledger. Both
+bars are strict: a coalition holding exactly a threshold enacts nothing, and a tie fails.
 
 \subsection{Amendments and adoption}
 
@@ -45,75 +51,127 @@ community's \emph{external} seed:
 \[
   \mathrm{mass}(A) \;=\; \frac{\sum_{u \in A} \mathrm{ext}(u)}{\sum_{u} \mathrm{ext}(u)},
 \]
-where $\mathrm{ext}(u)$ is the part of $u$'s declared supply that arrived through a
-ceremony --- genesis, or a seed amendment the community endorsed. Every other candidate
-was measured and failed: a headcount is a count of free signatures, and a cut over the
-assenters counts internal declarations at face value and measures who the seed
-\emph{reaches} rather than who put it up --- a founder who declares the whole seed and
-backs one member for all of it has capacity zero, and that member alone carries the vote.
-The external seed is the one quantity in this system that a signature cannot manufacture,
-Assumption~\ref{ass:free-signatures} applied to votes instead of to credit. Members may
-propose --- the floor is only that the proposer has something to lose --- and an assent
-from outside the electorate is refused rather than recorded at zero. Mass is monotone in
-$A$ by construction, so assenting can only ever help.
-
-Members assent; when assenting mass reaches the threshold for its kind, the proposal
-enacts. There are six kinds and one measure, and two thresholds:
+where $\mathrm{ext}(u)$ is the part of $u$'s declared seed a ceremony seated. The other
+measures fail: a headcount counts free signatures, and a cut over the assenters measures whom
+the seed \emph{reaches} rather than who put it up. The external seed is the one quantity a
+signature cannot manufacture (Assumption~\ref{ass:free-signatures}). Any member with something
+to lose may propose; an assent from outside the electorate is refused. A proposal enacts when
+its mass exceeds its kind's threshold. There are eleven kinds, one measure and two thresholds:
 
 \begin{itemize}[leftmargin=1.4em]
   \item a \textbf{parameter change}, naming one governed constant and a value;
   \item a \textbf{re-denomination}, the atomic change of unit below;
-  \item \textbf{suspension} and \textbf{reinstatement} of a member --- the only sanction
-        the community votes on, as against the arithmetic one of
-        Property~\ref{prop:forfeit}. It revokes \emph{origination}, not standing: a
-        suspended member may still discharge what they owe, be paid, net a sale against
-        debts they already carry, extend an existing obligation with the creditor's own
-        signature, accept relief from a supporter, lower a declared supply, and register
-        guardians or rotate keys --- none of those is a new obligation, shutting the first
-        would be a debtors' prison, closing the supply door would make the sanctioned a
-        permanent involuntary insurer, and closing the last would let a sanction about
-        conduct strand a member with a stolen key. One proposal stays open to a suspended
-        member, to write and to vote on: reinstatement, and nothing else, so that an
-        electorate cannot sanction itself out of existence (below). What suspension does
-        close, beyond origination, is the member's own write budget: a non-active account
-        confers as before but has no headroom of its own, so what remains open to it is
-        paid for by whoever else signs;
-  \item a \textbf{validator power}, which sets one member's voting power and removes them
-        at zero;
-  \item a \textbf{seed amendment} (\S\ref{sec:seed-amendments}).
+  \item \textbf{suspension} and \textbf{reinstatement} of a member, the one sanction the
+        community votes on. It revokes \emph{origination}, not standing: a suspended member
+        may still be paid, repay an IOU in kind or extend one with its holder's signature,
+        receive a supporter's share, lower its seed, register guardians or rotate keys, and
+        leave, giving up to the reserve the negative debt it may not spend. It may write and
+        vote on a reinstatement and nothing else, and has no write headroom;
+  \item a \textbf{validator power}, setting one member's voting power and removing them at
+        zero;
+  \item a \textbf{seed amendment} (\S\ref{sec:seed-amendments});
+  \item the \textbf{opening}, the \textbf{closing} and the \textbf{repointing} of a corridor
+        (\S\ref{sec:corridors}), a corridor's \textbf{rate}, and its \textbf{forwarding}
+        switch.
 \end{itemize}
 
-\paragraph{Changing who orders the ledger takes two thirds.} A validator power, and a
-suspension or reinstatement whose target currently holds voting power, need
-$\Theta_{\mathrm{val}}$ rather than $\Theta_{\mathrm{adopt}}$. The distinction is
-recoverability: a constant moved too far is moved back through the same door, and every
-value inside a constitutional range is one the ledger keeps working at, while a coalition
-that holds the validator set decides which blocks exist, including the ones that would
-undo it. At one threshold for every kind, a coalition holding half the seed removes every
-other validator down to the ledger's floor and suspends whoever objects, alone and in one
-epoch. Two thirds is the bar the consensus below already uses: a quorum is $2f+1$ of
-$3f+1$, so a set changeable by less than two thirds is changeable by a minority the
-protocol already tolerates as faulty. Whether the higher bar applies is read off the
-target's current voting power rather than off the proposal's kind, because suspension
-removes a validator too and a rule keyed on the word would leave the same door open one
-name over; the reading is a function of committed state, so every node agrees which bar
-applies.
+Its author alone may withdraw a proposal while it is open, and it leaves with its assents; an
+enacted one is a record and stays.
 
-The first two kinds carry a cooldown of $\kConstGovCooldownEpochs$ epochs --- per constant
-for a parameter change, one for re-denomination --- which bounds how fast a dial can be
-walked. It is checked before the enacting assent is recorded, because the state machine
-has no rollback: a refusal that had already banked the assent would let a later one enact
-on a support set including somebody who had been told they were refused.
+\paragraph{Changing who orders the ledger, or who votes, takes more than two thirds.} These
+acts need a mass above $\Theta_{\mathrm{val}}$, consensus's own bar: a validator power, a seed
+amendment, a suspension or reinstatement whose target holds voting power, the visibility
+policy, and the opening, closing and repointing of a corridor. The line is recoverability. A
+constant moved too far is moved back through the same door, a step at a time. A coalition
+holding the validator set decides which blocks exist, and an amount once served in the clear
+stays seen; neither is undone. A seed amendment adds seed to its author. At the ordinary bar a
+coalition of just over half, raising $\beta$ and passing an amendment an epoch to members
+holding nothing, would hold more than two thirds after nine epochs and remove an honest
+validator (\texttt{tests/governance.rs}). Opening a corridor chooses whose signatures count as
+evidence here. The state checks the set the vote carries against nothing, so voters check it
+against the fingerprint the partner publishes. Two corridor acts take the ordinary bar: its
+rate, since it moves what a payment across pays and not whose word counts; and the forwarding
+switch, since what it lets through is bounded by this community's own stakes on the row.
 
-One measure decides all six because there is almost nothing to leave on a lighter tier.
-A bond fraction at its ceiling is censorship by arithmetic; a stake decay at either end of
-its range is a credit freeze enacted as a rounding rule; an insured horizon at its floor
-is the same freeze enacted as a term; $\beta$ governs how fast the electorate itself may
-grow; and the visibility policy, flipped, unseals every amount in a community that had
-chosen to seal them. Five of the six governed constants take something from members who
-did not vote; the sixth is a client-side score constant no consensus rule reads, and a
-second measure for that one constant would be two rules for one act, in exchange for
-keeping alive a measure the paragraph above rules out.
+Two thirds is no protection against the founders. Three of four equal founders hold three
+quarters, enough to seat a validator of their own, remove the fourth from the set, suspend it
+and raise themselves past it. So a community founds with five seed members or more, unequal
+enough that no single one holds a third, which would veto every act in the higher class
+(\S\ref{sec:seedsizing}). Every bar is strict, ``more than half'' and ``more than two
+thirds'': a tie fails, so two equal founders enact nothing alone. The ceremony warns, and does
+not refuse. A founder whose vote has moved for stale levy debt, or lapsed for silence (below),
+no longer freezes the set. A live coalition holding three quarters of the seed still owns the
+ledger, and that is the trust a founding is.
+
+\paragraph{A corridor is opened, closed, repointed, priced and told to forward by vote; its set
+and the partner's unit are not.} Closing is refused only while the row holds a bond. It sweeps
+the row's negative debt to the reserve and loses this ledger's sends still in flight, the
+proposal saying how many. \emph{The close settles the loss when it is taken}: every live debt
+the row owes falls due at once, so a dead partner's deficit does not wait out a term it can
+never be paid in. The next boundary marks it a default, and the covered part is substituted
+onto the seed arcs that carried it. The row exits like any member owing nothing, or stays as
+the record of defaults nobody pays. A closed corridor is final: it takes no send, mirror,
+forward, refusal, update, vote or repointing, and its forwards in flight read refused to the
+partner they came from.
+
+The opening and the repointing carry the forwarding switch, so a hub opens each corridor with
+it in one vote; the ordinary bar flips it either way on an open corridor, with no cooldown.
+Repointing moves a corridor, with its row, its sends and its window, to the chain a re-founded
+partner became, reading the set and the unit the vote carries. Naming the corridor's own id
+re-anchors the recorded set, unit, height and day. Between votes anybody may read the
+partner's set again, and follow its unit by a step inside the re-denomination band, on more
+than two thirds of the recorded power (\S\ref{sec:corridors}). A record not read again within
+its trusting period counts nothing until it is, or until a vote re-anchors it.
+
+\paragraph{A third of the power lost for good.} A commit needs more than two thirds of the
+power, and the set changes only by a block the old set commits, so a third gone for good
+freezes the ledger. The door is a second founding. A ceremony re-founds the chain, under a new
+id and a new validator set, from its last certified state (\S\ref{sec:implementation}), which
+it copies and edits nothing in. The epoch continues, and the days it did not run are a halt.
+
+Each seed member authorises it by signing three things from its wallet: the state's commitment
+at the certified height, which the wallet first confirms against the surviving validators; the
+new chain id; and the new set's fingerprint. The request carries the set itself, each consensus
+key with its power. The wallet recomputes the fingerprint from it, refuses a request whose set
+does not hash to it, and shows every validator, its power and its share, named by the member
+the ledger registers its key for. So a seed member compares the roll with what the operators
+agreed before it signs. The new chain's nodes verify that the set the state names certified it
+and that the roll it names assented. That it is the real chain is what the members' wallets
+checked and the operators vouch for.
+
+The bar is more than two thirds of the live roll at the certified height and, once the chain
+has stood still for more than $\kConstLevyFranchiseTerms$ of its terms, more than half of it.
+The half makes the founding unique, since two disjoint coalitions cannot both hold it; the
+terms tell a third that is away from one that is gone. The ceremony cannot tell whether the
+loss is lasting: the old chain may keep running beside the new, the members choosing by what
+they declare. That is the social fork every ledger admits, given one shape. A seed member's
+wallet keeps the request it signed. Before it signs a second request for the same block, as
+another chain or under another set, it says that two re-foundings of one state split the
+community. That is a notice and not a refusal, since a first that never started is a reason to
+sign another.
+
+\paragraph{Cooldowns and steps.} A parameter change, a re-denomination and a corridor's rate
+carry a cooldown of $\kConstGovCooldownEpochs$ epochs: per constant for a parameter change,
+one for re-denomination and one per corridor for its rate. The forwarding switch carries none.
+The cooldown is checked before the enacting assent is recorded. Every step below is refused at
+the proposal and at the enacting assent.
+\begin{itemize}[leftmargin=1.4em]
+  \item The stake decay ratio moves at most $\kConstStakeDecayStep$ per $\kConstDecayDen$ an
+        enactment from the ratio in force, since an edge decayed to nothing is standing the
+        undoing vote cannot restore: at the floor of its range in one vote a backing of
+        $1{,}000$ is $42$ thirty epochs later (\texttt{tests/governance.rs}).
+  \item The cover horizon, the bond fraction, the seat fraction and the stake fraction move
+        within a factor of $\kConstDialStepFactor$ of the value in force an enactment, and the
+        window at most $\kConstFadeTermsStep$ term, since each reaches every member from the
+        enacting block.
+  \item A corridor's rate moves within the same factor, never on a closed corridor.
+  \item The risk midpoint and $\beta$ carry no step: no consensus rule reads the first, and
+        the second itself bounds how fast amendments compound.
+\end{itemize}
+
+One measure decides all eleven kinds because, at its extreme, every dial but the client-side
+risk midpoint takes something from members who did not vote, and a second measure for that one
+would be two rules for one act.
 
 \begin{property}[Safe-range soundness]
 \label{prop:saferange}
@@ -122,12 +180,6 @@ The state machine refuses it at application, so the range is a property of the l
 rather than of the proposers' restraint.
 \end{property}
 
-The ranges are bounded on \emph{both} sides, and for the bond fraction and the decay
-ratio the ceiling is the load-bearing half, for the reasons above: a hostile amendment
-must be loud and attributable rather than economic.
-
-\subsection{The constitutional freeze}
-
 \begin{property}[The door cannot amend its own guard]
 \label{prop:freeze}
 No governed constant is $\Theta_{\mathrm{adopt}}$, and no amendment can write to it. The
@@ -135,134 +187,149 @@ freeze is enforced by omission: the key space of amendable constants has no vari
 naming it, so no proposal can be constructed that targets it.
 \end{property}
 
-Without this, a coalition holding the threshold could lower it and then adopt anything at
-the lowered bar, so the guarantee that amendment requires broad assent would be exactly
-one amendment deep.
-
 \subsection{Seed amendments}
 \label{sec:seed-amendments}
 
-A supply is written by a ceremony and by nothing else (\S\ref{sec:standing}), which keeps
-a free identity from declaring a billion --- and, with genesis the only ceremony, would
-close the ledger's external-commitment door for everybody: a founder could never raise
-their supply, a newcomer bringing backing from outside would have no transition to arrive
-through, and a group forming on an established ledger in year three could never have
-underwriters at all. Genesis fixes two sets, the validator half is amendable at runtime,
-and the credit half must be too.
+A seed is written by a ceremony and nothing else (\S\ref{sec:standing}). No set of signatures
+can prove externality (Assumption~\ref{ass:free-signatures}), so genesis was never a
+verification but a \emph{ceremony} the ledger recorded, humans checking each other out of band.
+The file carries no founder's signature over its line. The tools print the roll, the powers,
+the term, the floor and the sealing as the file founds them, and each founder checks its own
+line and the whole against what was agreed before any key was made, or nobody does. A
+\emph{seed amendment} repeats the ceremony: an ordinary proposal, carried by more than two
+thirds of the external seed, adding its amount to the proposer's declared seed.
 
-No set of signatures can prove externality (Assumption~\ref{ass:free-signatures}), so
-there is nothing to verify: genesis was never a verification but a \emph{ceremony} the
-ledger recorded, humans checking each other out of band with the file as the record. The
-repair is to make the ceremony repeatable, and a \emph{seed amendment} is that: an
-ordinary proposal, carried by ordinary assent, whose effect is to add its amount to the
-proposer's declared supply outside the capacity cap. Three properties make it safe to
-have at all.
+\paragraph{The proposer is the beneficiary, and abstains.} The author's signature is the
+consent to inherit debts (\S\ref{sec:recourse}). The author may not assent, or a seed member
+would vote its own raise through on the quantity the raise enlarges. The amendment enacts when
+the assenting seed exceeds $\Theta_{\mathrm{val}}$ of the seed other than the author's:
+$\sum_{u\in A}\mathrm{ext}(u) > \Theta_{\mathrm{val}}\,(E - a)$, with $E$ the external seed
+and $a$ the author's part of it. The author's seed is left out of the base for two reasons.
+Counted in, it would be a standing refusal: a seed member above a third could never be raised.
+And it would bound nothing, since a seed member could propose through a second row and assent
+with its own seed, carrying whenever $\sum_A + a > \Theta_{\mathrm{val}} E$, which every set
+carrying an author's own raise meets. A member may therefore be raised past a third, a half or
+two thirds of the seed, one epoch's rate at a time, each time by more than two thirds of the
+others. A sole seed member has nobody in its base and is never raised on its own word. Nor is
+the only one still voting (below): with every other seed member lapsed the bar is nothing, and
+an amendment still needs the assent of one that votes.
 
-\paragraph{The proposer is the beneficiary, structurally.} A supply is a standing consent
-to inherit the debts of those the community's stakes reach through the underwriter
-(\S\ref{sec:recourse}), so an amendment naming somebody \emph{else} would volunteer a
-member to underwrite, and every discharge here is authorised by the party who loses if it
-is wrong. The proposal kind carries no beneficiary field: its beneficiary is its author,
-so the consent is the author's own signature and cannot be omitted. The author may not
-assent their own amendment, because assenting mass is a share of the external seed and an
-amendment adds external seed to its author: without the exclusion, an underwriter would
-vote their own raise through on the strength of the very quantity the raise enlarges, each
-one carrying the next more easily.
+\paragraph{The rate is bounded, on the right base.} Amendments enacted in one epoch add at
+most $\beta$ times the seed the epoch opened with, and the headroom does not carry over. One
+larger than a whole epoch admits is refused at the proposal and at every assent; what the epoch
+has left is asked where the amendment enacts.
 
-\paragraph{The rate is bounded, and bounded on the right base.} Amendments enacted in one
-epoch may add at most $\beta$ times the seed the epoch opened with, and the headroom does
-not carry over between epochs. Every unit of every supply arrived through a ceremony
-(\S\ref{sec:standing}), so the roll \emph{is} that seed; a rule that admitted
-declarations against conferred capacity would give the base an inflatable second half and
-turn the same multiple into amendment headroom (\S\ref{sec:standing} measures it).
+\paragraph{Zero stays absorbing.} A community that declared no seed at genesis has an external
+seed of zero: $\beta$ times zero admits no amendment, and with zero the assenting denominator,
+no proposal of any kind enacts.
 
-\paragraph{Zero stays absorbing.} A community that underwrote nothing at genesis has an
-external seed of zero, and $\beta$ times zero is zero, so no amendment can ever be
-admitted --- and it has no assenting denominator either, since the denominator \emph{is}
-the external seed, so no proposal of any kind can be enacted.
-Assumption~\ref{ass:free-signatures} is untouched: a repeatable ceremony still needs a
-seed to be a fraction of.
+The residual risk stays: a coalition holding more than $\Theta_{\mathrm{val}}$ of the external seed can
+still assent to a commitment that does not exist. The rate bounds how fast --- $4.3\times$ over
+thirty epochs with $\beta$ at its ceiling and every passable amendment passed
+(\texttt{tests/seed.rs}) --- one public, attributable ceremony at a time. Such a coalition
+already holds the validator set; beyond that it risks lenders, who must still choose to
+deliver real goods against the inflated figure.
 
-The bound changes the \emph{shape} of the residual risk without removing it. A coalition
-holding $\Theta_{\mathrm{adopt}}$ of the external seed can still assent to a commitment
-that does not exist; no rule prevents a community from lying to itself, and none ever
-will. The bound turns that from an explosion into a slow, public, attributable leak ---
-measured at $4.3\times$ over thirty epochs with $\beta$ pinned to its constitutional
-ceiling and every amendment the community could pass being passed --- during which the
-only parties at risk are lenders, who must still choose to deliver real goods against the
-inflated figure, and who can simply stop. The same humans were trusted absolutely at
-genesis; the mechanism adds no trust assumption, it makes the existing one repeatable and
-auditable.
-
-\paragraph{What making the seed the electorate exposes.} Three things, recorded rather
-than mitigated. Ordinary members have no vote: that is the decision itself --- the premise
-given up is that credit trust implies a governance mandate, and the scene above is why
-there is no sound capacity-based member vote to keep instead; a community that wants to
-widen its electorate does it the way it grants credit, by endorsing a real commitment.
-The electorate is a specific, listed set of accounts, so the constitution's soft underbelly
-is the \emph{guardian sets of the external underwriters}: key recovery
-(\S\ref{sec:implementation}) is opt-in, self-declared and veto-windowed, but a threshold
-of an underwriter's own guardians seizes a vote along with an account, and narrowing that
-would be a rule about who may be trusted with a key, which is not a rule this design knows
-how to write. And suspension silences a voter without removing their weight from the
-seed, so a coalition at the ordinary bar could suspend everyone else and withdraw, leaving
-an electorate in which nothing could ever be enacted again --- the argument that a
-constant is recoverable through its door assumes the electorate survives its own
-sanctions. So the sanctioned keep one vote, on reinstatement: a majority of the seed cannot
-be held suspended, which is what a majority of the seed means, and a minority still cannot
+\paragraph{What making the seed the electorate exposes.} Ordinary members have no vote: credit
+trust is no governance mandate and no capacity-based member vote is sound, so a community
+widens its electorate by endorsing a real commitment. The soft underbelly is the
+\emph{guardian sets of the seed members}: a threshold of a seed member's guardians seizes its
+vote with its account, and narrowing that would be a rule about who may be trusted with a key.
+Suspension silences a voter without removing its weight, so a coalition at the ordinary bar
+could suspend everyone else and withdraw. Hence the sanctioned keep their vote on
+reinstatement: a majority of the seed cannot be held suspended, while a minority still cannot
 reinstate itself.
 
-Finally, an amendment endorses something concrete: a substitution liability
-(\S\ref{sec:recourse}), enforceable, and failing in public if it was never real.
-Amendments without substitution would endorse nothing.
+The seed decides its own dilution: every amendment lowers the incumbents' share of the vote and
+only they can pass one. No other door exists: the external seed is the one quantity no ledger
+event can mint (Corollary~\ref{cor:self-seed}), so a door that did not ask the incumbents would
+be an internal declaration. Trade grows without the ceremony, uncovered past the seed's cover,
+and so does membership, through the seat fraction at the ordinary bar; covered credit has no
+such door. On a ledger several communities share the electorate is the ledger's.
+
+A seed member that stops trading is the other exposure: a third of the seed that never assents
+blocks every two-thirds act. A seed member that owes still votes with its whole declaration.
+What it owes comes off what its seed covers anew (Definition~\ref{def:capacity}) and not off
+its weight, since no reading of the ledger separates a hollow seed member from one under attack
+in the moment. But a leg the levy lent, which the seed member has left unpaid
+$\kConstLevyFranchiseTerms$ terms past its date, is a debt it chose not to pay out of what it
+sells. Past that grace a seed member votes with its \emph{live} seed: its declaration less
+what the levy lent of such legs. The live seed is what counts everywhere a vote is weighed: in
+the count, in the base every vote is weighed against, in an amendment's bar, and in the rate
+amendments are measured on. At nothing, its assent is refused. The member alone undoes it, the
+day it repays; the declaration keeps everything else. Nor does the community vote a seed down:
+such a vote would take the vote alone, a franchise act, which suspension is kept from being.
+
+Nor does a seed member that has gone silent keep its vote. One that has signed nothing for
+$\kConstFranchiseSilenceTerms$ of the chain's terms --- a year at the genesis term --- votes
+with nothing until it signs again. Every transition a member signs that applies stamps it, and
+none that is refused; its next applied signature, an assent included, restores its weight in
+the same epoch. A ceremony's rows count as signing at the block that brings a fresh chain to
+the wall clock. Silence is counted in days the chain ran (\S\ref{sec:time}), or a third that
+held the chain still for a year would lapse every founder. A suspended member's vote never
+lapses for silence, since it may sign almost nothing, and the enactment that reinstates it
+starts its window afresh (\texttt{tests/governance.rs}).
+
+A lapse gives notice before it decides. Every proposal is read against two bars. On the
+\emph{live} bar a lapsed member votes with nothing and stands in no base. On the bar
+\emph{with silence set aside} every seed member counts its declaration less its stale levy
+debt. An act over both bars enacts at the assent that carries it. An act over the live bar
+alone carries only because seed members fell silent: the assent is recorded, nothing is
+enacted, and the act's wait starts. The live bar is met by an assent that weighs on it, never
+by the assent of nobody against a bar of nothing, nor by one whose maker has lapsed since.
+
+At every boundary a wait is cleared where the live roll no longer carries the act. Once an act
+has waited $\kConstLevyFranchiseTerms$ of the chain's terms with the live roll still carrying
+it, the boundary enacts it through the same guards as an assent. A lapsed member thus has the
+levy's full grace to notice, and any signature of its inside it counts its vote again; the
+author may still withdraw a waiting act. The wallet tells a seed member of a waiting act once,
+as a notice, with the day it takes effect unless a seed member signs. An act the boundary
+enacts is carried by no transaction, so its proposal is its record, kept
+$\kConstProposalRetentionEpochs$ epochs past the end of its wait. The cost is named: a
+community whose seed members are really gone is governed by the one who signs, three terms
+after its act first carries only by their silence.
 
 \subsection{Re-denomination}
 
-Prices in the community unit drift against the outside economy. The response is
+Prices in the community unit drift against the outside economy, and the response is
 \emph{re-denomination}: an atomic, governed change of unit by a factor $\pi$, bounded per
-event by $|\ln \pi| \le \kConstRedenomBandLn$.
+event by $|\ln \pi| \le \kConstRedenomBandLn$, and refused, at the proposal and at the
+enacting assent, where a debtor's book, a seed, or the roll the seeds sum to would no longer
+fit the integer the ledger keeps it in (\S\ref{sec:implementation}), or where a corridor's rate
+would floor to nothing.
 
 \begin{theorem}[Exactness up to the minor unit]
 \label{thm:redenominate}
-Re-denomination by $\pi$ multiplies every denomination-valued quantity --- outstanding
-amounts, stakes, reservations, bond encumbrances, the reference denomination --- by $\pi$
-simultaneously, and leaves every dimensionless quantity unchanged. Consequently every
-member's capacity and every ratio of capacity to debt are preserved exactly in the reals.
+Re-denomination by $\pi$ multiplies every denomination-valued quantity --- outstanding and
+original amounts, what the levy lent of legs, open defaults, stakes, reservations, seeds and
+the flow committed through them, seat reservations, bond encumbrances and forfeitures,
+arbitration ceilings, attestations, the amounts panels bind and the awards they minted, the
+amount a corridor send's row records and a corridor's rate, the rate or seed rise an open vote
+would enact, the reference denomination --- by $\pi$ simultaneously, and
+leaves every quantity not denominated in the unit unchanged. Consequently every member's
+capacity is scaled by $\pi$ and every ratio of capacity to debt is preserved, exactly in the
+reals.
 \end{theorem}
 
 \begin{proof}
-Capacity is a maximum flow over $\free = \stake - \res$. Scaling every $\stake$ and
-$\res$ by $\pi$ scales every cut by $\pi$, hence the minimum cut by $\pi$, hence
-capacity by $\pi$. Outstanding amounts scale identically, so each comparison of amount
-against capacity has both sides scaled by the same positive factor and its outcome is
-unchanged.
+Capacity is a maximum flow over $\free = \stake - \res$ fed by the source arcs of
+Definition~\ref{def:capacity}. Scaling every stake, reservation, seed,
+committed flow and debt by $\pi$ scales every arc, hence every cut and the minimum cut, by
+$\pi$, hence capacity by $\pi$. Outstanding amounts scale identically, so each comparison
+of amount against capacity has both sides scaled by the same positive factor and its
+outcome is unchanged.
 \end{proof}
 
-The theorem is why stakes and reservations must be in the rescale set: a re-denomination
-that moved the constants and the debts but not the stake graph would silently reprice
-every credit limit in the community while appearing to be a change of unit.
-
-\paragraph{What ``exactly'' cannot mean at the minor unit.} The capacity path is
-integer --- every stake, supply and reserved arc is a whole number of minor units --- and
-$\pi$ is rational rather than integral, so the products are not. Every one is rounded
-\emph{down}, the only safe direction, since rounding a stake up would let a reservation
-claim standing that nothing carries. Three consequences follow, and the implementation
-states them where the rounding happens.
-
-An insured obligation \emph{owes exactly what it holds}: its amount is re-derived from
-its re-denominated arcs rather than scaled on its own, so it rounds down by at most one
-minor unit per arc. Scaling the amount independently would put $\lfloor \sum \rfloor$
-against $\sum \lfloor\,\rfloor$, and \S\ref{sec:verification}'s reservation invariant
-asks for equality, not closeness.
-
-The reservations are a \emph{flow}, not a list, and one supply arc may carry several
-paths. The supply side therefore rounds down once where the stake arcs beneath it round
-down separately, so after the flooring each debtor's supply claim is brought back to what
-their arcs can still deliver --- per debtor, because it is the union of a debtor's holds
-that is an augmentation, and a subrogated claim holds a share of each arc rather than a
-path of its own (\S\ref{sec:recourse}).
-
-An obligation smaller than one minor unit holds nothing, and an obligation that holds
-nothing is not insured, so a downward re-denomination can move a sub-minor claim into the
-uninsured tier. The debt itself is untouched; what it loses is a reservation that had
-already rounded to zero.
+\paragraph{What ``exactly'' cannot mean at the minor unit.} The capacity path is integer and
+$\pi$ rational, so every product is rounded \emph{down}, the only safe direction: a stake
+rounded up would let a reservation claim standing nothing carries. A covered obligation
+\emph{holds exactly its covered part}, re-derived from its re-denominated arcs, while the
+uncovered part scales like any amount. The holds are floored route by route, not arc by arc.
+Floored arc by arc, the reservations would stop being a \emph{flow} where two routes merge,
+since $\lfloor a\pi \rfloor + \lfloor b\pi \rfloor$ is a unit short of
+$\lfloor (a+b)\pi \rfloor$ on a third of pairs; route by route, conservation stays exact. A
+subrogated claim is floored arc by arc. An obligation under one minor unit holds nothing, so a
+downward re-denomination can move a sub-minor claim into the uncovered tier; a piece floored
+to nothing keeps its leg, and a carried debt moved there is its holder's IOU, never handed back. What each member owes and has in default is recounted from its rows,
+never scaled on its own, and the reserve and the holders' negative debts are divided to match
+what the rows owe the community.

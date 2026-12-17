@@ -17,7 +17,7 @@ export const errorStore = {
         update(errors => [...errors, { message, type, id }]);
 
         // Auto-dismiss after 10 seconds — messages carrying protocol error
-        // codes (e.g. "ET-CAP-001: …") need reading time, especially in
+        // codes (e.g. "ET-BND-001: …") need reading time, especially in
         // localised text.
         setTimeout(() => {
             errorStore.removeError(id);

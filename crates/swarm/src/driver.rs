@@ -17,9 +17,11 @@ use edet_state::state::State;
 use edet_state::tx::Tx;
 use edet_state::types::*;
 
-/// Seconds at the start of `epoch`.
+/// Seconds at the start of calendar day `n` (`k::epoch_start`): ledger epoch
+/// `n` on a chain that has never halted. Where the chain has paused, the
+/// ledger's own conversion is `State::epoch_start`.
 pub fn epochs(n: u64) -> u64 {
-    n * k::EPOCH_SECS
+    k::epoch_start(n)
 }
 
 /// A transition that is always well-formed, always bonded at the ordinary
@@ -61,19 +63,20 @@ pub struct Envelope {
 /// MAXIMUM flow, so any feasible flow of that value settles it. The ledger
 /// already stores one: every obligation's `Held`. Feasibility is three
 /// conditions and the audit already checks two — arc usage inside the stake
-/// (invariant 4) and supply usage inside the declaration (invariant 5). This
+/// (invariant 4) and seed usage inside the declaration (invariant 5). This
 /// is the third, and it is the one that has to hold for the stored data to be
 /// a witness at all.
 ///
 /// **A splitter that does not divide by route breaks it.** A proportional
-/// split of each arc gives every underwriter a share of arcs its own supply
+/// split of each arc gives every seed member a share of arcs its own seed
 /// never reaches; the shares still sum to the original arc for arc, so every
 /// invariant stays green, and then curing one piece leaves flow on arcs with
 /// nothing arriving at them — measured under such a splitter: 71,429 leaving
 /// an account with an inflow of zero.
 ///
 /// Read straight off `reserved` / `committed` / the book, so it costs one pass
-/// and no query. Driven after every transition and every epoch crank, which is
+/// and no query. The TOTAL is read — fixed holds and the pool together — so a
+/// debtor's sink is what its rows hold of either kind. Driven after every transition and every epoch crank, which is
 /// why it is here and not in a probe of its own.
 pub fn witness_conserved(st: &State) -> Result<(), String> {
     use std::collections::{BTreeMap, BTreeSet};
@@ -85,8 +88,8 @@ pub fn witness_conserved(st: &State) -> Result<(), String> {
     }
     let mut sink: BTreeMap<usize, u64> = BTreeMap::new();
     for con in st.contracts.values() {
-        if con.insured && matches!(con.status, ContractStatus::Active | ContractStatus::Expired) {
-            *sink.entry(con.debtor as usize).or_default() += con.held.amount();
+        if con.covered && matches!(con.status, ContractStatus::Active | ContractStatus::Expired) {
+            *sink.entry(con.debtor as usize).or_default() += con.holds();
         }
     }
     let nodes: BTreeSet<usize> = inflow
@@ -102,11 +105,7 @@ pub fn witness_conserved(st: &State) -> Result<(), String> {
         let o = outflow.get(&v).copied().unwrap_or(0);
         let s = sink.get(&v).copied().unwrap_or(0);
         if src + i != o + s {
-            return Err(format!(
-                "node {v}: supply {src} + in {i} = {} against out {o} + sink {s} = {}",
-                src + i,
-                o + s
-            ));
+            return Err(format!("node {v}: seed {src} + in {i} = {} against out {o} + sink {s} = {}", src + i, o + s));
         }
     }
     Ok(())
@@ -263,15 +262,71 @@ impl Driver {
     }
 
     /// Open a block at `now_secs`: the epoch boundaries it crosses, then the
-    /// audit. What replaying a committed block does.
+    /// audit. What replaying a committed block does, at the clock it names:
+    /// on a chain that has caught up with the wall clock, a block more than a
+    /// day after the last is an OUTAGE (`State::pauses`), and the ledger
+    /// advances one epoch, not the days between. Time the chain RAN is
+    /// `goto`.
     pub fn begin(&mut self, now_secs: u64) {
         self.st.begin_block(now_secs);
         self.audit_now("after the epoch crank");
     }
 
-    /// Advance to `epoch`, running every epoch boundary along the way.
+    /// **Advance to ledger epoch `epoch`, the chain running every day
+    /// between**: one block a day, at the first second of the day each ledger
+    /// epoch falls on (`State::epoch_start`), so no day passes without a block
+    /// and nothing pauses. A state that has not caught up with the wall clock
+    /// — a fixture no block has opened, a fresh genesis — climbs as a node's
+    /// first blocks do, a block a second at the day `epoch` falls on,
+    /// `MAX_EPOCH_ADVANCE_PER_BLOCK` epochs each, which pauses nothing. An
+    /// epoch already reached opens a block at its day.
+    ///
+    /// **Audited once, where the run ends**: a run of days is one step of the
+    /// harness, as one `begin` is. A node audits every block it commits; in
+    /// the harness what audits each transition and each day's boundary is the
+    /// fuzz's next-day blocks and the swarm, a block a tick under its audit
+    /// modes.
     pub fn goto(&mut self, epoch: u64) {
-        self.begin(epochs(epoch));
+        if epoch <= self.st.epoch {
+            self.begin(self.st.epoch_start(epoch));
+            return;
+        }
+        if self.violation.is_some() {
+            return;
+        }
+        if !self.caught_up() {
+            let at = self.st.epoch_start(epoch);
+            let blocks = (epoch - self.st.epoch) / k::MAX_EPOCH_ADVANCE_PER_BLOCK + 2;
+            for second in 0..blocks {
+                if self.st.epoch >= epoch {
+                    break;
+                }
+                self.st.begin_block(at.saturating_add(second));
+            }
+        } else {
+            while self.st.epoch < epoch {
+                let next = self.st.epoch + 1;
+                self.st.begin_block(self.st.epoch_start(next));
+            }
+        }
+        self.audit_now("after the epoch crank");
+    }
+
+    /// Whether the last block had caught up with the wall clock: the ledger
+    /// stands at its day less the days paused (`State::begin_block`).
+    pub fn caught_up(&self) -> bool {
+        self.st.last_begin_secs != 0
+            && self.st.epoch.saturating_add(self.st.paused_days()) == k::epoch_at(self.st.last_begin_secs)
+    }
+
+    /// **The chain halts for `days` whole calendar days**: no block on the
+    /// days after the last block's, and the next one at the first second of
+    /// the day after them. The ledger resumes at the epoch after the one it
+    /// stopped in (`State::pauses`), so nothing stamped in ledger epochs
+    /// moved meanwhile.
+    pub fn outage(&mut self, days: u64) {
+        let last = k::epoch_at(self.st.last_begin_secs);
+        self.begin(k::epoch_start(last.saturating_add(days).saturating_add(1)));
     }
 
     pub fn ok(&mut self, tx: Tx, signers: &[Key]) {
@@ -322,6 +377,22 @@ impl Driver {
         if let Err(e) = witness_conserved(&self.st) {
             return Err(format!("the holds are not a conserved flow {when}: {e}"));
         }
+        // A query leans on the backers index only while it is fresh, and a
+        // fresh index must name every edge (`journal::Stakes`).
+        if !self.st.edges.index_covers() {
+            return Err(format!("the backers index left an edge out {when}"));
+        }
+        // And a reader of what a member owes leans on the book's index only
+        // while it is fresh, and a fresh index must be the book's exactly.
+        if !self.st.contracts.index_covers() {
+            return Err(format!("the book's index left a row out {when}"));
+        }
+        // And whether a key is spoken for leans on the claimed-keys index
+        // only while it is fresh, and a fresh index must name every member
+        // holding a consensus key or a parked one (`journal::ClaimedKeys`).
+        if !self.st.claimed.index_covers(self.st.members.values()) {
+            return Err(format!("the claimed-keys index left a holder out {when}"));
+        }
         // **The cached root is the definition.** Both forms are computed on
         // every state this driver reaches, which is every scene anybody has
         // written rather than the handful a dedicated probe would think of.
@@ -347,7 +418,7 @@ impl Driver {
                 Err(v) => Err(format!("invariant broken {when}: {v:?}")),
             };
         }
-        let warm = audit_with_cache(&self.st, &mut self.cache);
+        let warm = audit_with_cache(&mut self.st, &mut self.cache);
         match (&cold, &warm) {
             (Ok(()), Ok(())) => Ok(()),
             (Err(v), Err(_)) => Err(format!("invariant broken {when}: {v:?}")),

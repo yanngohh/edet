@@ -8,8 +8,8 @@
 //! This registers the Kotlin `KeystorePlugin`
 //! (`src-tauri/gen/android/edet-keystore`) as a Tauri mobile plugin and gives
 //! the two `keystore_get_device_key` / `keystore_set_device_key` IPC commands
-//! in `lib.rs` a thin, typed way to call into it. See
-//! the paper's §Implementation for the design.
+//! in `lib.rs` a thin, typed way to call into it. See README.md, "Known and
+//! bounded", for what the wrapping key is and is not bound to.
 //!
 //! UNVERIFIED: this sandbox has no Android SDK/NDK/device, so none of this
 //! (nor the Kotlin side) has been compiled or run. Written and cross-checked
@@ -43,6 +43,17 @@ struct SetDeviceKeyArgs {
 #[derive(Deserialize)]
 struct GetDeviceKeyResponse {
     hex: Option<String>,
+}
+
+#[derive(Serialize)]
+struct ConfirmCredentialArgs {
+    title: String,
+    subtitle: String,
+}
+
+#[derive(Deserialize)]
+struct ConfirmCredentialResponse {
+    confirmed: bool,
 }
 
 /// Registers the Kotlin plugin and stashes its `PluginHandle` in app state.
@@ -82,4 +93,24 @@ pub fn set_device_key<R: Runtime>(app: &AppHandle<R>, hex: String) -> Result<(),
         .0
         .run_mobile_plugin("setDeviceKey", SetDeviceKeyArgs { hex })
         .map_err(|e| e.to_string())
+}
+
+/// Asks the member to confirm with the device credential (the screen lock, or
+/// a strong biometric) before an act that outlives the session: exporting the
+/// keys, changing the vault passphrase, replacing a held key, moving to
+/// another chain (`ui/wallet/src/lib/reauth.ts`). `Ok(true)` only when the
+/// system prompt reported success; a cancel, a lockout or a device with no
+/// screen lock is an `Err` whose message the client reads (`unavailable:` for
+/// a device that cannot ask at all, anything else as not confirmed).
+pub fn confirm_device_credential<R: Runtime>(
+    app: &AppHandle<R>,
+    title: String,
+    subtitle: String,
+) -> Result<bool, String> {
+    let handle = app.state::<KeystoreHandle<R>>();
+    let resp: ConfirmCredentialResponse = handle
+        .0
+        .run_mobile_plugin("confirmDeviceCredential", ConfirmCredentialArgs { title, subtitle })
+        .map_err(|e| e.to_string())?;
+    Ok(resp.confirmed)
 }

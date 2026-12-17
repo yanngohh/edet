@@ -16,7 +16,12 @@ name: android-custody
 # unproven on this commit", which is worth knowing on every push and is not a
 # reason to block a ledger change.
 #
-# Two jobs, because they go red for two unrelated reasons.
+# Three jobs, because they go red for three unrelated reasons: custody, the
+# background module's compile (`background`, from the same root and with no
+# emulator), and a regeneration of the app project.
+#
+# Every action is pinned by commit, its version in the comment beside it, as in
+# `ci` and the release workflow.
 
 on:
   push:
@@ -30,28 +35,30 @@ jobs:
   # project: the app project's `settings.gradle` applies `tauri.settings.gradle`,
   # which the `tauri` crate's build script writes during an Android build of
   # the app and nothing else writes, so a checkout that has not cross-built the
-  # app cannot configure the app project at all. That root holds the module and
-  # the one tauri module it compiles against, located through `cargo metadata`
-  # against `src-tauri/Cargo.lock` — which is why a Rust toolchain is here, and
-  # all it is here for.
+  # app cannot configure the app project at all. That root holds the module,
+  # `edet-background` (the next job) and the one tauri module both compile
+  # against, located through `cargo metadata` against `src-tauri/Cargo.lock` —
+  # which is why a Rust toolchain is here, and all it is here for.
   custody:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           distribution: temurin
           java-version: "21"
 
-      - uses: android-actions/setup-android@v4
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@7e38f4b43b4db5c8dd498af069a4f6196df1d067 # master
+        with:
+          toolchain: 1.90.0
 
       # The same Gradle the app project's wrapper pins; the custody root has no
       # wrapper of its own, so a binary jar stays out of the tree.
-      - uses: gradle/actions/setup-gradle@v5
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
         with:
           gradle-version: "8.14.3"
 
@@ -73,7 +80,7 @@ jobs:
         run: gradle --no-daemon :edet-keystore:assembleDebugAndroidTest
 
       - name: The instrumented custody test
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 34
           target: google_apis
@@ -84,8 +91,40 @@ jobs:
           working-directory: src-tauri/android-custody
           script: gradle --no-daemon :edet-keystore:connectedDebugAndroidTest
 
-  # **The thirteen tracked files under `gen/android` must survive a
-  # regeneration.** `tauri android init` creates what is missing and overwrites
+  # **`edet-background` compiles without the app.** The module behind
+  # background mode (`AcceptanceService`, `BackgroundPlugin`) is linked only by
+  # the app project, which this runner cannot configure for the reason above,
+  # so without this job nothing on push compiles it. The same root, the same
+  # Gradle and the same tauri sources as `custody`; no emulator. A red here is
+  # the background module, never custody. `just android-background-check` runs
+  # the same task on the machine.
+  background:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+
+      - uses: dtolnay/rust-toolchain@7e38f4b43b4db5c8dd498af069a4f6196df1d067 # master
+        with:
+          toolchain: 1.90.0
+
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+        with:
+          gradle-version: "8.14.3"
+
+      - name: The background module compiles
+        working-directory: src-tauri/android-custody
+        run: gradle --no-daemon :edet-background:assembleDebug
+
+  # **The tracked files under `gen/android` (the whitelist in
+  # `src-tauri/.gitignore`) must survive a regeneration.** `tauri android init` creates what is missing and overwrites
   # nothing that exists except `BuildTask.kt`; `settings.gradle` and
   # `app/build.gradle.kts` are ours, and `settings.gradle` is what wires
   # `:edet-keystore` and `:edet-background` into the app. `MainActivity.kt` is
@@ -101,14 +140,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@7e38f4b43b4db5c8dd498af069a4f6196df1d067 # master
+        with:
+          toolchain: 1.90.0
       # Caches `~/.cargo/bin` as well, so `tauri-cli` is compiled once.
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
 
       - name: tauri-cli
-        run: cargo install tauri-cli --version '^2' --locked
+        run: cargo install tauri-cli --version '=2.11.5' --locked
 
       # The runner image carries the SDK at `$ANDROID_HOME` and its NDKs under
       # `$ANDROID_HOME/ndk`; `tauri-cli` picks the newest when `NDK_HOME` is
@@ -122,3 +163,10 @@ jobs:
             git diff -- src-tauri/gen >&2
             exit 1
           fi
+
+      # And what the template writes into the app manifest, which is NOT
+      # tracked and so is invisible to the check above: no debuggable, no
+      # backup, no exported component but the launcher. The release job reads
+      # the merged manifest of the built APK the same way.
+      - name: The regenerated app manifest debugs, backs up and exports nothing new
+        run: python3 scripts/android-manifest-check.py --source src-tauri/gen/android/app/src/main/AndroidManifest.xml

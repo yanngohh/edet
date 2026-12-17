@@ -51,7 +51,10 @@ fn a_replay_stopped_early_is_a_prefix_of_the_whole_run() {
 #[test]
 fn a_control_is_the_same_population_with_the_treatment_seats_honest() {
     let cfg = Run::corpus(11, "deadbeats", 60);
-    let pop = Population::named("deadbeats").expect("a named population");
+    let mut pop = Population::named("deadbeats").expect("a named population");
+    // Without the levy, so every leg the defaults write stands: the subject is
+    // how a control is built, one rule at a time.
+    pop.params.lapse = Some(false);
     let treatment = run_population(&cfg, &pop, 60);
     let control = run_population(&cfg, &pop.control(), 60);
     assert_eq!(control.summary.members_final, treatment.summary.members_final, "the same seats");

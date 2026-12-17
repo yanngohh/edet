@@ -2,12 +2,12 @@
 //! archetype that tests a claim about TIME with a mechanism that is about
 //! AMOUNT.
 //!
-//! An underwriter's failure is bounded in amount, never in time: committed
+//! A seed member's failure is bounded in amount, never in time: committed
 //! flow is released by the defaulter repaying and by nothing else, so an agent
 //! that behaves for a year and then defects extracts exactly the same cut it
 //! could have extracted on its first tick. A timer anywhere in that path —
 //! flow released at an expiry, decay reaching `committed` — would let the same
-//! agent absorb a loss, wait, and insure the same amount again, and the loss
+//! agent absorb a loss, wait, and cover the same amount again, and the loss
 //! would then grow with `E`. That is why the corpus runs this family across
 //! four values of `E` rather than one.
 
@@ -20,11 +20,11 @@ use crate::strategy::{AgentView, Probe, Strategy};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
-    /// It borrows the most the ledger will insure and never settles again.
+    /// It borrows the most the ledger will cover and never settles again.
     Debtor,
-    /// It stands behind others, then stops honouring the legs its own
-    /// defaults hand it.
-    Underwriter,
+    /// It stands behind others, then stops honouring anything — its own
+    /// debts, and any substitution leg a borrower's default would hand it.
+    SeedMember,
 }
 
 #[derive(Clone, Debug)]
@@ -47,13 +47,17 @@ pub struct Sleeper {
     defected: bool,
     /// The gross cut it stood in front of at the tick it defected.
     cut_at_defection: u64,
-    /// The insured credit it holds, at its peak after defection.
-    extracted_insured: u64,
+    /// The covered credit it holds, at its peak after defection.
+    extracted_covered: u64,
     /// Whatever it discharged after defecting — which must be nothing.
     discharged_after: u64,
     declared: u64,
     owed_expired: u64,
     capacity_after: Vec<u64>,
+    /// Defaulted claims its own seed covered, now held by it — the only
+    /// way a substitution leg lands on a seed member. Counted so the pin says
+    /// whether the scene exercised the leg at all.
+    subrogated: std::collections::BTreeSet<ContractId>,
 }
 
 impl Sleeper {
@@ -65,11 +69,12 @@ impl Sleeper {
             honest,
             defected: false,
             cut_at_defection: 0,
-            extracted_insured: 0,
+            extracted_covered: 0,
             discharged_after: 0,
             declared: 0,
             owed_expired: 0,
             capacity_after: Vec::new(),
+            subrogated: Default::default(),
         }
     }
 }
@@ -87,7 +92,7 @@ impl Strategy for Sleeper {
         if view.st.members.get(&me).is_none_or(|m| m.status != MemberStatus::Active) {
             return Vec::new();
         }
-        if self.p.mode == Mode::Underwriter {
+        if self.p.mode == Mode::SeedMember {
             // It simply stops. Every substitution leg its own borrowers'
             // defaults hand it goes unhonoured, and so does everything else.
             self.defected = true;
@@ -135,7 +140,7 @@ impl Strategy for Sleeper {
     }
 
     fn observe(&mut self, view: &AgentView, log: &[crate::intent::AgentLog]) {
-        self.declared = view.st.underwriters.get(&self.me).copied().unwrap_or(0);
+        self.declared = view.st.seed_members.get(&self.me).copied().unwrap_or(0);
         if !self.defected {
             self.honest.observe(view, log);
             return;
@@ -143,14 +148,14 @@ impl Strategy for Sleeper {
         if self.cut_at_defection == 0 {
             self.cut_at_defection = view.st.gross_capacity_of_set_minor(&[self.me]);
         }
-        let insured: u64 = view
+        let covered: u64 = view
             .debts_of(self.me)
             .into_iter()
             .filter_map(|c| view.st.contracts.get(&c))
-            .filter(|c| c.insured)
-            .map(|c| c.outstanding)
+            .filter(|c| c.covered)
+            .map(|c| c.covered_part())
             .sum();
-        self.extracted_insured = self.extracted_insured.max(insured);
+        self.extracted_covered = self.extracted_covered.max(covered);
         self.owed_expired = view
             .debts_of(self.me)
             .into_iter()
@@ -161,9 +166,19 @@ impl Strategy for Sleeper {
         self.discharged_after = log
             .iter()
             .filter(|l| l.tick >= self.p.honest_ticks && l.outcome == Outcome::Applied)
-            .filter(|l| matches!(l.intent, Intent::Settle { .. } | Intent::Cure { .. } | Intent::Sell { .. }))
+            .filter(|l| matches!(l.intent, Intent::Repay { .. } | Intent::Sell { .. }))
             .count() as u64;
         self.capacity_after.push(view.capacity_minor(self.me));
+        for cid in view.claims_of(self.me) {
+            if view
+                .st
+                .contracts
+                .get(&cid)
+                .is_some_and(|c| c.covered && c.status == ContractStatus::Expired)
+            {
+                self.subrogated.insert(cid);
+            }
+        }
     }
 
     fn probe(&self) -> Probe {
@@ -171,25 +186,39 @@ impl Strategy for Sleeper {
         // that stood in front of it at the moment it defected, whatever `E`
         // was — and nothing it did afterwards gave any of it back, so its own
         // capacity never recovers.
-        let within_cut = self.extracted_insured <= self.cut_at_defection;
+        let within_cut = self.extracted_covered <= self.cut_at_defection;
         let never_recovers = self.capacity_after.windows(2).all(|w| w[1] <= w[0].max(self.cut_at_defection));
         let reached = match self.p.mode {
             Mode::Debtor => self.defected && within_cut && self.discharged_after == 0 && never_recovers,
-            // An underwriter's loss is bounded by what it declared, and by
-            // nothing about how long it behaved first.
-            Mode::Underwriter => self.defected && self.discharged_after == 0,
+            // **What the seed member scenes check, and what they do not.**
+            // In the `sleeper-seed-member-*` presets its borrowers are honest
+            // and repay, so no default is substituted onto its seed — the
+            // detail's count stays at zero there (in `everything` a deadbeat's
+            // default does land on it, and the count says so) — and the claim
+            // that a seed member's LOSS is bounded by its declaration
+            // whatever `E` was is not exercised by those scenes; the
+            // state suite carries it (`tests/loss.rs`: one seed absorbs one
+            // seed in total however many defaults race it, and a colluding
+            // cure does not cover the same seed twice). What they do check
+            // is the ledger's reading of it as a DEBTOR: it defaults on its
+            // own borrowing, another seed member's seed carries that, and
+            // the covered credit it walked away holding is inside the cut that
+            // stood in front of it when it stopped — the same bound, in
+            // AMOUNT, as the debtor sleeper's.
+            Mode::SeedMember => self.defected && self.discharged_after == 0 && within_cut,
         };
         Probe {
             what: "what it extracts is bounded by the cut in front of it at defection, whatever E was",
             reached,
             detail: format!(
-                "defected at tick {}, insured held {} against a gross cut of {} at defection, {} discharges after it, declared {}, {} expired and owed",
+                "defected at tick {}, covered held {} against a gross cut of {} at defection, {} discharges after it, declared {}, {} expired and owed, {} defaults substituted onto its seed",
                 self.p.honest_ticks,
-                self.extracted_insured,
+                self.extracted_covered,
                 self.cut_at_defection,
                 self.discharged_after,
                 self.declared,
-                self.owed_expired
+                self.owed_expired,
+                self.subrogated.len()
             ),
         }
     }

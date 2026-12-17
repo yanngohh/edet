@@ -22,7 +22,16 @@ use crate::world::{World, CONTEXT_FULL};
 pub enum Outcome {
     /// The day happened: what it added to the person's conversation, the acts
     /// to apply, and the acts its checks refused.
-    Lived { messages: Vec<Value>, acts: Vec<Act>, refused: Vec<(Act, ActResult)>, usage: Usage },
+    ///
+    /// And what the model said of its reasoning before each reply, by the
+    /// reply's place in `messages`: for the tape alone.
+    Lived {
+        messages: Vec<Value>,
+        acts: Vec<Act>,
+        refused: Vec<(Act, ActResult)>,
+        usage: Usage,
+        reasoning: Vec<crate::tape::Reasoning>,
+    },
     Silent {
         reason: String,
         usage: Usage,
@@ -33,28 +42,31 @@ pub enum Outcome {
     },
 }
 
-/// **A life as it is sent: at least the last `kept` days whole, and every
-/// day before them as the person kept it.** The tape and the life on disk
-/// hold every word; this is read off them at the moment of the call, so a
-/// resume sends the same conversation a sitting would have.
+/// **A life as it is sent: at least the last `kept` sessions whole, and every
+/// session before them as the person kept it.** A session is what one note
+/// opens, an own day or a notified session alike, each counting one: a person
+/// with notified sessions keeps fewer than `kept` days whole. The tape and the
+/// life on disk hold every word; this is read off them at the moment of the
+/// call, so a resume sends the same conversation a sitting would have.
 ///
-/// A day older than the window becomes one turn of the person's own: what they
-/// wrote in their diary that day, what they said on the square, and each thing
-/// they did with what it came to — the memory of a day, in their words and the
-/// wallet's short answers, and nothing a model wrote about them afterwards.
-/// Zero for `kept` is every day whole.
+/// A session older than the window becomes one turn of the person's own: what
+/// they wrote in their diary in it, what they said on the square, and each
+/// thing they did with what it came to — the memory of a day, in their words
+/// and the wallet's short answers, and nothing a model wrote about them
+/// afterwards. Zero for `kept` is every session whole.
 ///
-/// **Days are folded in blocks of `kept`, not one a day.** A window that
+/// **Sessions are folded in blocks of `kept`, not one a day.** A window that
 /// slides by one day every day rewrites the prompt at the point it slid, and
 /// everything after that point — the whole days behind today — is sent at
 /// the fresh rate again: pilot-6's median person-day sent 5,600 fresh tokens
 /// whatever the size of the life, and fresh input was $36 of its $58. Folded
-/// a block at a time the prefix stands for `kept` days, and a day sends what
-/// it adds. Between blocks a person carries up to twice `kept` days whole,
-/// which the cache reads.
+/// a block at a time the prefix stands for `kept` sessions, and a session sends
+/// what it adds. Between blocks a person carries up to twice `kept` sessions
+/// whole, which the cache reads.
 ///
-/// A day begins at the note that opens it, which is the one user turn whose
-/// text starts "Day N." — a tool result never does — so the boundaries are
+/// A session begins at the note that opens it, which is the one user turn
+/// whose text starts "Day N." — an own day's "Day N." and a notified session's
+/// "Day N, later." alike, and a tool result never does — so the boundaries are
 /// read off the life itself and the tape needs no marker.
 pub fn compact(life: &[Value], kept: u32) -> Vec<Value> {
     if kept == 0 {
@@ -167,7 +179,7 @@ fn remembered(day: &[Value]) -> String {
 /// a refusal are prose and are events: five of the wallet's own refusal
 /// sentences run past two hundred characters by themselves, and a rule on
 /// length alone turned the reason a person's act was refused into "you looked
-/// at offer_credit that day", which they cannot look at again.
+/// at offer_sale that day", which they cannot look at again.
 ///
 /// Folded when the day CLOSES and never again, so the prefix of a life never
 /// changes under the cache. The tape keeps every word either way.
@@ -277,8 +289,13 @@ fn with_breakpoints(messages: &[Value], opening: usize, ttl: &str) -> Vec<Value>
 
 pub fn system_for(cfg: &RunConfig, k: &Knowledge, world: &World, person: usize) -> Vec<Value> {
     let p = &world.persons[person];
-    let mut blocks =
-        prompt::system(k, p.card.as_deref().unwrap_or_default(), p.tier.unwrap_or(cfg.default_tier), cfg.trust.wary);
+    let mut blocks = prompt::system(
+        k,
+        p.card.as_deref().unwrap_or_default(),
+        p.tier.unwrap_or(cfg.default_tier),
+        cfg.trust.wary,
+        cfg.economy.stock.is_some(),
+    );
     if let Some(last) = blocks.last_mut() {
         mark(last, &cfg.model.cache_ttl);
     }
@@ -297,9 +314,17 @@ pub fn live_day(
     notified: bool,
 ) -> Outcome {
     let system = system_for(cfg, k, world, person);
-    let tools = tools::definitions();
+    let card = &world.persons[person].card_name;
+    // A card's own reason with every answer to an offer, and what its calls
+    // add to the body (`CardSessions::reasons`, `extra_body`).
+    let tools = match cfg.reasons_of(card) {
+        true => tools::with_reasons(tools::definitions(cfg.economy.settle_unrecorded)),
+        false => tools::definitions(cfg.economy.settle_unrecorded),
+    };
+    let extra = cfg.extra_body_of(card);
     let mut conversation: Vec<Value> = compact(life, cfg.days_kept_whole);
     let mut added: Vec<Value> = Vec::new();
+    let mut reasoning = Vec::new();
     let note = if notified { prompt::notified_note(world, person) } else { prompt::day_note(world, person) };
     let opening = json!({ "role": "user", "content": [{ "type": "text", "text": note }] });
     conversation.push(opening.clone());
@@ -307,8 +332,11 @@ pub fn live_day(
     let opening_at = conversation.len() - 1;
     let mut day = Day::new(world, &k.errors, person, tick);
     let mut usage = Usage::default();
+    // The calls this person's sessions may make: the town's, or its card's
+    // own (`CardSessions::max_calls_per_turn`).
+    let max_calls = cfg.max_calls_of(&world.persons[person].card_name);
 
-    for call in 0..=cfg.model.max_calls_per_turn {
+    for call in 0..=max_calls {
         let messages = with_breakpoints(&conversation, opening_at, &cfg.model.cache_ttl);
         let req = Request {
             system: &system,
@@ -316,6 +344,7 @@ pub fn live_day(
             tools: &tools,
             max_tokens: cfg.model.max_tokens,
             tool_choice: None,
+            extra,
         };
         let resp = match model.call(&req) {
             Ok(r) => r,
@@ -326,6 +355,9 @@ pub fn live_day(
             Err(CallError::Failed(m)) => return Outcome::Silent { reason: m, usage, weather: false },
         };
         usage.add(&resp.usage);
+        if let Some(summary) = resp.reasoning {
+            reasoning.push(crate::tape::Reasoning { at: added.len(), summary });
+        }
         let reply = json!({ "role": "assistant", "content": resp.content });
         conversation.push(reply.clone());
         added.push(reply);
@@ -336,7 +368,7 @@ pub fn live_day(
             }
             break;
         }
-        let out_of_calls = call == cfg.model.max_calls_per_turn;
+        let out_of_calls = call == max_calls;
         let results: Vec<Value> = uses
             .iter()
             .map(|u| {
@@ -358,7 +390,7 @@ pub fn live_day(
             break;
         }
     }
-    Outcome::Lived { messages: added, acts: day.acts, refused: day.refused, usage }
+    Outcome::Lived { messages: added, acts: day.acts, refused: day.refused, usage, reasoning }
 }
 
 #[cfg(test)]

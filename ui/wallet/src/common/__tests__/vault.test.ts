@@ -6,6 +6,9 @@ vi.mock('@tauri-apps/api/core', () => ({
     invoke: (...args: unknown[]) => invokeMock(...args),
 }));
 
+import { scrypt } from '@noble/hashes/scrypt';
+import { sha256 } from '@noble/hashes/sha256';
+
 import {
     clearVaultForTests,
     custodyDowngrade,
@@ -15,9 +18,12 @@ import {
     loadVault,
     lock,
     lockState,
+    passphraseUnverified,
     persistVault,
+    resetUnreadableVault,
     setPassphrase,
     unlock,
+    verifyPassphrase,
 } from '../vault';
 import { bytesToHex } from '../../lib/crypto';
 
@@ -28,7 +34,7 @@ import { bytesToHex } from '../../lib/crypto';
 const RING = { 3: Array(32).fill(7), 9: Array(32).fill(200) };
 
 // Mirrors of vault.ts's own localforage instances (same name/storeName),
-// used only to seed a known pre-migration device key directly — vault.ts
+// used only to plant a known pre-migration device key directly — vault.ts
 // does not export `secretStore`.
 const secretMirror = localforage.createInstance({ name: 'edet', storeName: 'secret', description: 'test mirror' });
 
@@ -89,16 +95,16 @@ afterEach(() => {
 });
 
 describe('identity vault', () => {
-    it('round-trips the seed ring through encryption', async () => {
+    it('round-trips the secret ring through encryption', async () => {
         await persistVault(RING);
         const back = await loadVault();
         expect(back).toEqual(RING);
     });
 
-    it('persists only ciphertext — no plaintext seed runs on disk', async () => {
+    it('persists only ciphertext — no plaintext secret runs on disk', async () => {
         await persistVault(RING);
         const disk = allStoredValues();
-        // A 32-byte constant seed serializes as a long "7,7,7,…" run; it must
+        // A 32-byte constant secret serializes as a long "7,7,7,…" run; it must
         // not appear outside the AEAD.
         expect(disk).not.toContain(JSON.stringify(RING[3]));
         expect(disk).not.toContain('200,200,200');
@@ -129,7 +135,7 @@ describe('identity vault', () => {
 // in vault.ts and are covered below.
 describe('Android Keystore custody', () => {
     it('acceptance #2: migrates an existing IndexedDB device key into the Keystore losslessly', async () => {
-        // Seed a pre-upgrade install: a known (not random) device key already
+        // Plant a pre-upgrade install: a known (not random) device key already
         // in IndexedDB, and a vault already sealed under it — exactly the
         // state a real Android user upgrading into this plugin would have.
         const knownKey = new Uint8Array(32).fill(42);
@@ -215,26 +221,72 @@ describe('Android Keystore custody', () => {
         // must not be handed to the caller as-is (mirrors the length guard
         // the desktop `keychain_get_device_key` path already relies on) —
         // and it is a key this device cannot open, so it routes to the
-        // recovery phrase (`custodyUnreadable`) rather than being read as
-        // "no key" and silently replaced.
-        invokeMock.mockImplementation(async (cmd: string, args?: { value?: string }) => {
+        // member (`custodyUnreadable`) rather than being read as "no key",
+        // and nothing is written over it.
+        invokeMock.mockImplementation(async (cmd: string) => {
             if (cmd === 'keystore_get_device_key') return 'ab'.repeat(16); // valid hex, wrong length (16 bytes)
-            if (cmd === 'keystore_set_device_key') {
-                // Whatever this path falls back to generating/wrapping must
-                // itself be well-formed 64-hex — the same shape
-                // `keystore_set_device_key`'s own Rust-side validation
-                // (`src-tauri/src/lib.rs`, 64-hex-char check) requires.
-                expect(args?.value).toMatch(/^[0-9a-f]{64}$/);
-                return undefined;
-            }
             throw new Error(`unexpected invoke: ${cmd}`);
         });
 
-        const key = await ensureDeviceKey();
-        expect(key.length).toBe(32);
-        expect(currentBackend()).toBe('keystore');
+        await expect(ensureDeviceKey()).rejects.toThrow('custody-unreadable');
         expect(currentUnreadable()).toBe(true);
-        expect(invokeMock).toHaveBeenCalledWith('keystore_set_device_key', expect.objectContaining({ value: expect.any(String) }));
+        expect(invokeMock).not.toHaveBeenCalledWith('keystore_set_device_key', expect.anything());
+    });
+});
+
+/**
+ * **A vault write never seals under a key the next boot cannot find**
+ * (AND-2). Every write asked the OS for the device key again; a Keystore that
+ * answered a plain error (not `unwrap-failed:`) or nothing within the bound
+ * sent the write to a key minted fresh in browser storage, the vault was
+ * sealed under it, and the next boot, reading the old key back from the
+ * Keystore, could not open it ("start this device over"). A write now seals
+ * under the key the vault was opened with this session, and where nothing was
+ * opened an OS fault over a vault the OS key sealed throws and writes nothing.
+ *
+ * Mutations that bite: seal `persistVault` under a key `ensureDeviceKey` reads
+ * again, or let it fall back over a sealed vault; the second boot is
+ * `vault-unreadable`, or the ring written in the fault is not the one read.
+ */
+describe('a vault write while the OS key store fails', () => {
+    const K = bytesToHex(new Uint8Array(32).fill(5));
+    const RING2 = { ...RING, 4: Array(32).fill(9) };
+    let fault: 'none' | 'error' | 'hang' = 'none';
+    beforeEach(() => {
+        fault = 'none';
+        setTauriAndroid();
+        invokeMock.mockImplementation((cmd: string) => {
+            if (cmd !== 'keystore_get_device_key') return Promise.reject(new Error(`unexpected invoke: ${cmd}`));
+            if (fault === 'error') return Promise.reject(new Error('Keystore operation failed'));
+            if (fault === 'hang') return new Promise(() => {});
+            return Promise.resolve(K);
+        });
+    });
+
+    for (const kind of ['error', 'hang'] as const) {
+        it(`seals under the key the vault was opened with (${kind})`, async () => {
+            await persistVault(RING);
+            expect(await loadVault()).toEqual(RING);
+            fault = kind;
+            await persistVault(RING2);
+            expect(await secretMirror.getItem('edet.deviceKey'), 'no key minted beside it').toBeNull();
+            expect(currentDowngrade()).toBeNull();
+            fault = 'none';
+            lock(); // the next boot: nothing of this session is kept
+            expect(await loadVault()).toEqual(RING2);
+        });
+    }
+
+    it('throws and writes nothing where nothing was opened this session', async () => {
+        await persistVault(RING);
+        lock();
+        const before = allStoredValues();
+        fault = 'error';
+        await expect(persistVault(RING2)).rejects.toThrow('custody-unavailable');
+        expect(allStoredValues()).toBe(before);
+        await expect(loadVault()).rejects.toThrow('custody-unavailable');
+        fault = 'none';
+        expect(await loadVault()).toEqual(RING);
     });
 });
 
@@ -245,7 +297,7 @@ describe('Android Keystore custody', () => {
  *
  * The device key alone is available to whoever holds the phone unlocked — that
  * is what an OS keychain gives a running app. So a member may add a passphrase,
- * and then the seeds cannot be read by anybody, this app included, until it is
+ * and then the secrets cannot be read by anybody, this app included, until it is
  * entered.
  */
 describe('the vault passphrase', () => {
@@ -267,7 +319,7 @@ describe('the vault passphrase', () => {
     });
 
     /** Removing it puts the vault back where it was, still readable. */
-    it('can be removed, and the seeds survive it', async () => {
+    it('can be removed, and the secrets survive it', async () => {
         await persistVault(RING);
         await setPassphrase(RING, 'a passphrase');
         await setPassphrase(RING, null);
@@ -295,6 +347,77 @@ describe('the vault passphrase', () => {
 });
 
 /**
+ * **The passphrase verifier is no offline oracle.** A version-1 lock record
+ * stored `sha256(scrypt(passphrase))` beside the ciphertext, so a copy of this
+ * app's storage tested guesses at scrypt's pace without the device key. A
+ * version-2 record binds the verifier to the device key, as opening the vault
+ * is bound; a version-1 record is replaced at the first right unlock.
+ *
+ * Mutations that bite: write `{ v: 1, verifier: sha256(derived) }` again in
+ * `setPassphrase` (the stored verifier is the oracle value); skip the
+ * rewrite in `unlock` (the version-1 record survives a right entry); read a
+ * missing device key as a wrong passphrase in `checkDerived` (a right entry
+ * on a device whose key store hiccupped costs the member a wait).
+ */
+describe('the passphrase verifier', () => {
+    const PASS = 'correct horse battery';
+    const oracle = (pass: string, salt: number[]) =>
+        bytesToHex(sha256(scrypt(new TextEncoder().encode(pass.normalize('NFKC')), Uint8Array.from(salt), { N: 1 << 15, r: 8, p: 1, dkLen: 32 })));
+
+    it('is bound to the device key, so the stored record is no oracle for a copy of the storage', async () => {
+        await persistVault(RING);
+        await setPassphrase(RING, PASS);
+        const record = (await secretMirror.getItem('edet.vault.lock')) as { v: number; salt: number[]; verifier: number[] };
+        expect(record.v).toBe(2);
+        // What a copy of this store can compute from a guess, without the
+        // device key, is not what the record holds — for the right one either.
+        expect(bytesToHex(Uint8Array.from(record.verifier))).not.toBe(oracle(PASS, record.salt));
+        lock();
+        expect(await unlock('wrong horse')).toBe(false);
+        expect(await unlock(PASS)).toBe(true);
+        expect(await loadVault()).toEqual(RING);
+    });
+
+    it('replaces a version-1 record at the first right unlock, and still opens the vault', async () => {
+        await persistVault(RING);
+        await setPassphrase(RING, PASS);
+        const v2 = (await secretMirror.getItem('edet.vault.lock')) as { salt: number[] };
+        // The record an earlier build wrote: the same salt, the oracle verifier.
+        const v1 = { v: 1, salt: v2.salt, verifier: Array.from(sha256(scrypt(new TextEncoder().encode(PASS), Uint8Array.from(v2.salt), { N: 1 << 15, r: 8, p: 1, dkLen: 32 }))) };
+        await secretMirror.setItem('edet.vault.lock', v1);
+        lock();
+        expect(await unlock('wrong horse')).toBe(false);
+        expect(((await secretMirror.getItem('edet.vault.lock')) as { v: number }).v).toBe(1);
+        expect(await unlock(PASS)).toBe(true);
+        const after = (await secretMirror.getItem('edet.vault.lock')) as { v: number; salt: number[]; verifier: number[] };
+        expect(after.v).toBe(2);
+        expect(bytesToHex(Uint8Array.from(after.verifier))).not.toBe(oracle(PASS, after.salt));
+        expect(await loadVault()).toEqual(RING);
+        // And the migrated record checks a passphrase both ways.
+        lock();
+        expect(await verifyPassphrase('wrong horse')).toBe(false);
+        expect(await verifyPassphrase(PASS)).toBe(true);
+        expect(await unlock(PASS)).toBe(true);
+        expect(await loadVault()).toEqual(RING);
+    });
+
+    it('cannot be checked without the device key it was written with, which is not a wrong passphrase', async () => {
+        await persistVault(RING);
+        await setPassphrase(RING, PASS);
+        lock();
+        // Another device key (the one the record names is gone): nothing here
+        // can tell a right passphrase from a wrong one.
+        await secretMirror.removeItem('edet.deviceKey');
+        expect(await verifyPassphrase(PASS)).toBe(false);
+        expect(await unlock('wrong horse')).toBe(true);
+        expect(passphraseUnverified()).toBe(true);
+        await expect(loadVault()).rejects.toThrow('vault-unreadable');
+        lock();
+        expect(passphraseUnverified()).toBe(false);
+    });
+});
+
+/**
  * **A custody downgrade the member has not been told about is the one this app
  * must not sign through.** The fallback to browser storage is right — refusing
  * to start would strand a member from their own identity — and it leaves the
@@ -315,21 +438,18 @@ describe('a custody downgrade', () => {
     });
 
     /**
-     * **A device that holds a key it cannot open is NOT a downgrade**, and
-     * reading it as one is the defect this branch exists to close.
+     * **A device that holds a key it cannot open is NOT a downgrade — and the
+     * blob is not the app's to overwrite.**
      *
-     * It means the phone was restored or reset: the wrapped device key came
-     * across, the Keystore key that wraps it did not, and no backend on this
-     * device can open the sealed seeds. Falling back to browser storage would
-     * tell the member their key store is broken — a fault that is not there —
-     * while the answer they need is their recovery phrase.
-     *
-     * Custody stays with the OS, a fresh key is written over the unreadable
-     * blob (the old one is unrecoverable by construction, and every seal runs
-     * through here, so keeping it would make the restore path unreachable),
-     * and `custodyUnreadable` is what routes the member.
+     * Usually the phone was restored or reset: the wrapped device key came
+     * across and the Keystore key that wraps it did not. But the plugin
+     * reports every failure to unwrap the same way, a transient one included,
+     * so a fresh key written here would destroy the one thing that could still
+     * open the secrets. Falling back to browser storage would be no answer
+     * either. Nothing is written, `custodyUnreadable` routes the member, and
+     * the call fails so the vault is not opened under some other key.
      */
-    it('is not what an unopenable blob reports — that is the restore path', async () => {
+    it('is not what an unopenable blob reports, and nothing is written over it', async () => {
         setTauriAndroid();
         invokeMock.mockImplementation(async (cmd: string) => {
             if (cmd === 'keystore_get_device_key') {
@@ -339,25 +459,68 @@ describe('a custody downgrade', () => {
             throw new Error(`unexpected invoke: ${cmd}`);
         });
 
-        const key = await ensureDeviceKey();
-        expect(key.length).toBe(32);
+        await expect(ensureDeviceKey()).rejects.toThrow('custody-unreadable');
         expect(currentUnreadable()).toBe(true);
         expect(currentDowngrade()).toBeNull();
+        expect(invokeMock).not.toHaveBeenCalledWith('keystore_set_device_key', expect.anything());
+        // And no browser-storage key was minted beside the vault either.
+        expect(await secretMirror.getItem('edet.deviceKey')).toBeNull();
+    });
+
+    /** A sealed vault behind an unopenable blob stays exactly as it was. */
+    it('leaves the sealed vault untouched and refuses to open it', async () => {
+        await persistVault(RING);
+        const before = allStoredValues();
+        setTauriAndroid();
+        invokeMock.mockRejectedValue(new Error('unwrap-failed: nothing here opens'));
+        await expect(loadVault()).rejects.toThrow('custody-unreadable');
+        expect(allStoredValues()).toBe(before);
+    });
+
+    /**
+     * **Starting over is the member's act**, and it is the only path that
+     * replaces the blob: a fresh device key, the unreadable vault and its
+     * passphrase record discarded, and a vault that opens (empty) afterwards.
+     */
+    it('is replaced only by an explicit reset', async () => {
+        await persistVault(RING);
+        setTauriAndroid();
+        let stored: string | null = null;
+        invokeMock.mockImplementation(async (cmd: string, args?: { value?: string }) => {
+            if (cmd === 'keystore_get_device_key') {
+                if (stored === null) throw new Error('unwrap-failed: the wrapped device key could not be opened');
+                return stored;
+            }
+            if (cmd === 'keystore_set_device_key') {
+                expect(args?.value).toMatch(/^[0-9a-f]{64}$/);
+                stored = args!.value!;
+                return undefined;
+            }
+            throw new Error(`unexpected invoke: ${cmd}`);
+        });
+        await expect(loadVault()).rejects.toThrow('custody-unreadable');
+        expect(stored).toBeNull();
+
+        await resetUnreadableVault();
+        expect(stored).toMatch(/^[0-9a-f]{64}$/);
+        expect(currentUnreadable()).toBe(false);
         expect(currentBackend()).toBe('keystore');
-        expect(invokeMock).toHaveBeenCalledWith(
-            'keystore_set_device_key',
-            expect.objectContaining({ value: expect.stringMatching(/^[0-9a-f]{64}$/) }),
-        );
+        await expect(loadVault()).resolves.toEqual({});
     });
 
     /** And if the fresh key cannot be written either, THAT is a downgrade —
-     *  the member still needs a working vault to restore into. */
-    it('is what an unopenable blob reports when a fresh key cannot be written', async () => {
+     *  the member still needs a working vault to restore into, and the blob
+     *  they chose to abandon is not routed to the same choice again. */
+    it('is a downgrade after a reset whose fresh key could not be written', async () => {
         setTauriAndroid();
         invokeMock.mockRejectedValue(new Error('unwrap-failed: nothing here opens'));
-        await ensureDeviceKey();
-        expect(currentUnreadable()).toBe(true);
+        await expect(ensureDeviceKey()).rejects.toThrow('custody-unreadable');
+        await resetUnreadableVault();
         expect(currentDowngrade()).toBe('keystore');
         expect(currentBackend()).toBe('local');
+        const key = await ensureDeviceKey();
+        expect(key.length).toBe(32);
+        expect(currentBackend()).toBe('local');
+        await expect(loadVault()).resolves.toEqual({});
     });
 });

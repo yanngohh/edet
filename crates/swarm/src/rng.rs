@@ -88,3 +88,51 @@ impl Rng {
         (lo + self.below(span.max(1))).max(1)
     }
 }
+
+/// **The draws a generator makes, whatever supplies them.**
+///
+/// [`Rng`] is one source: a stream derived from a seed, so a run is a pure
+/// function of it. A fuzzer's bytes are another (`fuzz/src/structured.rs`), and
+/// the adversarial generator (`adversary`) is written once over this trait so
+/// that coverage can guide the very mix a seed draws. Every method of [`Rng`]
+/// the generator calls is here, and `Rng` implements them as its own, so a run
+/// over `Rng` draws the numbers it always drew, in the same order.
+pub trait Entropy {
+    /// The next 64 bits.
+    fn next(&mut self) -> u64;
+
+    /// A value in `0..n`; zero for an empty range.
+    fn below(&mut self, n: u64) -> u64;
+
+    /// A value in `[0, 1)`.
+    fn unit(&mut self) -> f64;
+
+    /// True with probability `p`; false, drawing nothing, for a `p` that is not
+    /// positive.
+    fn chance(&mut self, p: f64) -> bool;
+
+    /// Whether the source has nothing left to draw, so a run that asks it to
+    /// stop need not draw zeros to the end of its steps. A seeded stream never
+    /// runs out.
+    fn spent(&self) -> bool {
+        false
+    }
+}
+
+impl Entropy for Rng {
+    fn next(&mut self) -> u64 {
+        Rng::next(self)
+    }
+
+    fn below(&mut self, n: u64) -> u64 {
+        Rng::below(self, n)
+    }
+
+    fn unit(&mut self) -> f64 {
+        Rng::unit(self)
+    }
+
+    fn chance(&mut self, p: f64) -> bool {
+        Rng::chance(self, p)
+    }
+}

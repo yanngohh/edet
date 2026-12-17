@@ -5,21 +5,26 @@
 //! consensus driver (or a test) owns ordering and signature verification.
 
 pub mod apply;
+pub mod attest;
 pub mod bond;
-mod cascade;
 pub mod codec;
+pub mod corridor;
 pub mod errors;
 pub mod invariants;
 pub mod journal;
 mod loss;
 pub mod params;
+pub mod possession;
 pub mod root;
+mod sale;
 pub mod seed;
+pub mod shape;
 pub mod state;
 pub mod tx;
 pub mod types;
 
 pub use apply::{apply, apply_with_cache, authorises};
 pub use errors::{Error, Res};
+pub use sale::{in_kind_part, pays_down, repays};
 pub use state::State;
 pub use tx::Tx;

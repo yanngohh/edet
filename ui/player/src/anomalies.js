@@ -123,36 +123,15 @@ export function anomalies(days, upto) {
     .filter((c) => c.was.status === "expired" && ["settled", "cured"].includes(c.now.status))
     .map((c) => hit(c.at, c.epoch, [personOf(days[c.at], c.now.debtor)], `contract #${c.now.id} was cured after defaulting`));
 
-  // **A transfer does not edit a row's debtor.** `move_debtor` closes the
-  // contract (`status = transferred`, outstanding 0) and opens a NEW contract
-  // for the successor, so a diff on `debtor` never fires — this study watched
-  // for something the kernel cannot write. What it watches now is the row
-  // closing, and the successor found by its amount and its original creditor.
-  const handedOn = changes
-    .filter((c) => c.was.status !== "transferred" && c.now.status === "transferred")
-    .map((c) => {
-      const after = (days[c.at].contracts || []).find(
-        (x) => x.id !== c.now.id && x.creditor === c.now.creditor && x.original === c.now.original && x.status === "active",
-      );
-      return hit(
-        c.at,
-        c.epoch,
-        [personOf(days[c.at], c.was.debtor), after ? personOf(days[c.at], after.debtor) : null],
-        after
-          ? `contract #${c.now.id} was taken over as #${after.id}: ${money(c.was.outstanding)} now owed by somebody else`
-          : `contract #${c.now.id} moved to another debtor, ${money(c.was.outstanding)} outstanding`,
-      );
-    });
-
   const substitution = changes
     .filter((c) => c.was.creditor !== c.now.creditor)
     .map((c) => hit(c.at, c.epoch, [personOf(days[c.at], c.was.creditor), personOf(days[c.at], c.now.creditor)],
-      `contract #${c.now.id} passed from one creditor to another — what an insured default does`));
+      `contract #${c.now.id} passed from one creditor to another — what a covered default does`));
 
-  const lostInsurance = changes
-    .filter((c) => c.was.insured && !c.now.insured && c.now.status !== "transferred" && c.now.outstanding > 0)
+  const lostCover = changes
+    .filter((c) => c.was.covered && !c.now.covered && c.now.outstanding > 0)
     .map((c) => hit(c.at, c.epoch, [personOf(days[c.at], c.now.creditor)],
-      `contract #${c.now.id} stopped being insured: the creditor carries it alone now`));
+      `contract #${c.now.id} stopped being covered: the creditor carries it alone now`));
 
   const concentration = (() => {
     const live = day.contracts.filter((c) => c.status === "active" || c.status === "expired");
@@ -177,11 +156,11 @@ export function anomalies(days, upto) {
   })();
 
   const overExtended = day.members
-    // `supply` is what this member underwrites for OTHERS; it says nothing
+    // `seed` is what this member seeds for OTHERS; it says nothing
     // about what backs them. Excluding them dropped the largest debts in the
     // pilot — the founders — from a study about debt with nothing behind it.
     .filter((m) => m.debt > 0 && m.capacity === 0)
-    .map((m) => hit(upto, day.epoch, [m.person], `owes ${money(m.debt)} with no capacity left to be insured for`));
+    .map((m) => hit(upto, day.epoch, [m.person], `owes ${money(m.debt)} with no capacity left to be covered for`));
 
   // ---- shapes worth a second look ---------------------------------------
   const bothWays = (() => {
@@ -205,10 +184,11 @@ export function anomalies(days, upto) {
     for (const a of of("offer")) {
       const amount = a.act.ask?.amount_minor;
       if (!amount || amount >= 5000 || amount % 1000 !== 0) continue;
-      // An ask is a tagged union: only a SALE has a buyer and a seller. Reading
-      // those two fields alone put every lend, settle and cure into one bucket
-      // keyed on `null`, where three offers to three different people read as
-      // three offers to the same one.
+      // An ask is a tagged union: only a SALE has a buyer and a seller, a loan
+      // a creditor and a debtor, and a repayment names a contract and nobody.
+      // Read as a sale, every other ask falls into one bucket keyed on `null`,
+      // where three offers to three different people read as three offers to
+      // the same one.
       const ask = a.act.ask;
       const other = [ask.buyer, ask.seller, ask.creditor, ask.debtor]
         .map(party)
@@ -377,13 +357,12 @@ export function anomalies(days, upto) {
       note: "What happened to obligations once they existed.",
       studies: [
         { title: "Contracts in default", weight: "watch", hits: defaults, rule: "Past maturity with an amount outstanding. The sweep marks it; nobody has to notice." },
-        { title: "Defaults cured", weight: "note", hits: cures, rule: "A default paid off afterwards. Late payment clears it and stakes like any settlement — default is a state, not a verdict." },
-        { title: "A debt handed on", weight: "watch", hits: handedOn, rule: "A contract taken over by another debtor. The row closes and a new one opens in the successor's name; the ledger holds that a handover and a plain default cost the community the same, and what moves is who carries it." },
-        { title: "Underwriters stood in", weight: "note", hits: substitution, rule: "A contract's creditor changed. That is the subrogation leg of an insured default: the underwriter takes over the claim. The substitution leg opens new contracts instead, so this counts the first underwriter's piece and not the whole event." },
-        { title: "Insurance lost", weight: "watch", hits: lostInsurance, rule: "A contract that was insured and no longer is. Insurance is decided at acceptance and can only fall." },
+        { title: "Defaults cured", weight: "note", hits: cures, rule: "A default paid off afterwards. Late payment — a sale to the creditor — clears it and stakes like any repayment: default is a state, not a verdict." },
+        { title: "Seed members stood in", weight: "note", hits: substitution, rule: "A contract's creditor changed. That is the subrogation leg of a covered default: the seed member takes over the claim. The substitution leg opens new contracts instead, so this counts the first seed member's piece and not the whole event." },
+        { title: "Cover lost", weight: "watch", hits: lostCover, rule: "A contract that was covered and no longer is. Cover is decided at acceptance and can only fall." },
         { title: "Most of the credit in one pair of hands", weight: "watch", hits: concentration, rule: "One creditor owed more than two fifths of everything outstanding. No rule forbids it; their failure would be felt by everybody." },
         { title: "A wall of maturities", weight: "watch", hits: maturityWall, rule: "More than two fifths of what is owed falls due within a week — what the community has to find, all at once." },
-        { title: "Owing with nothing behind it", weight: "note", hits: overExtended, rule: "A member owing money with no capacity left: further credit to them is uninsured, and the creditor carries it alone." },
+        { title: "Owing with nothing behind it", weight: "note", hits: overExtended, rule: "A member owing money with no capacity left: further credit to them is uncovered, and the creditor carries it alone." },
       ],
     },
     {

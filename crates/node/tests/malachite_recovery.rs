@@ -27,7 +27,7 @@
 //! reach it. Below the history floor a re-dial is not enough either, and the
 //! last probe walks the snapshot an operator carries instead.
 //!
-//! Consensus base ports 27200, 27240, 27280, 27320, 27360 and 27400, clear of the
+//! Consensus base ports 27200, 27240, 27280, 27320, 27360, 27400 and 27440, clear of the
 //! loopback testnet's 26600, `malachite_byzantine`'s 26800,
 //! `malachite_federation`'s 27000 and Fedora's `passim` at 27500.
 //!
@@ -119,7 +119,7 @@ fn a_paused_validator_rejoins_without_a_restart() {
 /// keeps none of them, so its peers' dials are the only way to reach it.
 fn dialed_by_everyone(nodes: usize) -> usize {
     (0..nodes)
-        .max_by_key(|&i| edet_node::engine_node::peer_id_of_seed(&edet_node::block::dev_consensus_seed(i as u8)))
+        .max_by_key(|&i| edet_node::engine_node::peer_id_of_secret(&edet_node::block::dev_consensus_secret(i as u8)))
         .expect("a testnet has nodes")
 }
 
@@ -153,6 +153,47 @@ fn a_validator_dropped_by_its_peers_is_re_dialed_by_them() {
     let target = height_of(&home, others[0]);
     await_height(&home, &[quiet], target, Budget::within(120))
         .unwrap_or_else(|why| panic!("a validator with nobody to dial must be dialed by its peers: {why}"));
+
+    drop(back);
+    drop(all);
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+/// **A validator that restarts is let back in at once by the peers it
+/// dials.** Upstream refuses a reconnect from an IP for thirty seconds after
+/// its last connection closes, unless the IP is one of the node's own
+/// persistent peers; the dialer rule removes every peer that dials a node
+/// from that list, so every dialer is a stranger to the throttle. Two
+/// validators, both needed for quorum: the one that dials is killed and
+/// restarted, and the chain must be committing again well inside the thirty
+/// seconds.
+///
+/// Mutation that bites: drop the throttle override in `load_config`. The
+/// dialed validator refuses the restarted one, and nothing commits for half a
+/// minute.
+#[test]
+fn a_restarted_dialer_is_let_back_in_at_once() {
+    let home = scratch("malachite-recovery-throttle");
+    run_cli_env(&["malachite", "testnet", "--home", home.to_str().unwrap(), "--nodes", "2"], &base_port(27440));
+
+    let both: Vec<usize> = vec![0, 1];
+    let dialed = dialed_by_everyone(2);
+    let dialer = 1 - dialed;
+    let mut all = spawn_env(&home, &both, |_| Vec::new(), &[]);
+    await_height(&home, &both, 3, Budget::within(120))
+        .unwrap_or_else(|why| panic!("the pair never reached height 3: {why}"));
+
+    signal(&all, dialer, "-KILL");
+    let _ = all.0[dialer].wait();
+    let stopped_at = height_of(&home, dialed);
+    let back = spawn_env(&home, &[dialer], |_| Vec::new(), &[]);
+    let restarted = Instant::now();
+    await_height(&home, &[dialed], stopped_at + 2, Budget::within(25)).unwrap_or_else(|why| {
+        panic!(
+            "the pair must commit again inside the throttle's thirty seconds ({:?} after the restart): {why}",
+            restarted.elapsed()
+        )
+    });
 
     drop(back);
     drop(all);
@@ -277,10 +318,12 @@ fn the_wait_reports_a_stall_and_not_a_slow_box() {
 /// exports a state from a healthy node and imports it here.
 ///
 /// What the import checks is walked in both directions — a bundle whose bytes
-/// have been altered is refused, because the state's commitment is no longer
-/// what the certified block above it claims; a home already past that height
-/// is refused, because an import may never rewind a node; and the untouched
-/// bundle installs into a home that holds nothing.
+/// have been altered is refused, because its state's commitment is no longer
+/// what the certified block above it claims, or a block or certificate in it
+/// no longer decides what the set signed; a home already past the height it
+/// certifies is refused, because an import may never rewind a node; and the
+/// untouched bundle installs into a home that holds nothing, at the height of
+/// its last certified block.
 #[test]
 fn a_snapshot_carries_a_certified_state_between_homes() {
     let home = scratch("malachite-recovery-snapshot");
@@ -294,6 +337,35 @@ fn a_snapshot_carries_a_certified_state_between_homes() {
     let cluster = spawn_env(&home, &live, |_| Vec::new(), &tight);
     await_height(&home, &live, 10, Budget::within(180))
         .unwrap_or_else(|why| panic!("the cluster never reached a height past its first snapshot: {why}"));
+
+    // **The export runs beside the node that owns the store**: it reads the
+    // snapshot and every block and certificate above it the store had indexed
+    // when it opened, takes no lock and writes nothing there, so the validator
+    // keeps committing and nothing need stop. A snapshot written between its
+    // open and its read can leave the block above it unindexed for that run,
+    // which it refuses and a retry answers.
+    let live_bundle = home.join("live.bundle");
+    let before = heights(&home, &[0])[0];
+    let exported = (0..5).any(|_| {
+        let out = Command::new(bin())
+            .args([
+                "malachite",
+                "export-snapshot",
+                "--home",
+                home.join("0").to_str().unwrap(),
+                "--out",
+                live_bundle.to_str().unwrap(),
+            ])
+            .output()
+            .expect("run export-snapshot");
+        out.status.success() || {
+            std::thread::sleep(Duration::from_millis(500));
+            false
+        }
+    });
+    assert!(exported, "an export beside the running validator succeeds");
+    await_height(&home, &[0], before + 3, Budget::within(60))
+        .unwrap_or_else(|why| panic!("the validator kept committing through the export: {why}"));
 
     // Everything stopped: an operator exports from a node that is not running,
     // and imports into one that is not running either.
@@ -330,13 +402,15 @@ fn a_snapshot_carries_a_certified_state_between_homes() {
         .expect("run import-snapshot");
     assert!(!refused.status.success(), "an altered snapshot bundle must be refused");
 
-    // A home already past the exported height is refused too.
+    // A home already at the height the bundle certifies is refused too: the
+    // home it was exported from, which holds every block in it. (Another
+    // validator may have stopped a block short of it.)
     let ahead = Command::new(bin())
         .args([
             "malachite",
             "import-snapshot",
             "--home",
-            home.join("3").to_str().unwrap(),
+            home.join("0").to_str().unwrap(),
             "--from",
             bundle.to_str().unwrap(),
         ])
@@ -358,8 +432,24 @@ fn a_snapshot_carries_a_certified_state_between_homes() {
 
     let store = edet_node::store::Store::open(fresh.join("edet-store")).expect("the imported store");
     let (height, state) = store.read_snapshot().expect("read").expect("a snapshot was installed");
-    assert!(height >= 8, "the exported snapshot is at a multiple of the interval: {height}");
+    assert!(height >= 8, "the installed state is past the exported snapshot, the first at the interval: {height}");
     edet_state::invariants::audit(&state).expect("and it is a legal state");
+
+    // And what was exported beside the running node imports the same way.
+    let fresh_live = home.join("fresh-live");
+    std::fs::create_dir_all(fresh_live.join("config")).expect("fresh home");
+    for f in ["config.toml", "genesis.json", "priv_validator_key.json"] {
+        std::fs::copy(home.join("3/config").join(f), fresh_live.join("config").join(f))
+            .expect("copy the home's config");
+    }
+    run_cli(&[
+        "malachite",
+        "import-snapshot",
+        "--home",
+        fresh_live.to_str().unwrap(),
+        "--from",
+        live_bundle.to_str().unwrap(),
+    ]);
 
     let _ = std::fs::remove_dir_all(&home);
 }

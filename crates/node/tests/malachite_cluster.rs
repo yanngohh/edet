@@ -21,7 +21,7 @@
 //! `ceil(2*4/3) = 3`, so the 3 live (honest) nodes must still make progress
 //! and agree, exactly the "tolerates 1 down" acceptance criterion. A real,
 //! Ed25519-signed transaction is submitted (`malachite seed-tx`, reusing the
-//! same `dev_seed`/`sign_tx` convention as every other dev harness in this
+//! same `dev_secret`/`sign_tx` convention as every other dev harness in this
 //! crate) so the assertion is genuinely "the cluster applied this and agrees
 //! on the resulting state", not merely "empty blocks tick forward".
 //!

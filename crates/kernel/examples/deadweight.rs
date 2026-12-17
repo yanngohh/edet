@@ -30,8 +30,8 @@ use std::time::Instant;
 fn main() {
     let live = 2000usize;
     let mut edges = Edges::new();
-    let uw: Vec<(usize, u64)> = (0..6).map(|i| (i, 2500u64)).collect();
-    // Each live account backed by an underwriter and by one other member, so
+    let seeds: Vec<(usize, u64)> = (0..6).map(|i| (i, 2500u64)).collect();
+    // Each live account backed by a seed member and by one other member, so
     // the graph has real depth rather than a single hop everywhere.
     for d in 6..live {
         stake(&mut edges, d % 6, d, u64::MAX, 2500);
@@ -45,7 +45,7 @@ fn main() {
         let started = Instant::now();
         let mut checksum = 0u64;
         for target in 6..106 {
-            checksum += capacity(&edges, &reserved, &committed, &uw, &[target], n, u64::MAX);
+            checksum += capacity(&edges, &reserved, &committed, &seeds, &[target], n, u64::MAX);
         }
         println!(
             "  {dead:>9} dead (n = {n:>9}):  {:>7.1} ms   checksum {checksum}",

@@ -4,454 +4,338 @@
 \subsection{Layers}
 
 \paragraph{Proved.} The results of \S\ref{sec:security} are proved from
-Definitions~\ref{def:stake}--\ref{def:reservation} and max-flow/min-cut, and they are
-short: a bound re-argued per attack is a bound that will eventually be re-argued wrongly.
+Definitions~\ref{def:stake}--\ref{def:reservation} and max-flow/min-cut: a bound is argued
+once, never per attack.
 
-\paragraph{Enforced.} Seven invariants are audited over the whole state on the commit path
-rather than in tests --- after every committed block on a validator, and after every
-transition in the harnesses --- so a violation halts the chain rather than propagating;
-what that costs per block is \S\ref{sec:implementation}:
+\paragraph{Enforced.} Seven invariants hold on the commit path, not in tests. Six are audited
+after every committed block on a validator, and after every transition in the harnesses, so a
+violation halts the chain instead of propagating. Of those, the third is audited for its
+structure only, its bound being enforced where a stake is written. The sixth, about two
+replicas, is enforced where they meet.
 
 \begin{enumerate}[leftmargin=1.6em]
-  \item the \textbf{cut bound} (Invariant~\ref{inv:capacity}), evaluated over \emph{sets}
-        and never only singletons --- all insured debtors together, and, per underwriter,
-        everyone drawing through them. Two details are load-bearing: the cut is measured
-        on a pristine residual, and only supply reaching the set from \emph{outside} it
-        counts on the left, as the network construction drops the source arc of any
-        underwriter inside the measured set; both are exercised by probes that fail when
-        the clause they hold is removed, not only by fixtures in which the audit is
-        expected to pass;
+  \item the \textbf{cut bound} (Invariant~\ref{inv:capacity}), on the gross graph and over
+        \emph{sets}: all debtors carrying covered credit together and, per seed member,
+        everyone drawing through it, the credit drawn less the flow lifted for paid legs
+        (Theorem~\ref{thm:cut});
   \item \textbf{reservation conservation} (Invariant~\ref{inv:res-conservation}), exactly,
         in integer minor units;
-  \item the \textbf{stake bound}. What an edge may carry is what its creditor could confer
-        \emph{at the height it was written} --- at settlement, not at acceptance ---
-        enforced where it is written rather than re-derived here, because a creditor's
-        own backing legitimately moves afterwards and an audit flagging an edge above its
-        creditor's present capacity would halt a healthy chain; the stored graph is held
-        to every edge naming real accounts and carrying something;
+  \item the \textbf{stake bound}: an edge is written at most at what its creditor could confer
+        \emph{at that height}. The write enforces this and no audit can re-derive it, since a
+        creditor's backing moves after it stakes. The audit holds every stored edge to its
+        structure: two real accounts, neither the creditor's own, something carried, and a
+        part below a minor unit only beside the stake it belongs to;
   \item the \textbf{decay floor}: no edge sits below its live reservation;
-  \item the \textbf{supply floor}: no underwriter's declaration sits below the flow
-        committed through it;
-  \item \textbf{determinism}: capacity recomputed from committed state reproduces the
-        value the block was validated against, bit for bit;
-  \item \textbf{seat conservation}: the seat reservation maps are exactly the sum of what
-        the live seats hold, every seat is a flow from the source to its sponsor, and a
-        sponsor is a member --- which the sweep keeps true by never retiring a row that
-        sponsors a live seat. It claims conservation and nothing else: a seat is
-        deliberately \emph{not} floored against decay or against the declaration it draws
-        through (Property~\ref{prop:seat}), and a seat's \emph{size} is compared to
-        nothing in either direction, because both bounds are properties of the write --- a
-        seat takes one bond unit at the unit then in force, a re-denomination floors it,
-        and an amendment of the unit leaves it where it is; a clause comparing a standing
-        seat against the live unit halts every node on the first downward amendment of the
-        one dial the design offers for the seat count.
+  \item the \textbf{seed floor}: no declaration sits below the flow committed through it less
+        the flow lifted from it (Definition~\ref{def:capacity});
+  \item \textbf{determinism}: every replica computes the same state from the same block,
+        held by the state root: a hold is stored, so a replica whose search took another
+        augmenting path holds another root, which the next proposal's commitment stops;
+  \item \textbf{seat conservation}: the seat reservation maps are exactly what the live
+        seats hold, each a flow from the source to a sponsor that is a member; a seat is
+        floored against neither decay nor its declaration (Property~\ref{prop:seat}), and
+        its size is compared to nothing.
 \end{enumerate}
 
-The same audit checks obligation conservation (Invariant~\ref{inv:conservation}) --- each
-account's cached debt against a recount of the book, and the two totals against each
-other, as exact integer equality --- and the structural facts no cut expresses: no contract
-names one member on both sides, a validator is an active member, arbitration attestations
-come only from the panel both parties pinned, and the key index round-trips in both
-directions. Non-negativity needs no check: every stored amount is an unsigned integer, so
-the type carries the floor.
+The same audit checks obligation conservation (Invariant~\ref{inv:conservation}) and
+negative debt conservation (Invariant~\ref{inv:negdebt}) in exact integers, account by
+account. It also checks the structural facts no cut expresses:
+\begin{itemize}[leftmargin=1.4em]
+  \item no row names one member on both sides but a seed member's leg;
+  \item a guarantee stands on a live covered purchase;
+  \item a row stood behind names a member other than itself and no corridor row, and has
+        bought nothing;
+  \item a validator is an active member;
+  \item arbitration attestations come only from the pinned panel;
+  \item the key index round-trips, a retired key indexed to the account it left and signing
+        nothing;
+  \item a keyed row's address never moves;
+  \item no consensus key belongs to two members, and no validator holds more power than the
+        ceiling consensus sums under;
+  \item a claim owes no more than it was booked at;
+  \item a bond is held until its date and a signature is never from the future;
+  \item the relief a listing earned names a member it lists or one that has left;
+  \item every assent is a member's;
+  \item the seed roll sums in a $u64$.
+\end{itemize}
+One more is asked of the delta path alone, which has the last audit to compare with: a
+corridor's heights never move back, unless a repointing moved them.
 
-\paragraph{Searched.} A population of behaving agents --- honest traders, a deadbeat, a
-wash ring, a sybil farm, a griefer, a governance coalition, a panic exiter, an
-honest-then-evil sleeper, a late defaulter and a hoarder --- runs over the same transition
-function, and every transition it emits is judged by the same audit. The programme is
-split three ways on purpose. \emph{Does the mechanism hold under adversarial play} is a
-search, answered by deterministic strategies over the alphabet. \emph{Does it produce a
-working economy under plausible behaviour} is distributional, answered by seeded
-populations against a control that is the same seed with every treatment seat replaced
-by an honest trader and aged the same number of epochs --- advancing an epoch decays every
-stake, so a control that has not advanced the same number is not one. \emph{Would people
-join, and what would they try} is generative, and the only part a language model touches:
-it produces narratives, which are hypotheses, which the two halves above judge. No figure
-a persona produced appears in this paper, because a generator whose behavioural variance
-is two orders of magnitude below the phenomenon's would be describing itself.
+\paragraph{Searched.} Agents run over the same transition function under the same audit:
+honest traders, a deadbeat, a wash ring, a sybil farm, a griefer, a governance coalition, a
+panic exiter, an honest-then-evil sleeper, a late defaulter, a hoarder and a municipality.
+Deterministic strategies search adversarial play. Populations drawn from a random seed, set
+against that seed with every treatment seat honest, test for a working economy. The swarm's
+runs replay bit-identically from their seed; twenty-five scenes are a gate, and a strategy
+that bites becomes a named regression test. A language model living a modelled town's days
+through a wallet predicts nothing about people. The quadrant figures of \S\ref{sec:quadrant}
+are readings of four kept tapes of one model on one world seed, printed by
+\texttt{scripts/civitas-quadrants.py}. The tapes are not in the repository, so no gate holds
+those figures and they cannot be reproduced without them.
 
-Each run is one seed and replays bit-identically, so a violated invariant is reported
-with the seed, the tick, the agent, the intent, the transaction and the command that
-reproduces it. Twenty-four scenes are pinned as a gate; a strategy that bites is promoted by
-hand into a named regression test rather than by replaying its seed, so the regression
-does not depend on the strategy code that found it.
+\paragraph{Cross-pinned.} The kernel and a reference (\texttt{sim/edet\_ref.py}) whose
+maximum flow is \texttt{scipy}'s must agree bit for bit on the credit reading, the write
+reading and the seat bound. The reference holds every hold fixed, so it checks the arithmetic,
+not the model; the pool's reversals are held by the kernel's own probes. The kernel suite and
+the swarm corpus (its seven longest scenes by hand), built for aarch64 and run under qemu user
+emulation, are held to the pins the \texttt{x86\_64} run holds, every state root included; that
+measures the compiled code and the \texttt{libm} path, not a CPU's floating-point unit.
 
-\paragraph{Measured.} Each claim has an adversarial test that fails if the property
-regresses --- gates, not illustrations. Every row below names a probe in the tree: a
-claim's \emph{measurement} must exist, not only its wording.
+\subsection{What is measured}
 
-\subsection{What has been measured}
+Each claim has a probe that fails if the property regresses. Probe files are under
+\texttt{crates/\allowbreak state/\allowbreak tests} unless a crate is named;
+\texttt{security.py} is \texttt{sim/suites/security.py}, run against the reference.
 
-Two independent implementations answer the capacity question --- the kernel that ships,
-and a reference over \texttt{scipy}'s maximum flow written by people who had never heard
-of this design --- and the fixtures demand bit-identical agreement rather than closeness.
-Both readings are pinned: the credit one, which excludes a target's own declaration, and
-the write one, which includes it. The reference states the seat bound too, and reaches the
-same count from one edge of $500$ that the kernel does. The rows are grouped by the
-result each gates.
-
-\paragraph{The cut bound and its corollaries.}
-
-\begin{longtable}{@{}p{0.44\textwidth}p{0.48\textwidth}@{}}
+{\small
+\begin{longtable}{@{}p{0.72\textwidth}p{0.22\textwidth}@{}}
 \toprule
-\textbf{Claim} & \textbf{Result} \\
+\textbf{Claim and result} & \textbf{Probe} \\
 \midrule
 \endfirsthead
 \toprule
-\textbf{Claim} & \textbf{Result} \\
+\textbf{Claim and result} & \textbf{Probe} \\
 \midrule
 \endhead
-\midrule
-\multicolumn{2}{r@{}}{\footnotesize\emph{continued overleaf}}\\
-\endfoot
 \bottomrule
 \endlastfoot
-Identities are free and worthless (Cor.~\ref{cor:sybil})
-  & Sixty fresh keys, measured together as a set: capacity $0$ \\
-Fabricated trade confers nothing (Cor.~\ref{cor:wash})
-  & $2{,}000$ settlement cycles between two accounts nobody backs, each claiming an
-    unbounded amount: capacity $0$ \\
-A colluder passes on what they hold (Cor.~\ref{cor:collusion})
-  & One honest trade of $300$ behind the colluder; forty accounts then pump each other
-    for eight rounds at whatever each may confer: region capacity $300$, with and without
-    the colluder in the set \\
-A coalition cannot underwrite itself (Cor.~\ref{cor:self-uw})
-  & Eight rounds of self-appointment: pinned at what backs the coalition from outside \\
-An underwriter's exposure is their supply (Cor.~\ref{cor:uw-bound})
-  & Backing twenty-one accounts: region capacity $2{,}500$, not $52{,}500$. Twenty sybils,
-    fifty rounds, with back-staking: $2{,}500$ \\
-Attack costs what participation costs (Cor.~\ref{cor:linear})
-  & $1$ to $20$ genuine relationships spread over five keys: capacity $=$ stake, ratio
-    $1.00$ at every $k$ \\
-Conferring above your own inflow is a no-op
-  & A grant of $10^{6}$ from a member holding $1{,}000$: the newcomer gets $1{,}000$ \\
-Selling confers nothing on the seller (Rem.~\ref{rem:owed-not-sold})
-  & $2{,}000$ settled sales to twenty backed members: capacity $0$; one honoured purchase
-    confers standing at once \\
-Usage cannot seed insured credit (Ass.~\ref{ass:free-signatures})
-  & $1{,}000$ settled trades with no underwriters: no stake written, cut $0$, and no
-    supply is declarable \\
-A pool funded from inside re-labels the seed (\S\ref{sec:no-pool})
-  & $10{,}000$ levied settlements: founderless pool $0$; seeded, members $\cup$ pool
-    $=$ the seed exactly \\
-One ledger hosts many communities (\S\ref{sec:model})
-  & Two co-ops, one chain, one underwriter each: $2{,}500$ apiece and $5{,}000$ together;
-    one trade across joins them, with no transition involved \\
+\emph{Identities are worthless (Cor.~\ref{cor:sybil}).} Sixty fresh keys measured as a set: capacity $0$
+  & \texttt{security.py}, \texttt{model.rs} \\
+\emph{Fabricated trade confers nothing (Cor.~\ref{cor:wash}).} $2{,}000$ purchase-and-repayment cycles between unbacked accounts: $0$
+  & \texttt{security.py}, \texttt{model.rs} \\
+\emph{A colluder passes on what they hold (Cor.~\ref{cor:collusion}).} Forty accounts pumping each other behind one honest $300$: region capacity $300$
+  & \texttt{security.py} \\
+\emph{A coalition cannot seed itself (Cor.~\ref{cor:self-seed}).} Eight rounds of self-appointment: pinned at the backing from outside
+  & \texttt{security.py} \\
+\emph{Exposure is the seed (Cor.~\ref{cor:seed-bound}).} Twenty-one accounts backed: $2{,}500$, not $52{,}500$; twenty sybils over fifty rounds: $2{,}500$
+  & \texttt{security.py} \\
+\emph{Attack costs participation (Cor.~\ref{cor:linear}).} $1$ to $20$ genuine relationships over five keys: capacity $=$ stake at every $k$
+  & \texttt{security.py} \\
+\emph{The bound holds under pressing traffic.} $4{,}000$ reserve and release steps: $0$ violations in $6{,}054$ set checks
+  & \texttt{security.py} \\
+\emph{One seed is lent once (Rem.~\ref{rem:charge-seed}).} One seed of $2{,}500$ behind $k = 2$, $5$ and $20$ debtors lends $2{,}500$ together, the reference to $k = 100$
+  & \texttt{model.rs}, \texttt{security.py} \\
+\emph{Payment returns the whole path.} Both hops and the seed arc released; $4{,}000$ mixed steps drain to zero
+  & \texttt{model.rs} \\
+\emph{Decay cannot release live collateral.} $120$ epochs at $80\%$ reserved: the collateral stays every epoch, and the stake floors at its reservation
+  & \texttt{model.rs} \\
+\emph{A community starts from zero.} An IOU of $400$ repaid; the second purchase of $400$ is covered whole
+  & \texttt{model.rs} \\
+\emph{Covered up to capacity, paid off the cover first (\S\ref{sec:medium}).} $250$ sold on $100$: $100$ covered, $150$ IOU; a default moves only the covered part; paying the IOU first turns the probe red
+  & \texttt{cover.rs} \\
+\emph{A binding ceiling rations by amount.} $2.00$ of seed free: one row of $3.00$ covered for $2.00$, as three rows of $1.00$
+  & \texttt{model.rs} \\
+\emph{The covered credit served is what the seed stands behind (Cor.~\ref{cor:seed-bound}).} A share paid at once: covered credit and utilisation fall by the lifted $600$, the flow committed does not; new cover takes the room, and the ratio reads $1$ where the ceiling binds
+  & \texttt{node/src/\allowbreak serve/\allowbreak views/\allowbreak tests/\allowbreak head.rs} \\
+\emph{The total a region draws is order-free for equal requests, and not otherwise (Rem.~\ref{rem:order}).} Three hundred random graphs: one total per graph in every order; a seed of $2$ behind requests $2$ and $1$ ends at $2$ or $1$
+  & \texttt{kernel/src/\allowbreak flow/\allowbreak tests/\allowbreak pooled.rs} \\
+\emph{A seed member's own seed never reaches it.} Reversing the pool would deliver it its own seed; it reads $0$ and is refused
+  & \texttt{kernel/src/\allowbreak flow/\allowbreak tests/\allowbreak pooled.rs} \\
+\emph{A partial payment shrinks the hold in place.} The hold stays on its seed member; a covered partial payment reads $0.05$\,ms at $10{,}000$ accounts
+  & \texttt{model.rs} \\
+\emph{A hold with a circulation divides as a flow.} Both halves conserved at every node; split arc by arc, an honest population halts
+  & \texttt{state/src/\allowbreak loss.rs} \\
+\emph{A remainder at dust is covered by nothing.} All but one minor unit paid from negative debt: no row, no reservation
+  & \texttt{medium.rs} \\
+\emph{Only negative debt retires a debt (Inv.~\ref{inv:negdebt}).} An unbacked key's purchase from a debtor retires nothing; crediting the IOU fails the audit
+  & \texttt{medium.rs} \\
+\emph{Negative debt keeps its value (\S\ref{sec:lapse}).} Whole past its stamp; legs alone lent, a slice a boundary, from the reserve, then the seed members, then the parts past their stamp, then everyone, each pro rata; an eve round trip saves one slice; a listing runs parts down
+  & \texttt{lapse.rs} \\
+\emph{A covered debt falling due unpaid is carried a term (\S\ref{sec:lapse}).} By the balances parked past their stamp, the largest first, a piece each as far as it reaches and none at dust; the hold divided by route, the pieces summing to it arc for arc, the guarantee on each; what nobody reached and the seller's IOU part default at the date; a debtor that never pays draws no cover; not extended; three holders carry one debt, one piece paid and two handed back, the holders credited parked, and defaulted as at the date; a piece whose guarantee a re-denomination rounds away is its holder's IOU, not handed back, the audit holding
+  & \texttt{carry.rs} \\
+\emph{The reserve stands before the holders (\S\ref{sec:lapse}).} A lent leg's repayment and an exited creditor's receipts wait in it until the next boundary, which repays the holders and lends the next leg from what nobody is owed first
+  & \texttt{lapse.rs}, \texttt{medium.rs}, \texttt{fuzz.rs} \\
+\emph{A suspended holder leaves by giving its negative debt up (\S\ref{sec:model}).} The reserve rises by exactly what it held and the sum with the negative debts does not move; its tally and an IOU it held go as at any exit; active, it is refused, and so is a suspended member that owes; refused as a guarantor, nothing moves
+  & \texttt{watched.rs} \\
+\emph{Only a transaction the payer signed stakes (Def.~\ref{def:payer}).} A beneficiary's share paying its IOU stakes nobody on the holder, nor does a payment round a ring of IOUs, or a ring of defaults netted at the boundary
+  & \texttt{medium.rs}, \texttt{netting.rs} \\
+\emph{A payment goes round a ring of IOUs in one step.} One unit into a ring of a million each takes at most ten receipts, not three million
+  & \texttt{state/src/\allowbreak sale/\allowbreak tests.rs}, \texttt{medium.rs} \\
+\emph{Release first is a bounded search.} At most thirty-eight readings of the cover, within a $65{,}536$th of the largest release that pays for itself
+  & \texttt{state/src/\allowbreak sale/\allowbreak tests.rs} \\
+\emph{A seller is paid on cover exactly what the buyer reserves.} A listed beneficiary's draw paid down, a netting before the receipt, and a seller whose own draw is the cover's route: each booked whole at the cover read, the audit holding every row owed to the community to a purchase's cover or a leg
+  & \texttt{medium.rs}, \texttt{model.rs} \\
+\emph{Proceeds are directed by the producer (Prop.~\ref{prop:benef}).} A quarter of $200$ pays and stakes $50$, debts due within a third of the term first; one owing $30$ takes $30$ of $100$, one owing nothing nothing
+  & \texttt{support.rs} \\
+\emph{A loss lands on the arcs that carried it (\S\ref{sec:substitution}).} Split by what each arc held; standing stays consumed; each leg paid frees exactly what it paid
+  & \texttt{loss.rs} \\
+\emph{A loss is netted once (Def.~\ref{def:capacity}).} A loss of $1{,}000$ leaves $1{,}500$ of $2{,}500$ to cover; colluding cures and a seed member's fresh keys lose no more than the seed at a moment
+  & \texttt{loss.rs}, \texttt{state/src/\allowbreak state/\allowbreak tests.rs} \\
+\emph{A cure pays the leg its piece answers (\S\ref{sec:substitution}).} Beside the seed member's IOU due a day earlier, the defaulter's cure pays the leg, levying nothing
+  & \texttt{loss.rs}, \texttt{state/src/\allowbreak sale/\allowbreak tests.rs} \\
+\emph{A room clears as its leg is paid (Rem.~\ref{rem:seed-exposure}).} A seed member that paid its leg is floored at nothing for it and may lower to zero, the levy's lend clears none; a defaulter whose seed member paid draws nothing again, its standing held by the piece; a seed member's own key draws the seed again only as the seed member delivers back what the key took; a share paid from a balance at the substitution clears its room at once, a seed member's, an inviter's and a buyer's standing behind its seller, and a cent short holds that cent; paid so over three rounds, a seed member's own keys extract nothing net
+  & \texttt{loss.rs}, \texttt{invite.rs}, \texttt{sponsor.rs} \\
+\emph{A newcomer's first purchase is covered by its inviter (\S\ref{sec:standing}).} A default lands on the inviter, not the seed members; minting invitees draws its capacity once
+  & \texttt{invite.rs} \\
+\emph{And by the member that bought from it (\S\ref{sec:standing}).} Within a term and up to the seating; the buyer that signed, not a drawn seat's sponsor; nobody once it has left or been suspended; a default lands on it; its own socks draw its capacity once
+  & \texttt{sponsor.rs} \\
+\emph{A member's sales are what its buyers paid it (\S\ref{sec:model}).} An IOU sold counts whole, a repayment in kind nothing; the tally reads last term's, served sealed
+  & \texttt{sales.rs}, \texttt{node/src/\allowbreak serve/\allowbreak views/\allowbreak tests/\allowbreak members.rs} \\
+\emph{A seed member's guardians are seed members.} Two ordinary members refused; a guardian off the roll counts for nothing
+  & \texttt{guardians.rs} \\
+\emph{A panel decides, not the first quorum (Prop.~\ref{prop:median}).} Five of sixteen attesting first do not carry the award; a member an open panel names cannot leave until it closes
+  & \texttt{adversarial.rs}, \texttt{medium.rs} \\
+\emph{An uncovered default leaves the seller alone.} Against an identically aged control: the seller's capacity is equal
+  & \texttt{model.rs} \\
+\emph{Every write has a payer with standing.} $2{,}000$ trades by unbacked keys seat nothing and censor nobody
+  & \texttt{alphabet.rs} \\
+\emph{A row is a stock (Cor.~\ref{cor:seats}).} A farm behind one edge of $500.00$ holds $50$ rows after $5$ ticks and after $300$, and $499$ behind ten times the edge, the seat ceiling refusing the rest; an honest community's newcomers never meet its own ceiling
+  & \texttt{swarm/tests/\allowbreak archetypes.rs} \\
+\emph{A sponsor stays while its rows live.} Retired at the boundary after its last row; earlier, the sweep's block fails the audit
+  & \texttt{retirement.rs} \\
+\emph{A stake under the floor names nobody.} A row seated on one purchase of $100.00$ retires at the first boundary past its year; stakes of $50.00$ and $49.99$ keep one row, not the other
+  & \texttt{retirement.rs} \\
+\emph{A row is priced by the seat unit (Prop.~\ref{prop:seat}).} A founder of $2{,}500$ seats $250$ rows at a seat fraction of a hundredth, $125$ at two and $500$ at half of one; the bond fraction moves no seat
+  & \texttt{seats.rs} \\
+\emph{The write floor counts negative debt (Prop.~\ref{prop:write-floor}).} Two shops the seed does not reach trade on a holder's $500$; $k = 3, 7, 12$ holders behind one edge hold what $k$ honest ones hold
+  & \texttt{bonds.rs} \\
+\emph{A partial payment is at least a $\kConstMaxInstallments$th.} Of $100{,}000.00$ owed, $781.24$ is bonded and still nets, $781.25$ is free, and $126$ more at the floor and a closing payment of any size are free; a default's remnant of $780.00$ repays on its own floor, $6.09$ bonded and $6.10$ free
+  & \texttt{bonds.rs} \\
+\emph{A refused free class is priced or leaves nothing.} Keyless refusals record nothing; a debtor's refused exits spend an allowance slot each
+  & \texttt{bonds.rs} \\
+\emph{Forfeiture never returns (Prop.~\ref{prop:forfeit}).} Sustained exhaustion forfeits once, a burst never; the forfeited can still pay
+  & \texttt{bonds.rs} \\
+\emph{A suspended seed member lowers and leaves; a repayment needs the holder's own signature.} To the committed floor while a claim runs through it, to zero once paid, then exits; a threshold of a silent holder's guardians cannot sign the repayment, rotate the key first, and the new key signs
+  & \texttt{watched.rs} \\
+\emph{Governance answers to the ceremony (\S\ref{sec:governance}).} Refused declarations enact nothing; enacting sets are upward-closed over all $32$ subsets of five founders
+  & \texttt{governance.rs} \\
+\emph{Every bar is strict, and who orders the ledger takes more than two thirds.} Three of six founders move nothing; four of six move a constant and not the validator set; five of six move both; three of four remove the fourth, three of five not the fifth
+  & \texttt{governance.rs} \\
+\emph{A lost third is re-founded (\S\ref{sec:governance}).} Two of four validators gone stop the set; seed members holding $58\%$ of the live roll found the new chain after three terms of standstill
+  & \texttt{node/tests/\allowbreak malachite\_\allowbreak refound.rs} \\
+\emph{A corridor is a keyless row, opened by more than two thirds (\S\ref{sec:corridors}).} Half the seed does not open one and three of four do; the row holds no key, seed or guardian and cannot exit; the audit halts on a malformed window or an unindexed send in flight
+  & \texttt{corridor.rs} \\
+\emph{A send is funded or refused.} $100.00$ on a cover that carries it pays the row at once; $5{,}000.00$ on the same standing is refused whole and takes no number
+  & \texttt{corridor.rs} \\
+\emph{A mirror applies once, inside the window, and is the beneficiary's.} Number $1$ applies before $0$, and once; one a window past the watermark is refused until $0$ is mirrored
+  & \texttt{corridor.rs} \\
+\emph{Whoever pays stakes, and only a payer who signed.} A send stakes the row it pays down; a mirror and a refund leave every edge as they found it
+  & \texttt{corridor.rs} \\
+\emph{A refusal waits on calendar days, and a refund pays the sender back (\S\ref{sec:time}).} A refusal a day short of the wait is refused and at it passes, counted from the later of the send's day and its number's entry into the window
+  & \texttt{corridor.rs} \\
+\emph{A send nobody signs holds its own place, and a page is evidence for what it covers.} One attested page of three sends mirrors two out of order and refuses the third
+  & \texttt{corridor.rs} \\
+\emph{Evidence counts only as the recorded set signed it.} A wrong chain, path or number, a foreign or doubled key and a bad signature are refused; power, not heads, decides
+  & \texttt{corridor.rs} \\
+\emph{A recorded set is trusted for $\kConstCorridorTrustEpochs$ epochs and no longer (\S\ref{sec:corridors}).} A mirror, a refusal, a settlement, a forward and a unit update the whole set attested apply at the limit and are refused \texttt{ET-COR-017} a day past it; the same set read again at a higher height renews it, and a changed set the attesters hold a third of or less is refused
+  & \texttt{corridor.rs} \\
+\emph{The rate is a dial, and the partner's unit is followed (\S\ref{sec:corridors}).} More than half of the seed moves the rate, half does not; a mirror at another rate is refused at no cost; a partner unit moved by a half again, attested by more than two thirds, divides the rate to $666{,}666{,}666$ billionths, while a third's word, or a step outside the re-denomination band, moves nothing
+  & \texttt{corridor.rs} \\
+\emph{A corridor closes by sweeping, settles its loss, and repoints whole.} Closing is refused only while the row holds a bond; its negative debt goes to the reserve, its live debts fall due and a send in flight is lost
+  & \texttt{corridor.rs} \\
+\emph{A send names its route (\S\ref{sec:corridors}).} A route of more than $\kConstMaxRouteHops$ chains, or naming a chain twice, this chain, the partner or an id no path carries, is refused at the send
+  & \texttt{corridor.rs} \\
+\emph{A hub forwards, and the outcome follows the onward send.} The inbound row pays the outbound row and the hub sends on, the partner's number reading as the onward send ends, refunded to the inbound row if refused
+  & \texttt{corridor.rs} \\
+\emph{A forward is priced to the inbound row and waits where it cannot yet apply.} Junk evidence costs the row nothing; a forward spends the inbound row's allowance; $\kConstMaxStaleForwards$ stale forwards outbound refuse another
+  & \texttt{corridor.rs}, \texttt{alphabet.rs} \\
+\emph{A lost onward send reads refused to the partner it came from.} Lost a retention on, or by the outbound corridor's close, the forwarded number reads refused, nothing refunded on the hub
+  & \texttt{corridor.rs} \\
+\emph{A page settles every send in flight it names, and refuses every due number it names.} Of four sends in flight, a page naming two mirrored, one refused and one pending closes two, refunds one and leaves one; a key nobody can sign for and a send marked lost are refused at once, the other two after the wait
+  & \texttt{corridor.rs} \\
+\emph{A member has two stale sends waiting at most, and a fresh send only its funding.} Four sends a day are taken, a fifth the next; with three stale one is taken once two settle
+  & \texttt{corridor.rs} \\
+\emph{A page is read only on its own stamp.} A sends page served under another protocol or naming none is refused, and so is a mirrors page served under another
+  & \texttt{corridor.rs} \\
+\emph{An account is one ledger's (\S\ref{sec:oneledger}).} One key seated on two ledgers holds two addresses; a rotation keeps the address; the key it retires names the account, signs nothing, seats nobody and is never rotated onto; a row that rotated is never retired; a send to a retired key is mirrored to its account
+  & \texttt{identity.rs}, \texttt{corridor.rs} \\
+\emph{The forwarding dial is a switch above the half (\S\ref{sec:governance}).} The opening and the repointing carry it; more than half of the seed turns it off and half does not, back with no cooldown
+  & \texttt{corridor.rs} \\
+\emph{Mirrored numbers below the watermark are runs.} Mirrors of $0$ to $2$ and of $4$ and $5$ around a refusal of $3$ are two runs, each dropped two retentions after its newest mirror
+  & \texttt{corridor.rs} \\
+\emph{A corridor is a leaf of the root keyed by its row (\S\ref{sec:implementation}).} A send patches its leaf and an opening appends one; the incremental root is the definition's
+  & \texttt{corridor.rs} \\
+\emph{The alphabet is appended to, and the protocol is the twenty-fourth.} No earlier variant moves in the encoding; the stamp is $24$, on the state shape of $20$; exactly eight transitions are permissionless
+  & \texttt{corridor.rs}, \texttt{alphabet.rs} \\
+\emph{Two ledgers carry a payment (\S\ref{sec:corridor-service}).} Two one-validator chains as processes: payments to a member and to a stranger the mirror seats settle mirrored; two unsigned sends are refused and refunded three calendar days on
+  & \texttt{node/tests/\allowbreak malachite\_\allowbreak corridor.rs} \\
+\emph{A partner of three validators, one lying and one behind.} Sends settle and mirrors apply on the two honest attestations, the liar never pooled; a rotated key, a rate vote and a re-denomination are followed
+  & \texttt{node/tests/\allowbreak malachite\_\allowbreak corridor\_\allowbreak many.rs} \\
+\emph{Every node serves a partner the same bytes, and believes it only as attested.} A send is served in the clear to the recorded partner validators, sealed to its parties, a 404 to anybody else; attestations pool, a liar named
+  & \texttt{node/src/\allowbreak serve/\allowbreak tests/\allowbreak corridors/\allowbreak views.rs}, \texttt{node/src/\allowbreak corridor/\allowbreak tests.rs}, \texttt{view/src/\allowbreak disclose.rs} \\
+\emph{A flood crosses without stalling the line.} Two chains as processes, a flood of sends, some to silent beneficiaries: the live ones are mirrored out of order around the silent ones, which are refused and refunded after their waits
+  & \texttt{node/tests/\allowbreak malachite\_\allowbreak corridor\_\allowbreak flood.rs} \\
+\emph{A hub's node forwards, and the page cranks take a page (\S\ref{sec:corridor-service}).} The service settles a page of sends in one settlement and refuses a page at a time, forwards a routed send and finds a route through a forwarding partner
+  & \texttt{node/src/\allowbreak serve/\allowbreak tests/\allowbreak corridors/\allowbreak settle.rs}, \texttt{node/src/\allowbreak serve/\allowbreak tests/\allowbreak corridors/\allowbreak routes.rs} \\
+\emph{A payment crosses two corridors through a hub.} Three chains as processes, the middle a hub: a payment from the first to the third is forwarded, mirrored and settled back, and a refused one refunded on the hub and on the first chain
+  & \texttt{node/tests/\allowbreak malachite\_\allowbreak corridor\_\allowbreak hop.rs} \\
+\emph{An amendment answers to the seed (\S\ref{sec:seed-amendments}).} Joiners' capacity buys no declaration, vote or headroom; an endorsed $100$ covers $100$
+  & \texttt{seed.rs} \\
+\emph{The sanctioned vote on reinstatement only.} Three fifths of the seed, suspended, reinstate themselves; two fifths cannot
+  & \texttt{governance.rs} \\
+\emph{A holder proposes; stale levy debt takes the vote it leaves (\S\ref{sec:governance}).} A shop holding $500$ proposes but cannot assent; a founder at $10{,}000$ whose own key took $9{,}950$ votes whole inside its term and the grace and with $50$ a day past them, whole again once repaid
+  & \texttt{governance.rs} \\
+\emph{A unit rounding to nothing is refused.} The bond's and the seat's, at proposal and at enactment; a re-denomination rounding the seat unit alone away
+  & \texttt{governance.rs} \\
+\emph{Every dial moves one step an enactment.} The horizon $365 \to 183$ enacts and $365 \to 30$ is refused; the bond and seat fractions $0.01 \to 0.02$ enact and $0.10$ is refused; the window $3 \to 2$ enacts and $1$ is refused; the stake fraction $0.5 \to 0.25$ enacts and $0.5 \to 0.125$ is refused; decay $998 \to 988$ is a step and $998 \to 900$ is refused
+  & \texttt{governance.rs}, \texttt{fraction.rs} \\
+\emph{Unsealing takes more than two thirds.} Four of six founders move the risk midpoint and not the visibility policy; the fifth unseals
+  & \texttt{governance.rs} \\
+\emph{A silent founder blocks no more, three terms on; an act carried only by silence waits.} Of seeds $3{,}000$, $3{,}000$, $1{,}000$ and $3{,}000$, the last silent: two assents carry a two-thirds act on $6{,}000$ of $7{,}000$ a day after its window, enacted three terms on; one carried by silence still enacts past the $\kConstProposalRetentionEpochs$-epoch retention; a seed amendment whose every other seed member is silent enacts only after one of them assents; a validator set changed at a boundary reaches consensus
+  & \texttt{governance.rs}, \texttt{node/src/\allowbreak engine\_\allowbreak malachite/\allowbreak tests/\allowbreak sync.rs} \\
+\emph{A halt is a pause, not days passing (\S\ref{sec:time}).} A purchase due at epoch $M$ across a halt from day $M-1$ to $M+5$ is due at $M$, in default the day after; the levy, a listing and a founder's lapse move as across one day; replicas across a halt hold one root
+  & \texttt{outage.rs}, \texttt{node/tests/\allowbreak replication.rs} \\
+\emph{The block resuming a halt is dated when it resumes (\S\ref{sec:undefended}).} A block a day behind the voter is refused live and taken by sync; four validators halted two days resume with the days paused
+  & \texttt{node/src/\allowbreak engine\_\allowbreak malachite/\allowbreak tests/\allowbreak screen.rs}, \texttt{node/tests/\allowbreak malachite\_\allowbreak halt.rs} \\
+\emph{A factor the seeds cannot carry is refused.} Half a \texttt{u64} of minor units declared: three halves enacts once, then is refused at the enacting assent and at the proposal
+  & \texttt{denomination.rs} \\
+\emph{A consensus key is not a member key.} Power refused without one; it signs no transaction; a key awaiting rotation cannot be one
+  & \texttt{governance.rs}, \texttt{alphabet.rs} \\
+\emph{A claimed key proves possession.} A consensus key registers with its own signature over the chain and the member's address, before the claim, and a genesis or a recovery names one only with that signature; a rotation parks only keys that signed it, answered alike whether or not the key is spoken for; a pending request waits for the new device whatever the guardians' threshold
+  & \texttt{identity.rs}, \texttt{adversarial.rs}, \texttt{view/src/\allowbreak pending.rs}, \texttt{node/tests/\allowbreak malachite\_\allowbreak federation.rs} \\
+\emph{The set a node runs is the ledger's.} A governance-seated validator carries commits; a rotation needs no restart; the old key stalls at the rotation's height
+  & \texttt{node/tests/\allowbreak malachite\_\allowbreak validators.rs} \\
+\emph{A failed consensus log stops the validator.} Nothing published past the failure; the node halts rather than exit
+  & \texttt{node/tests/\allowbreak malachite\_\allowbreak wal.rs} \\
+\emph{A proposer leaves out what would trip the audit (\S\ref{sec:implementation}).} A sale breaking conservation, or panicking, is out of the block, the mempool and the ingress, with the copy's audit and the replica's next on the delta; four validators run twenty heights past it; one proposing without the rule halts all four at its slot
+  & \texttt{node/src/\allowbreak replica.rs}, \texttt{node/tests/\allowbreak malachite\_\allowbreak poison.rs} \\
+\emph{One source cannot starve another.} Eight unfinished streams of $512$\,KiB from one source hold at most its allowance of $1$\,MiB and leave another source's proposal reassembling
+  & \texttt{node/src/\allowbreak engine\_\allowbreak malachite/\allowbreak tests/\allowbreak streams.rs} \\
+\emph{A block costs what somebody paid for.} Over the batch, or carrying an unsigned envelope: refused
+  & \texttt{node/tests/\allowbreak regression\_\allowbreak adversarial.rs} \\
+\emph{Re-denomination preserves real positions (Thm.~\ref{thm:redenominate}).} Every amount $0.02$ to $1{,}000.00$ through all four payment paths; award bounds scale together; a piece floored below its leg keeps its pair
+  & \texttt{denomination.rs} \\
+\emph{No transition breaks an invariant.} $300$ random transitions drawn from nine arms over five --- a sale and a repayment each way, a listing at two weights, a default crank, a seed declaration and an extension --- most of them refused, audited after each, the refused ones too
+  & \texttt{alphabet.rs} \\
+\emph{The delta audit never changes a verdict.} Fifty-five one-row corruptions behind a warm cache, ten of tallies no other clause compares and twelve of leg pairs, defaults and guarantees: each refused as by the definition; each before-image read removed turns one red. A corridor's height lowered is refused by the delta alone
+  & \texttt{model.rs} \\
+\emph{A block reads what it wrote.} An unchanged state reads nothing; one trade reads the same rows at $1{,}000$ and $20{,}000$ accounts
+  & \texttt{model.rs} \\
+\emph{Every hold is a conserved flow.} Split by proportion, a partly cured subrogated claim sends $71{,}429$ out of an account with no inflow while every invariant stays green
+  & every suite \\
+\emph{A region answers what the whole build does.} Three hundred random graphs: same capacity and hold, arc for arc
+  & \texttt{kernel/src/\allowbreak flow/\allowbreak tests/\allowbreak network.rs} \\
+\emph{A payment that cannot raise an edge names no backer.} A key backing nobody pays two islands' shops a cent each: no backer indexed, the islands stay two
+  & \texttt{model.rs} \\
 \end{longtable}
+}
 
-\paragraph{Reservation, decay and the reserve path.}
+\subsection{Status and method}
 
-\begin{longtable}{@{}p{0.44\textwidth}p{0.48\textwidth}@{}}
-\toprule
-\textbf{Claim} & \textbf{Result} \\
-\midrule
-\endfirsthead
-\toprule
-\textbf{Claim} & \textbf{Result} \\
-\midrule
-\endhead
-\midrule
-\multicolumn{2}{r@{}}{\footnotesize\emph{continued overleaf}}\\
-\endfoot
-\bottomrule
-\endlastfoot
-No double-draw across creditors
-  & Fifty creditors lending to one debtor in turn: total equals the cut, not a multiple
-    of it \\
-One supply is lent once (Rem.~\ref{rem:charge-supply})
-  & One underwriter of $2{,}500$ backing $k$ debtors, $k = 2, 5, 20, 100$: each looks
-    fully backed and together they lend $2{,}500$ \\
-Settlement returns the whole path
-  & A multi-hop reservation released in full, both hops and the supply arc; and $4{,}000$
-    steps of mixed traffic drain to zero reserved and zero committed \\
-The bound holds under traffic that presses it
-  & $4{,}000$ reserve and release steps over a two-hop graph, on the independent
-    implementation: zero violations across $6{,}054$ set checks at both quantifiers, peak
-    outstanding $12{,}800$ against a ceiling of $15{,}000$, a third of the reservations
-    refused \\
-A supply cannot be withdrawn under live credit
-  & Withdrawal to the committed floor holds the bound; one step below it, $15{,}000$
-    outstanding against a capacity of $12{,}500$ \\
-Decay cannot release live collateral
-  & $24$ epochs at $80\%$ reserved: the bound held every epoch, and a fully reserved
-    stake does not decay at all \\
-Capacity is reproducible (\S\ref{sec:implementation})
-  & Integer maximum flow identical across input permutations, and bit-identical to the
-    independent implementation on every fixture \\
-A community starts from zero
-  & First trade of $400$ uninsured; it settles; capacity $400$; the second trade of $400$
-    is insured and holds all of it \\
-\end{longtable}
+The model is specified and built (\S\ref{sec:implementation}): all twenty-three transitions
+run under this audit in one node binary beside consensus and the state root, and custody in a
+wallet client. Nothing here claims production readiness: there is no external audit and no
+pilot genesis with people, and custody has run on one Android handset.
 
-\paragraph{The transitions around the model.}
+A green gate is read narrowly, in three ways. \textbf{A passing suite is a claim about what
+its tests assert}, and a test can assert a defect. \textbf{A passing invariant is not a claim
+about what it does not count}: each stays green whether a payment stakes its payer or the
+originator of the debt it retires, so the payer rule has its own probe. And \textbf{a green
+build is a claim about the gates that exist}, none of which reads what a document claims
+beyond its constants, its vocabulary and the swarm figures it quotes.
 
-\begin{longtable}{@{}p{0.44\textwidth}p{0.48\textwidth}@{}}
-\toprule
-\textbf{Claim} & \textbf{Result} \\
-\midrule
-\endfirsthead
-\toprule
-\textbf{Claim} & \textbf{Result} \\
-\midrule
-\endhead
-\midrule
-\multicolumn{2}{r@{}}{\footnotesize\emph{continued overleaf}}\\
-\endfoot
-\bottomrule
-\endlastfoot
-A routed claim is never downgraded (Prop.~\ref{prop:no-downgrade})
-  & $400$ randomised sale scenes, over $100$ of them with an insured claim to lose and
-    more than $10$ splitting one across buyer and seller: no creditor's insured total ever
-    fell \\
-A debtor swap stakes nothing (Rem.~\ref{rem:only-settlement})
-  & A ring of $k$ members passing one accepted claim: $\sum\stake$ from the original
-    creditor is $0$, where a rule that stakes the swap measures linear in $k$ ---
-    $3{,}000$ across ten members from one acceptance of $300$ \\
-A drain relieves and does not rebuild (Prop.~\ref{prop:benef})
-  & An obligation of $80$ cleared by a supporter writes $0$ of stake where the debtor
-    paying the same $80$ writes all of it; clearing your own debts through a sale writes
-    $0$ where netting the same debt against your creditor writes $80$; and three loans of
-    $60$ carried leave a member at capacity $200$, against $380$ honoured \\
-A loss lands on the arcs that carried it (\S\ref{sec:substitution})
-  & The claim splits across underwriters by exactly what each arc held; the debt subrogates
-    to them; the defaulter's standing stays consumed; curing every piece makes each whole
-    and frees exactly what it held \\
-An absorbed loss throttles the declaration (Rem.~\ref{rem:uw-duration})
-  & $114$ randomised scenes with $204$ partial cures, on both acts that reach the re-hold:
-    no throttle ever moved off the underwriter that was substituted \\
-The write floor is the seed's reach (Prop.~\ref{prop:write-floor})
-  & Read from the declared supply, a coalition's write headroom doubled per accomplice ---
-    $614{,}400$ at twelve against a real cut of $300$. Read from the seed's reach, $k$
-    colluding accounts hold exactly what $k$ honestly-backed members hold at
-    $k \in \{3,7,12\}$, while a founder and an honest member are unchanged \\
-And it is gross of live credit (Prop.~\ref{prop:write-floor})
-  & Read on the residual graph the floor falls for everybody else's borrowing and twice
-    for the member's own: reach $500$ and a loan of $200$ give headroom $100$ against the
-    $300$ the property states, at $20\%$ utilisation a member who has borrowed nothing
-    loses a full allowance and its whole floor, and a community at its ceiling refuses an
-    ordinary trade, a sale and a newcomer's first trade alike. Gross, the ceiling withholds
-    insurance and nothing else, the $k \in \{3,7,12\}$ parity above is unchanged, and a
-    declarable rule runs the coalition's declarations to $171\times$ the floor \\
-Every write has a payer with standing
-  & $2{,}000$ trades attempted by keys with no standing seat nothing and censor nobody,
-    while an honest newcomer's first trade is admitted in the same epoch \\
-A row is a stock priced in the cut (Cor.~\ref{cor:seats})
-  & $25$ rows behind one edge of $500$ and $250$ behind $5{,}000$, unchanged over $400$
-    epochs of daily renewal, $+25$ for a second backer of $500$ and $+5$ for raising the
-    first by $100$. The honest preset's seed of $7{,}500$ seats $375$ rows and then nobody
-    until a ceremony; a farm behind one honest edge holds $23$ rows over $5$ ticks and the
-    same $23$ over $300$; and an honest population with a newcomer stream is refused
-    nothing by the seed --- $113$ rows over $120$ ticks against a ceiling of $375$ \\
-A list-writing transition carries its own bound
-  & A rotation is refused one key over the ceiling and admitted at it. The vector is
-    whatever the transaction carries, so the bound belongs to the transition that writes
-    the list: without it, $100{,}000$ keys are written for a headroom spend of zero \\
-A forfeiture is a reservation that never returns (Prop.~\ref{prop:forfeit})
-  & Sustained exhaustion forfeits once and the headroom does not come back; an intermittent
-    burst never reaches the sanction; a forfeited member can still discharge what it owes \\
-Governance answers to the ceremony (\S\ref{sec:governance})
-  & Seven accomplices, whose declarations would reach $34{,}200$ against a $15{,}000$ seed
-    and are refused, enact \emph{nothing} --- and neither does a member the founders
-    genuinely backed for $2{,}500$; a founder who holds the whole seed and backs one
-    member for all of it enacts alone, while that member enacts nothing; enacting sets
-    are upward-closed over all $32$ subsets of five unequal founders \\
-Who orders the ledger takes two thirds (\S\ref{sec:governance})
-  & Three of six founders --- $\Theta$ exactly --- move a governed constant and move
-    neither the validator set nor the suspension of a validator; the fourth carries both.
-    A member holding no voting power is suspended at the ordinary bar \\
-A validator signs with a key that is not its member key
-  & Voting power is refused for a member with no registered consensus key, and the key
-    cannot be retired while the power stands; the key resolves to nobody as a transaction
-    signer \\
-An amendment answers to the seed (\S\ref{sec:seed-amendments})
-  & Six joiners whose capacity would carry $64\times$ the seed are refused a declaration,
-    a vote and a unit of amendment headroom alike; an endorsed supply of $100$ behind
-    three members is worth $100$ each and $100$ together; $\beta$ at its ceiling with
-    every passable amendment passed reaches $4.3\times$ the seed in thirty epochs \\
-A coalition cannot insure the accounts it backs (Rem.~\ref{rem:self-uw-limits})
-  & Twelve joiners wash-backing each other behind a seed of $100$ issue at most the seed
-    in insured credit to the accounts they back, and lose at most the seed when they all
-    default --- against $204{,}800$ under a rule that lets a member declare against
-    conferred capacity \\
-A panel decides, not the first quorum to sign (\S\ref{sec:recourse})
-  & Five of sixteen arbiters attesting the maximum first do not carry the award: the
-    remaining eleven are still heard, and the median over all sixteen is what mints at
-    the window's close \\
-A block costs what somebody paid for
-  & A block over the proposer's own batch is refused before it is applied, and so is one
-    carrying an envelope no required signer signed --- which is otherwise refunded,
-    unbilled and re-appliable without limit \\
-The fail-stop survives a restart
-  & A block that breaks an invariant is not written to the log, a store the invariants
-    refuse is not resumed from, and the node that refused it commits nothing further and
-    answers every read with the height it stopped at \\
-The incremental commitment is the definition
-  & The pure full build and the patched tree computed side by side after every transition
-    and every epoch crank, and held equal; with the write record dropped from one edge
-    map the two diverge on the first settlement \\
-Re-denomination preserves every real position (Thm.~\ref{thm:redenominate})
-  & Every two-decimal amount from $0.02$ to $1{,}000.00$ through all four discharge paths
-    under the full audit, at each governed factor; a fully drawn community re-denominates
-    and audits clean \\
-No transition breaks an invariant
-  & $300$ randomly generated transitions over nine kinds, with all seven invariants audited
-    after every one \\
-The memoised cut never changes a verdict
-  & Cold and cached audits driven side by side after every transition in the tree, and
-    held to the same verdict. With the monotonicity guard removed the cached audit
-    \emph{passes} a state the cold one rejects --- a narrowed funnel, $5.00$ drawn
-    against a cut of $4.00$, with invariants 2, 4 and 5 clean --- so the probe fails
-    exactly when the clause it gates is gone \\
-And a block that changed nothing costs nothing
-  & $20{,}000$ accounts, $U = 200$: \textbf{$0$} cuts over sixteen audits of an unchanged
-    state. A draw that outgrows a standing bound still costs its query \\
-Every outstanding hold is a conserved flow
-  & Checked after every transition and every epoch crank in every suite, and not implied
-    by the other six: splitting a partially cured subrogated claim by proportion instead
-    of by route leaves $71{,}429$ exiting an account with an inflow of zero with all six
-    green, because a proportional split of each arc gives a piece arcs its own supply never
-    reached \\
-And the audit verifies it instead of recomputing the family
-  & $20{,}000$ accounts, $U = 200$, both arms on one state: the definition computes all
-    $201$ sets in $2.13$\,s where the commit path computes $2$ in $28.4$\,ms. The $2$ are
-    invariant 6's determinism pair; the cut bound computes none. A hold that is not a flow
-    is refused the shortcut --- the narrowed-funnel fixture states a supply arc it never
-    records, so the cut is computed and the violation still fires \\
-A binding ceiling rations insurance in whole rows
-  & With $2.00$ of a supply arc free, one row of $3.00$ insures nothing where three rows
-    of $1.00$ insure $2.00$: first-come, and smaller first if you split \\
-An uninsured default leaves the creditor's standing alone
-  & Measured against the counterfactual rather than before-and-after, since standing
-    decays on its own: two identical communities walked the same $31$ epochs, one with a
-    free key defaulting on $250$ of uninsured credit, and the creditor's capacity is
-    equal in both \\
-A sponsor stays seated while a row it seated lives (\S\ref{sec:standing})
-  & A member who seats one newcomer and trades nothing for eight hundred epochs is present
-    at every boundary; retired at the boundary after the row it seated, never the same one;
-    a sponsor of five rows stays while the last one lives. Retired earlier, the seat is
-    orphaned and the sweep's own block fails the audit on every node \\
-The seat unit moves without touching a standing seat (invariant 7)
-  & The bond fraction $0.02 \to 0.01 \to 0.02$ with a seat standing audits clean at each
-    step; the old seat holds $20.00$ beside a new one at $10.00$; a re-denomination with
-    seats standing is clean too \\
-A refused free class is priced or leaves nothing (\S\ref{sec:implementation})
-  & Sixty-four keyless \textsc{RotateFinalize} refusals record nothing; a debtor's refused
-    exits spend one allowance slot each, and past the allowance nothing durable is written;
-    a contract, proposal or member id the ledger has not issued is kept out of a mempool \\
-A partial payment is at least a $\kConstMaxInstallments$th of the original
-  & $0.01$ and $781.24$ against $100{,}000.00$ refused, $127$ installments of the floor
-    admitted and a closing payment of any size; without the floor, $3{,}000$ payments of
-    one minor unit for one allowance slot with $9{,}997{,}000$ to go \\
-A partial payment shrinks the hold where it is (\S\ref{sec:medium})
-  & D insured by $U_b$ alone, $U_a$ reaching D since, a payment of $100$: the hold reads
-    $\{U_b: 200\}$ where a re-solve read $\{U_a: 200\}$; measured on a re-solve, $0.7$\,ms per
-    payment at $2{,}000$ accounts and $2.3$ at $10{,}000$ against a microsecond \\
-A routed claim keeps the earlier of its dates (Prop.~\ref{prop:no-downgrade})
-  & A $30$-epoch claim routed through a $10{,}000$-epoch sale matures at $30$; a
-    $100$-epoch claim through a $30$-epoch sale at $30$; two claims from one creditor on two
-    dates become two rows on their own dates \\
-Standing is the peak over cumulative repayment (Def.~\ref{def:stake})
-  & $1{,}000$ honoured in two halves stakes $500$ after the first and $1{,}000$ after the
-    second, equal to $1{,}000$ paid at once; repeating the obligation raises nothing \\
-The panel survives substitution (\S\ref{sec:substitution})
-  & An insured claim with a panel defaults; the row becomes the underwriter's, the terms
-    still name buyer, seller and $300$; the arbiter attests and the award is minted from
-    seller to buyer at the window's close, never against the underwriter \\
-A suspended underwriter lowers and leaves (\S\ref{sec:governance})
-  & To the committed floor while a claim runs through them, to zero once it settles, then
-    exits; a raise is refused as for everyone \\
-A creditor's guardians discharge (\S\ref{sec:recourse})
-  & Two of two cure a $600$ uninsured default the silent creditor cannot sign, and the
-    debtor's allowance returns; one is under the threshold; a debtor's own guardians pay
-    nothing \\
-The sanctioned vote on reinstatement (\S\ref{sec:governance})
-  & Half the seed suspends the rest and withdraws; three fifths of what is left, suspended,
-    carries its own reinstatement, two fifths cannot, and neither may propose anything else \\
-The validator floor holds every removal path (\S\ref{sec:governance})
-  & At a floor of four, the exit of a validator, a power of zero and a suspension of a
-    validator are each refused; a fifth validator's exit is admitted \\
-A unit that would round to nothing is refused
-  & A bond fraction or a re-denomination under which the unit is under one minor unit is
-    refused when proposed and, when the base moved since, when enacted \\
-\end{longtable}
+Five rules stand behind the table. Test at the quantifier the theorem uses: a bound over
+\emph{sets} tested over singletons passes every per-account check. Measure against a
+counterfactual, not before and after, since standing decays on its own. A cost measured on
+one shape says nothing about another. A check that cannot fail checks nothing. When code and
+document disagree, find which is coherent before changing either.
 
-\subsection{Negative results}
-
-Five designs were measured and rejected; the reasons constrain any future revision.
-
-\emph{Local approximation of trust does not localize.} On a graph with overlapping
-community membership, a neighbourhood-truncated computation is accurate only once the
-neighbourhood has grown to most of the graph: at two hops the capacity error is tens of
-percent, at three the ball covers $67$--$100\%$ of the accounts. The ball is a constant
-\emph{fraction} of the graph, not a constant size, so cost independent of network size is
-unattainable by truncation; bounding the community, not the walk, is what works.
-
-\emph{Flow cannot originate everywhere, and direction alone does not fix it.} With every
-account an unbounded source, a colluder's honest $300$ compounds to $10{,}000{,}300$ in
-three rounds, and directional stakes do not prevent it; supply must be bounded, which
-Definition~\ref{def:underwriter} does.
-
-\emph{Unbounded supply makes an underwriter an unbounded trust point.} With infinite
-supply, one underwriter backing $21$ accounts confers $52{,}500$ rather than the $2{,}500$
-they could confer on any one of them; bounding supply bounds the aggregate.
-
-\emph{Settled volume is not a sound measure}: it is fabricable by two signatures
-(Remark~\ref{rem:not-volume}).
-
-\emph{Independent evaluation leaks by the number of evaluators}: $200\times$ with two
-hundred creditors, which forces reservation and, with it, a serialization point
-(Remark~\ref{rem:order}).
-
-\subsection{Status}
-
-The model is specified and built. The kernel computes capacity as an integer maximum
-flow and is cross-pinned against an independent implementation; the state layer drives
-the whole alphabet of twenty transitions and audits all seven invariants after every one
-of them, on the commit path rather than in tests; the substrate runs --- consensus, block
-production and the state root with its inclusion proofs in one node binary, custody and
-signing in a wallet client. What has not happened is an external audit, and nothing here
-claims production readiness: the model has not run a pilot genesis, on-device custody has
-not been exercised end to end, and no party outside the project has reviewed any of it.
-
-What a green gate claims is read narrowly, because the loose readings fail silently.
-\textbf{A passing suite is a claim about what its tests assert}, and a test can assert a
-defect --- intended behaviour is a description a defect can wear through a release.
-\textbf{A passing invariant is not a claim about what it does not count}: all seven stay
-green while a discharge destroys a creditor's recourse, because obligation is conserved
-by that move and what dies is recourse, which no invariant counts ---
-Property~\ref{prop:no-downgrade} has its own probe for exactly that reason. And
-\textbf{a green build is a claim about the gates that exist}: no gate in this tree reads
-a document.
-
-\subsection{Method}
-
-Four rules produce most of what the sections above assert; a fifth --- that a claim's
-measurement must exist and name its probe --- is what the tables above are.
-
-\paragraph{Test at the quantifier the theorem uses.} The characteristic defect of this
-class of model is a bound asserted over \emph{sets} and tested over \emph{singletons}:
-one underwriter's supply drawn by several debtors, a reservation held along several
-hops, a supply withdrawn while several obligations stand on it, a write channel measured
-on one member of a chain. A per-account check passes in every one, and in the last it
-leaves a whole theorem vacuous --- the quantity is a growth rate, and a single point on it
-looks like a constant.
-
-\paragraph{Measure against the counterfactual, not against before-and-after.} Standing
-decays on its own, so walking thirty-one epochs to reach a default and then comparing
-the creditor's capacity with what it was credits the default with the decay. The
-uninsured-loss probe is therefore two identical communities, the same epochs walked in
-each, and the only difference the thing under test.
-
-\paragraph{A premise worth measuring may turn out to be structural.} The cut memo rests
-on ``most blocks decrease nothing'', which reads as a hope about workloads. It is not
-empirical: Definition~\ref{def:stake} is a peak rule and settlement is the graph's only
-writer, so no ordinary traffic can lower an edge, and the complete list of what can is
-three transitions. Checking the sentence turns a hope about workloads into a property of
-the model --- the paragraph above, run in the other direction.
-
-\paragraph{When the code and the document disagree, find out which one is coherent.}
-Neither is the specification by default. The arbitral award runs from creditor to debtor
-because it is the buyer's remedy for non-delivery, which a document can state backwards
-in perfect confidence; the underwriter who cannot leave is the throttle working, which a
-document can as confidently call a defect. A comment or a paragraph is the one part of a
-tree no gate reads, which is where a superseded model survives longest.
+Three measured facts constrain any revision.
+\begin{itemize}[leftmargin=1.4em]
+  \item Trust computed over a neighbourhood is accurate only once the ball covers most of the
+        graph ($67$--$100\%$ at three hops), so the community, not the walk, is bounded.
+  \item Unbounded sources would compound a colluder's honest $300$ to $10{,}000{,}300$ in
+        three rounds, which Definition~\ref{def:seed-member} prevents.
+  \item An infinite seed would let a seed member confer $52{,}500$ across twenty-one accounts
+        where it could confer $2{,}500$ on any one.
+\end{itemize}

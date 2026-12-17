@@ -3,12 +3,12 @@
  *
  *   - dry-run check against the claimed on-ledger keys of every required
  *     signer (so protocol rejections surface before anything moves);
- *   - if this device holds enough of the required seeds (usually: the
+ *   - if this device holds enough of the required secrets (usually: the
  *     action is unilateral and I am the signer) → sign and submit;
  *   - otherwise → sign my part and park it in the node's pending pool;
  *     the counterparties see it in their own app and co-sign there.
  *
- * No device ever signs for a party whose seed it does not hold.
+ * No device ever signs for a party whose secret it does not hold.
  */
 
 import { get } from 'svelte/store';
@@ -16,36 +16,44 @@ import { _ } from 'svelte-i18n';
 import { sha256 } from '@noble/hashes/sha2';
 
 import * as api from './api';
-import { currentActorId, heldSeed, heldSeedOfParty, holdsParty, holdsSeed, seedOfParty } from './actors';
-import { activeBase, customChainId, memberKeyOf, networkId, networkView, paramsView, refreshSoon } from './node';
+import { oppositeOf } from './counterparty';
+import { currentActorId, heldSecret, heldSecretOfParty, holdsParty, holdsSecret, secretOfParty } from './actors';
+import { formatNumber } from '../common/functions';
+import {
+    activeBase,
+    customChainId,
+    distrustedNodes,
+    memberKeyOf,
+    myMember,
+    networkId,
+    networkNodes,
+    networkView,
+    paramsView,
+    pendingHome,
+    refreshSoon,
+} from './node';
+import { epochDate } from './epoch';
 import { declaredChainId } from './networks';
 import { bytesToHex, derivePublicKey, hexToBytes, randomNonce, signDigest } from './crypto';
-import { toHex, txDigestLocal } from './txdigest';
+import { NOT_AFTER_WINDOW_EPOCHS, toHex, txDigestLocal, windowTooLong } from './txdigest';
 import {
     dropScannedOffer,
     encodeOffer,
+    forgetOffer,
+    myOffers,
+    offerDigestHex,
     offerEnvelope,
     offerTx,
+    settledOffers,
     type Offer,
-    type OfferLane,
+    type OfferOutcome,
     type OpenOffer,
     type VerifiedOffer,
 } from './offer';
 import { inviteWire, type Invite } from './invite';
-import { keyProof } from './session';
+import { keyProof } from './viewer';
 import { errorStore } from '../common/errorStore';
 import { custodyDowngrade, custodyDowngradeAcknowledged, lockState } from '../common/vault';
-
-/**
- * The default validity window for a freshly-opened transaction —
- * mirrors the node's own ceiling (`edet_kernel::constants::
- * MAX_TX_LIFETIME_EPOCHS`, currently 30). The widest legal margin, on
- * purpose: a `Settle`/`Accept`/rotation signed here may sit in the pending
- * pool for a while awaiting counterparties, and there is no way to widen
- * the window after the fact (it is baked into the digest every signer
- * already signed) — see `PendingEntryView`'s doc comment in `lib/api.ts`.
- */
-const NOT_AFTER_WINDOW_EPOCHS = 30;
 
 /**
  * The epoch a fresh envelope's `not_after_epoch` is computed from — the
@@ -53,7 +61,11 @@ const NOT_AFTER_WINDOW_EPOCHS = 30;
  * never a value invented client-side. Throws rather than falling back to an
  * absolute epoch guess if no view has loaded yet; every write path here
  * runs after the app's first successful poll, so this should not trigger in
- * practice.
+ * practice. The window is the widest legal margin (`NOT_AFTER_WINDOW_EPOCHS`),
+ * on purpose: a purchase or a rotation signed here may sit in the pending pool
+ * a while awaiting counterparties, and the window cannot be widened after the
+ * fact (it is baked into the digest every signer already signed) — see
+ * `PendingEntryView`'s doc comment in `lib/api/views.ts`.
  */
 function defaultNotAfterEpoch(): number {
     const epoch = get(networkView)?.epoch;
@@ -129,6 +141,36 @@ function digestOfPending(entry: api.PendingEntryView): Uint8Array {
 }
 
 /**
+ * **Does a pending entry's served digest cover the transaction it shows?**
+ * The same comparison `digestOfPending` makes before a signature, asked
+ * without signing, for the inbox and the acceptance rule: `contradicted` when
+ * it does not (or the transaction cannot be encoded at all, so nothing here
+ * could show that it does), `unknown` while this device has no chain to
+ * compute it on (`signingChainId` refuses).
+ *
+ * A contradicted entry is neither signed NOR declined. A decline names a
+ * digest, and the node removes whatever entry it keys on that digest
+ * (`crates/view/src/pending.rs::decline`): the junk `{digest: D, tx: junk}` a
+ * node or anybody on the plain-HTTP path serves would otherwise have the
+ * member — or the rule, unattended — remove their real request D on every
+ * honest node.
+ */
+export function pendingCoverage(entry: api.PendingEntryView): 'covers' | 'contradicted' | 'unknown' {
+    let chain: string;
+    try {
+        chain = signingChainId();
+    } catch {
+        return 'unknown';
+    }
+    try {
+        const local = txDigestLocal(chain, entry.tx as api.Tx, entry.nonce, entry.not_after_epoch);
+        return toHex(local) === String(entry.digest).toLowerCase() ? 'covers' : 'contradicted';
+    } catch {
+        return 'contradicted';
+    }
+}
+
+/**
  * This device refused to sign, and it is not a transport failure.
  *
  * The distinction is the whole message. "Could not reach the node" is what a
@@ -137,7 +179,7 @@ function digestOfPending(entry: api.PendingEntryView): Uint8Array {
  * is not allowed to swallow it.
  */
 class SigningRefused extends Error {
-    constructor(public readonly reason: 'mismatch' | 'chain' | 'undeclared' | 'locked' | 'custody') {
+    constructor(public readonly reason: 'mismatch' | 'chain' | 'undeclared' | 'locked' | 'custody' | 'seller') {
         super(reason);
         this.name = 'SigningRefused';
     }
@@ -147,11 +189,11 @@ class SigningRefused extends Error {
  * **What must be true before this device puts a signature on anything.**
  *
  * Two conditions, and both are about custody rather than about the
- * transaction. The vault must be unlocked, or the seeds are not this session's
+ * transaction. The vault must be unlocked, or the secrets are not this session's
  * to use. And a custody DOWNGRADE must have been acknowledged: the device key
  * falls back to browser storage when the OS keychain or keystore cannot be
  * reached, which leaves the key beside the ciphertext — a member who believes
- * their seeds are in the OS keychain is acting on a promise the app is no
+ * their secrets are in the OS keychain is acting on a promise the app is no
  * longer keeping, and it is a promise about the one secret they cannot replace.
  *
  * Checked here rather than at each call site, so a new signing path cannot be
@@ -164,6 +206,20 @@ function requireCustody(): void {
     if (get(custodyDowngrade) !== null && !get(custodyDowngradeAcknowledged)) {
         throw new SigningRefused('custody');
     }
+}
+
+/**
+ * **A purchase is signed only for a seller the validators named.** A plan
+ * whose seller came from a lookup nothing vouched for (`resolve.ts::Lookup`,
+ * `confirmed`) is refused here, as `requireCustody` refuses a locked vault: at
+ * the signature, so a screen that forgot to disable its button cannot sign it.
+ *
+ * **It fails closed**: for a purchase, an answer that was never asked for reads
+ * as no, so a builder that omits the field signs nothing. A plan that is not a
+ * purchase has no seller to look up, and only a plain `false` is refused.
+ */
+function requireConfirmedSeller(purchase: boolean, sellerConfirmed: boolean | undefined): void {
+    if (purchase ? sellerConfirmed !== true : sellerConfirmed === false) throw new SigningRefused('seller');
 }
 
 /**
@@ -191,6 +247,10 @@ function signingRefused(e: SigningRefused): void {
         custody: t('errors.signingCustody', {
             default:
                 'This device could not reach its secure key store, so your keys are protected only by this app’s own storage. Review that in Backup & security before signing.',
+        }),
+        seller: t('errors.signingSeller', {
+            default:
+                'The validators have not named this seller: only the node you read from has. Nothing was signed. Try again in a moment, or scan their code again.',
         }),
     }[e.reason];
     errorStore.pushError(message);
@@ -225,6 +285,66 @@ export function chainIdOrReport(): string | null {
     }
 }
 
+/**
+ * **Whether this device may put a signature on anything now**, after telling
+ * the member why not (`requireCustody`) — for a signature made outside an
+ * envelope (a seed member's recovery assent, `lib/recovery.ts`), which must
+ * pass the same custody check as every transaction.
+ */
+export function custodyOrReport(): boolean {
+    try {
+        requireCustody();
+        return true;
+    } catch (e) {
+        if (e instanceof SigningRefused) signingRefused(e);
+        else transportError(e);
+        return false;
+    }
+}
+
+/** Refusals about the ENVELOPE, which nothing that happens later can change. */
+const ENVELOPE_CODES = new Set(['ET-TX-001', 'ET-TX-002', 'ET-TX-003', 'ET-TX-004']);
+
+/**
+ * Why a waiting request can never be signed into effect, or null.
+ *
+ * Its window has closed, or reaches further than the ledger admits (`ET-TX-003`:
+ * an entry no honest device opened, whoever served it), each read off the
+ * served epoch, so it needs no round trip and is right the moment the day
+ * turns; or the ledger said the
+ * envelope itself is spent, too long or unreadable. A refusal that depends on
+ * STATE is not here: balances move and a member may still choose to sign.
+ */
+export function envelopeRefusal(
+    entry: Pick<api.PendingEntryView, 'not_after_epoch'>,
+    epoch: number | undefined,
+    code?: string,
+): string | null {
+    if (epoch !== undefined && entry.not_after_epoch < epoch) return 'ET-TX-002';
+    if (windowTooLong(entry.not_after_epoch, epoch)) return 'ET-TX-003';
+    return code !== undefined && ENVELOPE_CODES.has(code) ? code : null;
+}
+
+/**
+ * **The code a node names an envelope it holds already with**
+ * (`crates/node/src/serve/refusal.rs`): queued before, or committed a moment
+ * ago, so it is on its way and its outcome says where it landed.
+ */
+export const INGRESS_DUPLICATE = 'ET-ING-003';
+
+/**
+ * **Why the node did not queue an envelope, in words**: the code of the
+ * screen that refused it (`/tx`'s `refused`), said as the ledger's own
+ * refusal where the code is one. A node that names no screen is not read as
+ * a bad signature, which every refusal was read as when the answer was a bare
+ * `queued: false`.
+ */
+export function notQueuedMessage(refused: string | null | undefined): string {
+    if (refused) return rejectionMessage(refused);
+    const t = get(_);
+    return t('errors.notQueued', { default: 'The node did not take this transaction, so nothing was recorded.' });
+}
+
 /** Localized message for a protocol rejection code. */
 export function rejectionMessage(code: string): string {
     const t = get(_);
@@ -232,7 +352,54 @@ export function rejectionMessage(code: string): string {
         values: { code },
         default: `Rejected by the ledger (${code})`,
     });
+    // The rate refusal states what one more amendment may still admit this
+    // epoch (`seed_headroom`), read only for that code.
+    if (code === 'ET-SED-001') {
+        const headroom = get(networkView)?.seed_headroom;
+        return t(`errors.${code}`, {
+            values: { headroom: headroom === undefined ? '—' : formatNumber(headroom) },
+            default: generic,
+        });
+    }
+    // The ledger refuses a finalize with one code whatever is missing; which
+    // it is, this device reads off the member's own view. The wallet
+    // finalizes only the member's own rotation.
+    if (code === 'ET-ROT-004') {
+        const me = get(myMember);
+        const why = me && rotationNotDue(me, get(networkView)?.epoch ?? 0);
+        if (why) return rotationNotDueMessage(why);
+    }
     return t(`errors.${code}`, { default: generic });
+}
+
+/** Why no rotation is due to finalize: none pending, or one inside its window. */
+export type RotationNotDue = { pending: false } | { pending: true; until: number };
+
+/**
+ * **Why no rotation of this member is due to finalize, read off its own
+ * view**, or `null` when one is: `guardian` and `pending_rotation` are the
+ * member's, its guardians' and the validators' to read. The ledger answers a
+ * finalize with one code for every reason (`ET-ROT-004`), because the crank is
+ * anybody's and a second code would tell a stranger which; the member reads
+ * the reason here instead.
+ */
+export function rotationNotDue(me: api.MemberDetail | null, epoch: number): RotationNotDue | null {
+    const p = me?.pending_rotation;
+    const g = me?.guardian;
+    if (!p || !g) return { pending: false };
+    const until = p.opened_epoch + g.veto_window_epochs;
+    return epoch < until ? { pending: true, until } : null;
+}
+
+/** `rotationNotDue` in words. */
+export function rotationNotDueMessage(why: RotationNotDue): string {
+    const t = get(_);
+    if (!why.pending) return t('errors.ET-ROT-003', { default: 'There is no pending rotation.' });
+    const date = get(epochDate)(why.until);
+    return t('settings.recovery.windowOpen', {
+        values: { date },
+        default: `The veto window is still open, until ${date}; the rotation can be finalized after it.`,
+    });
 }
 
 /**
@@ -255,7 +422,7 @@ function distinctParties(parties: api.Party[]): api.Party[] {
     });
 }
 
-/** Route for a plan given which required seeds this device holds. */
+/** Route for a plan given which required secrets this device holds. */
 export function decideRoute(
     requiredCount: number,
     minSigs: number,
@@ -265,6 +432,23 @@ export function decideRoute(
     return heldCount > 0 ? 'pending' : 'unsignable';
 }
 
+/**
+ * **Where a submission went, when it was not the node this device reads
+ * from**: that node has shown no validator's signature, so the body went
+ * sealed to another of the network's nodes that has (`api/transport.ts::postSealed`),
+ * and the member is told which.
+ */
+api.onSubmittedElsewhere((_asked, used) => {
+    const t = get(_);
+    errorStore.pushError(
+        t('errors.sentElsewhere', {
+            values: { node: used },
+            default: `Sent through ${used}: the node you read from has not shown a validator’s signature to this device, so it went sealed to one that has.`,
+        }),
+        'warning',
+    );
+});
+
 function transportError(e: unknown): void {
     // A refusal is not a transport failure, and telling a member their node is
     // unreachable when their node is lying is the wrong instruction.
@@ -273,6 +457,18 @@ function transportError(e: unknown): void {
         return;
     }
     const t = get(_);
+    // Held, not sent: the node is one of the network's, the network has a
+    // validator set, and no key of it attested from that node, so the body
+    // would have gone in the clear (`api/transport.ts::NotAttestedError`).
+    if (e instanceof api.NotAttestedError) {
+        errorStore.pushError(
+            t('errors.notAttested', {
+                default:
+                    'No node of this network has shown a validator’s signature to this device yet, so nothing was sent: it would have gone unsealed. Try again in a moment.',
+            }),
+        );
+        return;
+    }
     errorStore.pushError(
         t('errors.transport', {
             values: { message: e instanceof Error ? e.message : String(e) },
@@ -282,42 +478,127 @@ function transportError(e: unknown): void {
 }
 
 /**
- * Dry-run a plan against current state using every required member's
- * claimed on-ledger key (no signatures involved). Used to choose between
- * alternative encodings of one user intent (e.g. cascade Sale vs plain
- * Accept for a purchase) before dispatching.
+ * **What a dry run can see**, and the refusals that are not one.
+ *
+ * `/tx/check` executes as the signers who SIGNED (`views::counted_signers`):
+ * the caller's own keys, and any other claimed key only with a signature over
+ * the envelope's digest — in the request, or already in the pending pool. A
+ * draft whose co-signers have not signed yet therefore dry-runs as far as this
+ * device's half and then answers `ET-MEM-003` where the transition asks for a
+ * signature it does not have. On a draft that still needs a party this device
+ * cannot sign for, that is "waiting for their signature", not a verdict
+ * against it: exactly the state the pending pool exists to hold.
  */
-export async function precheck(plan: api.TxPlan): Promise<{ ok: boolean; code?: string }> {
-    const base = get(activeBase);
-    const keyOf = get(memberKeyOf);
-    const required = distinctParties(plan.signers);
-    const claimed: number[][] = [];
-    for (const party of required) {
-        // A party named by KEY already IS its own claimed key — that is the
-        // whole of what naming a key says, and it is the case a newcomer's
-        // first trade is in.
-        if ('Key' in party) {
-            claimed.push(party.Key);
-            continue;
-        }
-        const hex = keyOf(party.Member);
-        const seed = heldSeedOfParty(party);
-        if (hex) claimed.push(Array.from(hexToBytes(hex)));
-        else if (seed) claimed.push(derivePublicKey(seed));
-        else return { ok: true }; // key unknown: defer to send()'s own check
+export const AWAITING_COSIGN_CODE = 'ET-MEM-003';
+
+/**
+ * **The billing gate's refusals, which a co-signer's signature can lift.**
+ * The ledger bills the FIRST signer in canonical order who can pay, allowance
+ * before bond (`bond::bonded_party`), and the dry run counts only the signers
+ * who signed, so on a draft a co-signer has not signed yet "nobody counted can
+ * carry it" (no headroom for the bond, nobody to bill, an account that is not
+ * active, no seat on the reach) says nothing about the co-signer, who is billed
+ * where it can carry it: a member nobody backs buying from an established
+ * seller is a trade the ledger makes. The co-signer's own dry run counts this
+ * device's signature from the pool and gives the verdict (`checkPending`).
+ */
+export const BILLED_TO_COSIGNER_CODES: readonly string[] = ['ET-BND-001', 'ET-BND-004', 'ET-BND-005', 'ET-BND-006'];
+
+/**
+ * The refusals that are a signature still to come: the signer a transition
+ * asks for, and the new device a rotation parks its key for (`ET-ROT-008`),
+ * which co-signs through the pending pool like any other party.
+ */
+export const AWAITING_COSIGN_CODES: readonly string[] = [AWAITING_COSIGN_CODE, 'ET-ROT-008'];
+
+export interface CheckVerdict {
+    ok: boolean;
+    code?: string;
+    /** The node could say nothing past this device's half: a co-signer
+     *  this device cannot sign for has not signed yet. `ok` is true. */
+    awaitingCosign?: boolean;
+    /** What a sale books as the ledger would book it now, where the node
+     *  served it to this caller (`CheckResult.booked`): the payment line's
+     *  exact cover and IOU (`trade.ts::paymentLine`). */
+    booked?: api.BookedView;
+}
+
+/** Read a dry run's answer for a draft `allSigned` says is (or is not)
+ *  signed by every party it needs: a signature still to come, or a billing
+ *  refusal the co-signer may lift, reads as waiting where somebody is. */
+export function readVerdict(res: { ok?: boolean; code?: string; booked?: api.BookedView }, allSigned: boolean): CheckVerdict {
+    const waits = (code: string) => AWAITING_COSIGN_CODES.includes(code) || BILLED_TO_COSIGNER_CODES.includes(code);
+    if (res.ok === false && res.code !== undefined && waits(res.code) && !allSigned) {
+        return { ok: true, awaitingCosign: true };
     }
+    return res.booked ? { ok: res.ok !== false, code: res.code, booked: res.booked } : { ok: res.ok !== false, code: res.code };
+}
+
+/**
+ * The envelope a dry run is sent as: one claimed key per required party, in
+ * the plan's order, and NO signatures.
+ *
+ * **A signature sent to a dry run is a signature the node holds**, and it is
+ * as good as the one `/tx` takes: a draft the dry run refused would sit, signed,
+ * with a node that could submit it the day it would pass — after the member
+ * was told it had failed — and a signed throwaway nonce is a second valid copy
+ * of the same trade. So the node counts only the caller's own keys here (and,
+ * for a pending entry, the signatures its pool already holds), and
+ * `allSigned` says whether the caller alone covers every party the draft
+ * names; where it does not, `ET-MEM-003` is somebody else's signature still to
+ * come (`readVerdict`).
+ *
+ * `null` when some party's key is not known here.
+ */
+function dryRunEnvelope(
+    tx: api.Tx | Record<string, unknown>,
+    required: api.Party[],
+    nonce: number[],
+    notAfterEpoch: number,
+): { envelope: api.SignedTx; allSigned: boolean } | null {
+    const keyOf = get(memberKeyOf);
+    const me = get(currentActorId);
+    const signers: number[][] = [];
+    let allSigned = true;
+    for (const party of required) {
+        const secret = heldSecretOfParty(party);
+        if (!('Member' in party && party.Member === me)) allSigned = false;
+        if (secret) {
+            signers.push(derivePublicKey(secret));
+        } else if ('Key' in party) {
+            // A party named by KEY already IS its own claimed key — that is
+            // the whole of what naming a key says, and it is the case a
+            // newcomer's first trade is in.
+            signers.push(party.Key);
+        } else {
+            const hex = keyOf(party.Member);
+            if (!hex) return null;
+            signers.push(Array.from(hexToBytes(hex)));
+        }
+    }
+    return {
+        envelope: { tx: tx as Record<string, unknown>, nonce, not_after_epoch: notAfterEpoch, signers, signatures: [] },
+        allSigned,
+    };
+}
+
+/**
+ * Dry-run a plan against current state, as the caller, before dispatching it.
+ *
+ * A draft that still needs somebody else's signature answers
+ * `awaitingCosign` (see `readVerdict`): the node says nothing about it past
+ * this device's half, so the co-signer's own device runs the rest.
+ */
+export async function precheck(plan: api.TxPlan): Promise<CheckVerdict> {
+    const base = get(activeBase);
     try {
-        // The dry-run's own outcome doesn't depend on WHICH valid nonce is
-        // used (`checkTx` trusts the claimed signers; it never verifies a
-        // signature), only on the window being legal — so a fresh one here
-        // is fine; this is never the envelope anything actually signs.
-        return await api.checkTx(base, {
-            tx: plan.tx,
-            nonce: randomNonce(),
-            not_after_epoch: defaultNotAfterEpoch(),
-            signers: claimed,
-            signatures: [],
-        });
+        // A throwaway, unsigned envelope: the verdict does not depend on
+        // WHICH valid nonce is used, only on the window being legal.
+        const nonce = randomNonce();
+        const notAfterEpoch = defaultNotAfterEpoch();
+        const draft = dryRunEnvelope(plan.tx, distinctParties(plan.signers), nonce, notAfterEpoch);
+        if (!draft) return { ok: true }; // a key unknown here: defer to send()'s own check
+        return readVerdict(await api.checkTx(base, draft.envelope), draft.allSigned);
     } catch {
         return { ok: true };
     }
@@ -329,10 +610,18 @@ export async function precheck(plan: api.TxPlan): Promise<{ ok: boolean; code?: 
  * and a second copy in TypeScript would drift the first time it moved.
  *
  * Cached by transition CLASS, not by plan: `bond_multiple` switches on the
- * transaction variant alone, so every `Accept` quotes the same amount
- * whatever the form currently holds. That makes this one request per action
- * page instead of one per keystroke, and it stays correct because the cache
- * key is exactly what the schedule itself keys on.
+ * transaction variant, so every `Extend` quotes the same amount whatever the
+ * form currently holds. That makes this one request per action page instead
+ * of one per keystroke, and it stays correct because the cache key is exactly
+ * what the schedule itself keys on.
+ *
+ * **Except a `Sale`, which is priced by the BOOK.** A sale that only nets what
+ * its seller owes its buyer by IOU is a free repayment, one paid from the
+ * buyer's balance that only pays the seller's debts down is free too, and any
+ * other is bonded (`sale::repays`, `sale::pays_down`); nothing on the wire
+ * says which: the node reads the rows and the balance. So a sale is quoted on the plan as it stands, under
+ * the class this device reads it as (`bondClass`), and never cached — a cached
+ * figure would be the book's at another moment, or another pair's.
  *
  * `bond_unit` joins the key because the quoted amount is `multiple *
  * bond_unit`, and the unit does move — on a redenomination, or on a
@@ -345,12 +634,56 @@ export async function precheck(plan: api.TxPlan): Promise<{ ok: boolean; code?: 
  */
 const bondQuotes = new Map<string, api.TxBondView>();
 
-export async function quoteBond(plan: api.TxPlan): Promise<api.TxBondView | null> {
-    const cls = Object.keys(plan.tx)[0];
+/**
+ * The keys a trade names as parties, in hex: the parties that may have no
+ * row, so that signing it seats one. Empty for anything but a trade.
+ */
+export function namedKeys(tx: api.Tx | Record<string, any>): string[] {
+    const kind = Object.keys(tx ?? {})[0];
+    const b = kind ? (tx as Record<string, any>)[kind] ?? {} : {};
+    const parties = kind === 'Sale' ? [b.seller, b.buyer] : [];
+    return parties
+        .filter((p): p is api.Party => !!p && typeof p === 'object' && 'Key' in p && Array.isArray(p.Key))
+        .map((p) => api.partyKeyHex(p) as string);
+}
+
+/**
+ * The class a page's notice re-quotes on: the variant, for a `Sale` whether
+ * the page reads it as a repayment (`lib/repay.ts`), which the page passes
+ * because only it holds the rows, and the keys a trade names. **Whether the
+ * allowance can apply is a fact about WHICH key**: it cannot where the key
+ * has no row, since the trade seats one (`bond::allowance_applies`), so a
+ * quote taken for one counterparty is not the quote for the next. A notice
+ * asks again when this moves.
+ */
+export function bondClass(tx: api.Tx, repayment = false): string | null {
+    const kind = Object.keys(tx)[0];
+    if (!kind) return null;
+    const base = kind === 'Sale' && repayment ? 'Sale:repay' : kind;
+    const keys = namedKeys(tx);
+    return keys.length === 0 ? base : `${base}+${keys.join('+')}`;
+}
+
+/**
+ * What a notice re-quotes on: the class, and for a sale priced on the book
+ * (`buyform.ts::pricedOnBook`) its amount too, since whether `pays_down`
+ * waives the bond turns on how much the seller still owes against it.
+ */
+export function quoteKey(tx: api.Tx, repayment = false, onBook = false): string | null {
+    const cls = bondClass(tx, repayment);
+    if (cls === null || !onBook || !('Sale' in tx)) return cls;
+    return `${cls}#${(tx as Record<string, any>).Sale?.amount}`;
+}
+
+export async function quoteBond(plan: api.TxPlan, repayment = false): Promise<api.TxBondView | null> {
+    const cls = bondClass(plan.tx, repayment);
     if (!cls) return null;
     const unit = get(paramsView)?.bond_unit;
     const key = `${cls}@${unit ?? '?'}`;
-    const hit = bondQuotes.get(key);
+    // A sale's price reads the book, and a draft naming a key reads whether
+    // that key has a row, so neither is served from the cache.
+    const cacheable = !cls.startsWith('Sale') && namedKeys(plan.tx).length === 0;
+    const hit = cacheable ? bondQuotes.get(key) : undefined;
     if (hit) return hit;
     const base = get(activeBase);
     try {
@@ -358,15 +691,25 @@ export async function quoteBond(plan: api.TxPlan): Promise<api.TxBondView | null
         // rightly be rejected, and the bond is quoted on the rejection paths
         // too precisely so the cost can be shown while the form is still
         // being filled. Only `bond` is read.
+        //
+        // **Named as this member, unsigned.** The node serves whether the
+        // allowance can apply at all only to a PARTY to the draft — a caller
+        // one of whose keys the envelope claims (`views::check_tx`). A quote
+        // naming nobody is answered without it, and a trade opening an
+        // account then reads as "free" from a full allowance the gate never
+        // consults for it. The caller's own key is counted as a signer
+        // without a signature, and nobody else's is claimed.
+        const me = get(currentActorId);
+        const secret = me === null ? null : heldSecret(me);
         const res = await api.checkTx(base, {
             tx: plan.tx,
             nonce: randomNonce(),
             not_after_epoch: defaultNotAfterEpoch(),
-            signers: [],
+            signers: secret ? [derivePublicKey(secret)] : [],
             signatures: [],
         });
         if (!res.bond) return null;
-        bondQuotes.set(key, res.bond);
+        if (cacheable) bondQuotes.set(key, res.bond);
         return res.bond;
     } catch {
         return null;
@@ -379,6 +722,12 @@ export async function quoteBond(plan: api.TxPlan): Promise<api.TxBondView | null
  * toast says which). Returns false on rejection or transport failure.
  */
 export async function send(plan: api.TxPlan): Promise<boolean> {
+    try {
+        requireConfirmedSeller('Sale' in plan.tx, plan.sellerConfirmed);
+    } catch (e) {
+        transportError(e);
+        return false;
+    }
     const base = get(activeBase);
 
     const t = get(_);
@@ -395,51 +744,6 @@ export async function send(plan: api.TxPlan): Promise<boolean> {
         return false;
     }
     try {
-        // Dry-run with every required member's claimed on-ledger key, so
-        // state-machine rejections surface before anything is parked. Uses
-        // a throwaway nonce/window — see `precheck`'s comment; this is not
-        // the envelope that gets signed below.
-        const keyOf = get(memberKeyOf);
-        const claimed: number[][] = [];
-        let allKnown = true;
-        for (const party of required) {
-            if ('Key' in party) {
-                claimed.push(party.Key);
-                continue;
-            }
-            const hex = keyOf(party.Member);
-            const seed = heldSeedOfParty(party);
-            if (hex) claimed.push(Array.from(hexToBytes(hex)));
-            else if (seed) claimed.push(derivePublicKey(seed));
-            else allKnown = false;
-        }
-        if (allKnown) {
-            const chk = await api.checkTx(base, {
-                tx: plan.tx,
-                nonce: randomNonce(),
-                not_after_epoch: defaultNotAfterEpoch(),
-                signers: claimed,
-                signatures: [],
-            });
-            // `ok` ABSENT is not a rejection: the node answered with the
-            // public bond quote only because it did not recognize this
-            // caller as a party to its own draft — the viewer proof was
-            // missing or resolved to nobody (locked or stale vault, actor
-            // whose seed this device no longer decrypts). Every action fails
-            // that way at once, so name the actual problem instead of
-            // reporting a state-machine verdict that never happened.
-            if (chk.ok === undefined) {
-                errorStore.pushError(
-                    t('requests.noViewerProof', {
-                        default:
-                            'The ledger could not verify who you are: this device is not holding your identity key right now. Restore your identity from its recovery phrase and retry.',
-                    }),
-                );
-                return false;
-            }
-            if (!chk.ok) throw new api.TxRejectedError(chk.code ?? 'ET-UNKNOWN');
-        }
-
         // The nonce and validity window are fixed exactly ONCE, right
         // here, for this whole signing intent — direct or pending. Every
         // signature below (this device's own, and any co-signer's added
@@ -453,10 +757,46 @@ export async function send(plan: api.TxPlan): Promise<boolean> {
         const notAfterEpoch = defaultNotAfterEpoch();
         const digest = digestFor(plan.tx, nonce, notAfterEpoch);
 
+        // Dry-run this envelope, unsigned (`dryRunEnvelope` says why), so
+        // state-machine rejections surface before anything is parked. The
+        // node executes as the caller: a co-signer who has not signed is
+        // `ET-MEM-003`, which is the reason an entry is parked or the
+        // signatures this device adds below, not a refusal (`readVerdict`).
+        // **A crank requires nobody's signature**, so the node tells nobody
+        // but a validator its dry run's outcome: it is sent, and its commit
+        // is watched, which `/tx/outcome` answers anybody.
+        const draft = required.length === 0 ? null : dryRunEnvelope(plan.tx, required, nonce, notAfterEpoch);
+        if (draft) {
+            const chk = await api.checkTx(base, draft.envelope);
+            // `ok` ABSENT is not a rejection: the node answered with the
+            // public bond quote only because it did not recognize this
+            // caller as a party to its own draft — the viewer proof was
+            // missing or resolved to nobody (locked or stale vault, actor
+            // whose secret this device no longer decrypts). Every action fails
+            // that way at once, so name the actual problem instead of
+            // reporting a state-machine verdict that never happened.
+            if (chk.ok === undefined) {
+                errorStore.pushError(
+                    t('requests.noViewerProof', {
+                        default:
+                            'The ledger could not verify who you are: this device is not holding your identity key right now. Restore your identity from its recovery phrase and retry.',
+                    }),
+                );
+                return false;
+            }
+            const verdict = readVerdict(chk, draft.allSigned);
+            if (!verdict.ok) throw new api.TxRejectedError(verdict.code ?? 'ET-UNKNOWN');
+        }
+
         if (route === 'direct') {
-            const signed = api.signPlanWithDigest({ tx: plan.tx, signers: held }, digest, nonce, notAfterEpoch, seedOfParty);
+            const signed = api.signPlanWithDigest({ tx: plan.tx, signers: held }, digest, nonce, notAfterEpoch, secretOfParty);
             const res = await api.submitTx(base, signed);
-            if (!res.queued) throw new api.TxRejectedError('ET-SIG-001');
+            // Refused at the ingress, said as the screen that refused it; an
+            // envelope the node holds already is on its way all the same.
+            if (!res.queued && res.refused !== INGRESS_DUPLICATE) {
+                errorStore.pushError(notQueuedMessage(res.refused));
+                return false;
+            }
             // Queued is not committed. The node keys the commit outcome on a
             // hash the client cannot reproduce, so it hands it back, and this
             // is where a refusal at commit — a replay, a window that closed, a
@@ -470,20 +810,25 @@ export async function send(plan: api.TxPlan): Promise<boolean> {
         // Pending route: contribute the signatures this device can make.
         let completed = false;
         for (const party of held) {
-            const seed = heldSeedOfParty(party)!;
+            const secret = heldSecretOfParty(party)!;
             const r = await api.pendingSign(base, {
                 tx: plan.tx,
                 nonce,
                 not_after_epoch: notAfterEpoch,
                 required,
                 min_sigs: minSigs,
-                signer: derivePublicKey(seed),
-                signature: signDigest(digest, seed),
+                signer: derivePublicKey(secret),
+                signature: signDigest(digest, secret),
             });
             if (!r.ok) throw new Error(r.error ?? 'pending sign refused');
             if (r.completed) {
                 completed = true;
-                if (r.hash) void watchOutcome(r.hash);
+                // The dry run above already spoke for this envelope, so a
+                // drop at the ingress is reported without a second one.
+                if (!(await completionOnItsWay(base, r, null))) {
+                    refreshSoon();
+                    return false;
+                }
             }
         }
         refreshSoon();
@@ -516,19 +861,20 @@ export async function send(plan: api.TxPlan): Promise<boolean> {
  * actor id to resolve. The envelope rule holds identically — the nonce and window come off
  * the entry, never from here, or this signature would cover a different
  * envelope than the initiator's and the two would never converge on one
- * digest.
+ * digest. `sellerConfirmed` is read as `signPending` reads it.
  */
-export async function signPendingAsKey(entry: api.PendingEntryView, seed: Uint8Array): Promise<boolean> {
-    const base = get(activeBase);
+export async function signPendingAsKey(entry: api.PendingEntryView, secret: Uint8Array, sellerConfirmed?: boolean): Promise<boolean> {
+    const base = pendingHome(entry.digest);
     try {
+        requireConfirmedSeller(oppositeOf(entry.tx, api.asKey(derivePublicKey(secret)))?.seller === true, sellerConfirmed);
         const r = await api.pendingSign(base, {
             tx: entry.tx,
             nonce: entry.nonce,
             not_after_epoch: entry.not_after_epoch,
             required: entry.required,
             min_sigs: entry.min_sigs,
-            signer: derivePublicKey(seed),
-            signature: signDigest(digestOfPending(entry), seed),
+            signer: derivePublicKey(secret),
+            signature: signDigest(digestOfPending(entry), secret),
         });
         if (!r.ok) {
             errorStore.pushError(r.error ?? 'refused');
@@ -536,10 +882,11 @@ export async function signPendingAsKey(entry: api.PendingEntryView, seed: Uint8A
         }
         // The signature that completes the request is the one that puts the
         // envelope on its way, so this device is the one that learns whether
-        // it then committed.
-        if (r.completed && r.hash) void watchOutcome(r.hash);
+        // it then committed — or was never queued. A key has no member to
+        // dry-run as, so a drop is reported without a code.
+        const onItsWay = await completionOnItsWay(base, r, null);
         refreshSoon();
-        return true;
+        return onItsWay;
     } catch (e) {
         transportError(e);
         return false;
@@ -552,13 +899,16 @@ export async function signPendingAsKey(entry: api.PendingEntryView, seed: Uint8A
  * party has — which is also why the node's decline path resolves parties
  * rather than members.
  */
-export async function declinePendingAsKey(entry: api.PendingEntryView, seed: Uint8Array): Promise<boolean> {
-    const base = get(activeBase);
+export async function declinePendingAsKey(entry: api.PendingEntryView, secret: Uint8Array): Promise<boolean> {
+    const base = pendingHome(entry.digest);
     try {
+        // Over the digest this device computed, as a signature is
+        // (`declinePending` says why).
+        const digest = toHex(digestOfPending(entry));
         const r = await api.pendingDecline(base, {
-            digest: entry.digest,
-            signer: derivePublicKey(seed),
-            signature: signDigest(declineMessage(entry.digest), seed),
+            digest,
+            signer: derivePublicKey(secret),
+            signature: signDigest(declineMessage(digest), secret),
         });
         if (!r.ok) {
             errorStore.pushError('refused');
@@ -575,27 +925,115 @@ export async function declinePendingAsKey(entry: api.PendingEntryView, seed: Uin
 // ------------------------------------------------- pending-pool actions ----
 
 /**
+ * **A signature that completes a request is not a transaction on its way.**
+ *
+ * The node assembles the envelope and pushes it through the same ingress `/tx`
+ * does (`driver::pending_sign`), which may drop it — the bond screen, the
+ * authorisation screen, a rate limit — and answers `queued: false`. The entry
+ * has left the pool by then, so a completing signer told "done" has signed a
+ * trade nothing will record, and `watchOutcome` never hears of it: an
+ * envelope that was never queued has no outcome. The acceptance rule signs
+ * through this path while nobody watches.
+ *
+ * So a completion the node did not queue is said as the screen that refused
+ * it, where the node names one (`refused`). Otherwise it is asked twice before
+ * it is called a failure: its outcome, since a duplicate of an envelope
+ * already queued is on its way after all; then `recheck`, whose code names
+ * the refusal where this device's half is what the ledger refuses. Anything
+ * else is said plainly. `queued` absent (a node that does not report it) is
+ * taken at its word.
+ */
+export async function completionOnItsWay(
+    base: string,
+    r: { completed?: boolean; queued?: boolean; refused?: string; hash?: string | null },
+    recheck: (() => Promise<CheckVerdict>) | null,
+): Promise<boolean> {
+    if (!r.completed) return true;
+    if (r.queued !== false) {
+        if (r.hash) void watchOutcome(r.hash);
+        return true;
+    }
+    if (r.refused && r.refused !== INGRESS_DUPLICATE) {
+        errorStore.pushError(rejectionMessage(r.refused));
+        return false;
+    }
+    if (r.hash) {
+        try {
+            const out = await api.txOutcome(base, r.hash);
+            if (out.status === 'pending' || out.status === 'ok') {
+                if (out.status === 'pending') void watchOutcome(r.hash);
+                return true;
+            }
+            if (out.status === 'rejected') {
+                errorStore.pushError(rejectionMessage(out.code ?? 'ET-UNKNOWN'));
+                return false;
+            }
+        } catch {
+            // Unreachable is not an answer: the check below still is one.
+        }
+    }
+    let verdict: CheckVerdict | null = null;
+    try {
+        verdict = recheck ? await recheck() : null;
+    } catch {
+        verdict = null;
+    }
+    // `ET-MEM-003` names nothing here: the completed entry left the pool with
+    // the co-signatures in it, so a dry run now counts only this device's.
+    const t = get(_);
+    errorStore.pushError(
+        verdict && !verdict.ok && verdict.code && !AWAITING_COSIGN_CODES.includes(verdict.code)
+            ? rejectionMessage(verdict.code)
+            : t('requests.notQueued', {
+                  default:
+                      'Your signature completed this request, but the node did not take the transaction for the ledger, so nothing was recorded. It has left the queue and has to be sent again.',
+              }),
+    );
+    return false;
+}
+
+/**
  * Co-sign a request that awaits the current actor. `nonce`/
  * `not_after_epoch` come from the entry itself — fixed by whoever opened
  * it — NEVER regenerated here. The node recomputes the digest it checks
  * this signature against from these exact fields; a co-signer that
  * invented its own would sign a different envelope than the initiator did,
  * and the pool entry would never reach its signature threshold.
+ *
+ * `sellerConfirmed` is whether the validators named the seller, for a request
+ * that has this member PAY one (`counterparty.ts::oppositeOf`); it is asked of
+ * no other.
  */
-export async function signPending(entry: api.PendingEntryView): Promise<boolean> {
+export async function signPending(entry: api.PendingEntryView, sellerConfirmed?: boolean): Promise<boolean> {
     const me = get(currentActorId);
-    if (me === null || !holdsSeed(me)) return false;
-    const base = get(activeBase);
-    const seed = heldSeed(me)!;
+    if (me === null || !holdsSecret(me)) return false;
+    // Where the other party's signature already is (`node.ts::pendingHome`).
+    const base = pendingHome(entry.digest);
+    const secret = heldSecret(me)!;
     try {
+        // **A request that has this member pay a seller names that seller by
+        // id**, and the id's address on screen is the node's word until the
+        // validators signed it: signed only for a seller they named
+        // (`requireConfirmedSeller`), as a purchase the member opened is.
+        requireConfirmedSeller(oppositeOf(entry.tx, api.asMember(me))?.seller === true, sellerConfirmed);
+        // **A signature on an entry that can never pass is a signature lost.**
+        // The pool takes it, completes the envelope and queues it, and the
+        // node drops it at proposal with no refusal to report: so the entry's
+        // own window is read against the served epoch first (no round trip),
+        // and a request nothing later can mend is refused here, out loud.
+        const refusal = envelopeRefusal(entry, get(networkView)?.epoch);
+        if (refusal !== null) {
+            errorStore.pushError(rejectionMessage(refusal));
+            return false;
+        }
         const r = await api.pendingSign(base, {
             tx: entry.tx,
             nonce: entry.nonce,
             not_after_epoch: entry.not_after_epoch,
             required: entry.required,
             min_sigs: entry.min_sigs,
-            signer: derivePublicKey(seed),
-            signature: signDigest(digestOfPending(entry), seed),
+            signer: derivePublicKey(secret),
+            signature: signDigest(digestOfPending(entry), secret),
         });
         if (!r.ok) {
             errorStore.pushError(r.error ?? 'refused');
@@ -603,10 +1041,10 @@ export async function signPending(entry: api.PendingEntryView): Promise<boolean>
         }
         // The signature that completes the request is the one that puts the
         // envelope on its way, so this device is the one that learns whether
-        // it then committed.
-        if (r.completed && r.hash) void watchOutcome(r.hash);
+        // it then committed — or was never queued at all.
+        const onItsWay = await completionOnItsWay(base, r, () => checkPending(entry));
         refreshSoon();
-        return true;
+        return onItsWay;
     } catch (e) {
         transportError(e);
         return false;
@@ -624,22 +1062,91 @@ export async function signPending(entry: api.PendingEntryView): Promise<boolean>
  * encoding of the signed envelope, which this client does not reproduce — and
  * hands the hash back from `/tx` and from a completing `/pending/sign`, so
  * every path that puts an envelope on its way calls this with it.
+ *
+ * **A watcher is stopped by `signal` or by `stopWatchingOutcomes`, and never
+ * rejects**: every caller starts it without waiting (`void watchOutcome(…)`),
+ * so a throw has nobody to reach and is an unhandled rejection. Stopped, it
+ * asks nothing more, its pause ends at once, and an answer still in flight —
+ * whatever it is, a failure included — is read by nobody.
  */
-export async function watchOutcome(hashHex: string, tries = 10, intervalMs = 500): Promise<void> {
+export async function watchOutcome(
+    hashHex: string,
+    tries = 10,
+    intervalMs = 500,
+    signal?: AbortSignal,
+): Promise<void> {
+    const own = new AbortController();
+    const stop = () => own.abort();
+    if (signal?.aborted) own.abort();
+    signal?.addEventListener('abort', stop, { once: true });
+    watchers.add(own);
+    try {
+        const base = get(activeBase);
+        for (let i = 0; i < tries && !own.signal.aborted; i++) {
+            let out: api.TxOutcomeView | undefined;
+            try {
+                out = await api.txOutcome(base, hashHex);
+            } catch {
+                return;
+            }
+            if (own.signal.aborted || !out) return;
+            if (out.status === 'rejected') {
+                errorStore.pushError(rejectionMessage(out.code ?? 'ET-UNKNOWN'));
+                return;
+            }
+            if (out.status === 'ok' || out.status === 'unknown') return;
+            await pause(intervalMs, own.signal);
+        }
+    } catch {
+        // Nobody waits on a watcher: see above.
+    } finally {
+        watchers.delete(own);
+        signal?.removeEventListener('abort', stop);
+    }
+}
+
+/** Every `watchOutcome` still polling. */
+const watchers = new Set<AbortController>();
+
+/**
+ * Stop every `watchOutcome` still polling, including those started inside
+ * another call (a completed request, a submission) that hold no signal of
+ * their own.
+ */
+export function stopWatchingOutcomes(): void {
+    for (const watcher of watchers) watcher.abort();
+    watchers.clear();
+}
+
+/** `ms` of waiting that ends early, and never in a rejection, once `signal` aborts. */
+function pause(ms: number, signal: AbortSignal): Promise<void> {
+    return new Promise((resolve) => {
+        if (signal.aborted) return resolve();
+        const done = () => {
+            clearTimeout(timer);
+            signal.removeEventListener('abort', done);
+            resolve();
+        };
+        const timer = setTimeout(done, ms);
+        signal.addEventListener('abort', done, { once: true });
+    });
+}
+
+/**
+ * **What the reading node knows of an envelope, asked by the digest its
+ * signers signed** (`SignedTx::id`, which the node keys outcomes on beside the
+ * hash): `null` when it does not answer. A co-signer that did not submit has
+ * no hash, and the digest is the one name for the envelope it computed itself.
+ * Asked of the node the stores are read from, since what the answer is used
+ * for is whether those stores already show the trade (`autosign.ts::settleGrants`).
+ */
+export async function outcomeOf(digestHex: string): Promise<api.TxOutcomeStatus | null> {
     const base = get(activeBase);
-    for (let i = 0; i < tries; i++) {
-        let out: api.TxOutcomeView;
-        try {
-            out = await api.txOutcome(base, hashHex);
-        } catch {
-            return;
-        }
-        if (out.status === 'rejected') {
-            errorStore.pushError(rejectionMessage(out.code ?? 'ET-UNKNOWN'));
-            return;
-        }
-        if (out.status === 'ok' || out.status === 'unknown') return;
-        await new Promise((r) => setTimeout(r, intervalMs));
+    if (!base) return null;
+    try {
+        return (await api.txOutcome(base, digestHex)).status;
+    } catch {
+        return null;
     }
 }
 
@@ -659,17 +1166,30 @@ export function declineMessage(digestHex: string): Uint8Array {
     return sha256(bytes);
 }
 
-/** Decline (counterparty) or withdraw (initiator) a pending request. */
+/**
+ * Decline (counterparty) or withdraw (initiator) a pending request.
+ *
+ * **A decline is a signature too, and over the digest this device computed**
+ * (`digestOfPending`), never the one the node served. The node removes the
+ * entry it keys on the digest named, wherever the signer is a party or the
+ * initiator, and gossips the removal: a decline over a served digest is a
+ * blind signature that lets whoever served `{digest: D, tx: junk}` have the
+ * member remove their own request D — their purchase awaiting a seller, a
+ * creditor's repayment, a rotation they must co-sign — on every honest node.
+ * A digest that does not cover the transaction shown is refused here, as a
+ * signature is.
+ */
 export async function declinePending(entry: api.PendingEntryView): Promise<boolean> {
     const me = get(currentActorId);
-    if (me === null || !holdsSeed(me)) return false;
-    const base = get(activeBase);
-    const seed = heldSeed(me)!;
+    if (me === null || !holdsSecret(me)) return false;
+    const base = pendingHome(entry.digest);
+    const secret = heldSecret(me)!;
     try {
+        const digest = toHex(digestOfPending(entry));
         const r = await api.pendingDecline(base, {
-            digest: entry.digest,
-            signer: derivePublicKey(seed),
-            signature: signDigest(declineMessage(entry.digest), seed),
+            digest,
+            signer: derivePublicKey(secret),
+            signature: signDigest(declineMessage(digest), secret),
         });
         refreshSoon();
         return r.ok;
@@ -679,26 +1199,33 @@ export async function declinePending(entry: api.PendingEntryView): Promise<boole
     }
 }
 
-/** Dry-run a pending entry as it would apply now (review aid). */
-export async function checkPending(entry: api.PendingEntryView): Promise<{ ok: boolean; code?: string }> {
+/**
+ * Dry-run a pending entry as it would apply now (review aid).
+ *
+ * The node counts the signatures its pending pool already holds for this
+ * entry's digest, and the caller's own keys. A required party still unsigned
+ * after that is a co-signer the entry is waiting for — `ET-MEM-003` then
+ * reads as that (`readVerdict`), not as a refusal.
+ */
+export async function checkPending(entry: api.PendingEntryView): Promise<CheckVerdict> {
     const base = get(activeBase);
-    const keyOf = get(memberKeyOf);
-    // A party named by KEY is already its own claimed key; a member is looked
-    // up. Either way the dry run needs one key per required party, and a
-    // member whose key this device has not seen defers to `send`'s own check.
-    const claimed = entry.required
-        .map((party) => ('Key' in party ? bytesToHex(Uint8Array.from(party.Key)) : keyOf(party.Member)))
-        .filter((k): k is string => !!k);
-    if (claimed.length !== entry.required.length) return { ok: true };
-    return api.checkTx(base, {
-        tx: entry.tx,
-        // The entry's OWN window — not a fresh default — so an expired
-        // proposal correctly previews as expired rather than as healthy.
-        nonce: entry.nonce,
-        not_after_epoch: entry.not_after_epoch,
-        signers: claimed.map((k) => Array.from(hexToBytes(k))),
-        signatures: [],
-    });
+    // Unsigned by this device: a review aid must not hand the node a
+    // signature the member has not decided to give (`dryRunEnvelope`). The
+    // entry's OWN window — not a fresh default — so an expired proposal
+    // correctly previews as expired rather than as healthy.
+    const draft = dryRunEnvelope(entry.tx, entry.required, entry.nonce, entry.not_after_epoch);
+    // A member whose key this device has not seen defers to `send`'s check.
+    if (!draft) return { ok: true };
+    // Every party is counted if it signed in the pool (the node reads the
+    // pool) or is the caller; anybody else is who the entry still waits for.
+    const me = get(currentActorId);
+    const counted = (p: api.Party) =>
+        entry.signed_by.some((s) => samePartyAsLocal(s, p)) || ('Member' in p && p.Member === me);
+    return readVerdict(await api.checkTx(base, draft.envelope), entry.required.every(counted));
+}
+
+function samePartyAsLocal(a: api.Party, b: api.Party): boolean {
+    return JSON.stringify(a) === JSON.stringify(b);
 }
 
 // ------------------------------------------------- a purchase by hand ------
@@ -713,30 +1240,29 @@ export async function checkPending(entry: api.PendingEntryView): Promise<{ ok: b
  * remembered here; the caller records the code with the outcome it got.
  */
 export async function composeOffer(
-    fields: { lane: OfferLane; seller: api.Party; amount: number; maturityEpochs: number; arb: api.ArbTermsView | null },
-    seed: Uint8Array,
+    fields: { seller: api.Party; amount: number; maturityEpochs: number; arb: api.ArbTermsView | null; sellerConfirmed: boolean },
+    secret: Uint8Array,
 ): Promise<{ open: OpenOffer; offer: Offer } | null> {
     try {
+        requireConfirmedSeller(true, fields.sellerConfirmed);
         const nonce = randomNonce();
         const notAfterEpoch = defaultNotAfterEpoch();
         const chainId = signingChainId();
         const unsigned: Offer = {
             chainId,
-            lane: fields.lane,
             seller: fields.seller,
-            buyerKeyHex: bytesToHex(Uint8Array.from(derivePublicKey(seed))),
+            buyerKeyHex: bytesToHex(Uint8Array.from(derivePublicKey(secret))),
             amount: fields.amount,
             maturityEpochs: fields.maturityEpochs,
-            arb: fields.lane === 'accept' ? fields.arb : null,
+            arb: fields.arb,
             nonce,
             notAfterEpoch,
             signature: [],
         };
         const digest = digestFor(offerTx(unsigned), nonce, notAfterEpoch);
-        const offer: Offer = { ...unsigned, signature: signDigest(digest, seed) };
+        const offer: Offer = { ...unsigned, signature: signDigest(digest, secret) };
         const open: OpenOffer = {
             payload: encodeOffer(offer),
-            lane: fields.lane,
             seller: fields.seller,
             amount: fields.amount,
             maturityEpochs: fields.maturityEpochs,
@@ -767,8 +1293,8 @@ export async function openInvited(offer: Offer, invite: Invite): Promise<'sent' 
             tx: offerTx(offer),
             nonce: offer.nonce,
             not_after_epoch: offer.notAfterEpoch,
-            // The order `tx.sale` / `tx.accept` plans sign in.
-            required: offer.lane === 'sale' ? [offer.seller, buyer] : [buyer, offer.seller],
+            // The order a `tx.sale` plan signs in.
+            required: [offer.seller, buyer],
             min_sigs: 2,
             signer: buyerKey,
             signature: offer.signature,
@@ -783,27 +1309,22 @@ export async function openInvited(offer: Offer, invite: Invite): Promise<'sent' 
     }
 }
 
-/** The claimed signers a scanned code's dry run names, in envelope order. */
-function offerSigners(v: VerifiedOffer, myKey: number[]): number[][] {
-    const buyerKey = Array.from(hexToBytes(v.offer.buyerKeyHex));
-    return v.offer.lane === 'sale' ? [myKey, buyerKey] : [buyerKey, myKey];
-}
-
 /**
  * Dry-run a scanned code as it would apply now. This device is a party to
  * it, so the node answers with a verdict rather than the public bond quote.
+ *
+ * **As the buyer who signed it.** The node executes a dry run as the signers
+ * who signed (`views::counted_signers`), and the buyer's key is nobody's the
+ * caller holds — so their signature from the code rides in `signatures` at
+ * their index (`offerEnvelope`), where the node verifies it over this very
+ * envelope. This device's own slot is left empty: its key is the caller's,
+ * and counts as such.
  */
-export async function checkOffer(v: VerifiedOffer): Promise<{ ok: boolean; code?: string }> {
-    const seed = heldSeedOfParty(v.me);
-    if (!seed) return { ok: true };
+export async function checkOffer(v: VerifiedOffer): Promise<{ ok: boolean; code?: string; booked?: api.BookedView }> {
+    const secret = heldSecretOfParty(v.me);
+    if (!secret) return { ok: true };
     try {
-        return await api.checkTx(get(activeBase), {
-            tx: v.tx as unknown as Record<string, unknown>,
-            nonce: v.offer.nonce,
-            not_after_epoch: v.offer.notAfterEpoch,
-            signers: offerSigners(v, derivePublicKey(seed)),
-            signatures: [],
-        });
+        return await api.checkTx(get(activeBase), offerEnvelope(v, derivePublicKey(secret), []));
     } catch {
         return { ok: true };
     }
@@ -818,8 +1339,8 @@ export async function checkOffer(v: VerifiedOffer): Promise<{ ok: boolean; code?
  */
 export async function acceptOffer(v: VerifiedOffer): Promise<boolean> {
     const t = get(_);
-    const seed = heldSeedOfParty(v.me);
-    if (!seed) {
+    const secret = heldSecretOfParty(v.me);
+    if (!secret) {
         errorStore.pushError(
             t('requests.cannotSign', {
                 default: 'None of the required signatures can be produced on this device.',
@@ -833,8 +1354,11 @@ export async function acceptOffer(v: VerifiedOffer): Promise<boolean> {
         if (chk.ok === false) throw new api.TxRejectedError(chk.code ?? 'ET-UNKNOWN');
         const digest = digestFor(v.tx, v.offer.nonce, v.offer.notAfterEpoch);
         if (toHex(digest) !== v.digestHex) throw new SigningRefused('mismatch');
-        const res = await api.submitTx(base, offerEnvelope(v, derivePublicKey(seed), signDigest(digest, seed)));
-        if (!res.queued) throw new api.TxRejectedError('ET-SIG-001');
+        const res = await api.submitTx(base, offerEnvelope(v, derivePublicKey(secret), signDigest(digest, secret)));
+        if (!res.queued && res.refused !== INGRESS_DUPLICATE) {
+            errorStore.pushError(notQueuedMessage(res.refused));
+            return false;
+        }
         if (res.hash) void watchOutcome(res.hash);
         dropScannedOffer(v.digestHex);
         refreshSoon();
@@ -846,5 +1370,76 @@ export async function acceptOffer(v: VerifiedOffer): Promise<boolean> {
             transportError(e);
         }
         return false;
+    }
+}
+
+// ------------------------------------------------ codes the ledger decided --
+
+/** The last sweep, so a poll every second asks the nodes every ten. */
+let lastSettle = 0;
+let settling = false;
+
+/**
+ * **Retire the codes this device showed once their trade is decided.** A
+ * code is a purchase the buyer signed and the seller completes on their own
+ * device, so the node never told this one anything: the code stayed under
+ * "Codes you have shown" after the trade sat in the history. Each open code's
+ * digest — the one its buyer signed, which the node keys the outcome on —
+ * is asked of every node this device reads from, and a decided answer
+ * retires the code and says so: signed and in the history, or refused by
+ * the ledger with its reason. "unknown" from a node that forgot (its window
+ * is bounded and in memory) is not a decision, so the next node is asked.
+ */
+export async function settleOpenOffers(nameOf: (seller: api.Party) => string, now = Date.now()): Promise<void> {
+    if (settling || now - lastSettle < 10_000 || get(myOffers).length === 0) return;
+    settling = true;
+    lastSettle = now;
+    try {
+        const out = get(distrustedNodes).map((d) => d.url);
+        const bases = [get(activeBase), ...get(networkNodes)].filter((b, i, all) => !!b && !out.includes(b) && all.indexOf(b) === i);
+        const answers = new Map<string, OfferOutcome>();
+        const ask = async (digestHex: string): Promise<OfferOutcome | undefined> => {
+            for (const base of bases) {
+                try {
+                    const o = (await api.txOutcome(base, digestHex)) as OfferOutcome;
+                    if (o.status === 'ok' || o.status === 'rejected') return o;
+                } catch {
+                    // A node that does not answer is not a decision either.
+                }
+            }
+            return undefined;
+        };
+        for (const o of get(myOffers)) {
+            const digest = offerDigestHex(o);
+            if (digest && !answers.has(digest)) {
+                const a = await ask(digest);
+                if (a) answers.set(digest, a);
+            }
+        }
+        for (const { offer, outcome } of settledOffers(get(myOffers), (d) => answers.get(d))) {
+            forgetOffer(offer.payload);
+            const seller = nameOf(offer.seller);
+            const amount = formatNumber(offer.amount);
+            if (outcome.status === 'ok') {
+                errorStore.pushError(
+                    get(_)('offers.signed', {
+                        values: { seller, amount },
+                        default: `${seller} signed your purchase of ${amount}: it is in your history now.`,
+                    }),
+                    'warning',
+                );
+            } else {
+                const reason = rejectionMessage((outcome.status === 'rejected' && outcome.code) || 'ET-UNKNOWN');
+                errorStore.pushError(
+                    get(_)('offers.refused', {
+                        values: { seller, amount, reason },
+                        default: `${seller} signed your purchase of ${amount}, but the ledger refused it: ${reason}`,
+                    }),
+                );
+            }
+        }
+        if (answers.size > 0) refreshSoon();
+    } finally {
+        settling = false;
     }
 }

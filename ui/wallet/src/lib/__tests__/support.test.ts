@@ -1,134 +1,134 @@
+/**
+ * **A listing is shares of the proceeds**, and the editor refuses what the
+ * ledger would refuse (`apply::list_beneficiaries`): each share a fraction in
+ * (0, 1], the shares summing to at most one the way the ledger sums them,
+ * never the supporter itself, at most `MAX_BENEFICIARIES` of them.
+ *
+ * The limits are pinned by READING the Rust source, the way
+ * `error-codes.test.ts` reads `errors.rs`: a copied number is pinned to
+ * whatever was last pasted.
+ */
+
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import { describe, expect, it } from 'vitest';
 
-import type { ContractView, MemberDetail, SupportEdgeView } from '../api';
-import { drainReach, reachBySupporter, supportPrompt } from '../support';
+import { keptShare, listingEntries, MAX_BENEFICIARIES, shareProblem } from '../support';
 
-const owe = (id: number, outstanding: number, status: ContractView['status'] = 'active'): ContractView => ({
-    id,
-    outstanding,
-    original: outstanding,
-    status,
-    maturity_epoch: 100,
-    created_epoch: 1, accepted_epoch: 1,
-    insured: true,
+const HERE = dirname(fileURLToPath(import.meta.url));
+const APPLY_RS = join(HERE, '..', '..', '..', '..', '..', 'crates', 'state', 'src', 'apply', 'contracts.rs');
+
+/** The ledger's own check: per member, ascending id, in `f64`. */
+function ledgerAccepts(entries: [number, number][], supporter: number): boolean {
+    if (entries.length > MAX_BENEFICIARIES) return false;
+    const list = new Map<number, number>();
+    for (const [b, w] of entries) {
+        if (!Number.isFinite(w) || w <= 0 || w > 1 || b === supporter) return false;
+        list.set(b, (list.get(b) ?? 0) + w);
+    }
+    let sum = 0;
+    for (const id of [...list.keys()].sort((a, b) => a - b)) sum += list.get(id)!;
+    return sum <= 1;
+}
+
+describe('the rules a listing is held to', () => {
+    it('are the ledger’s own', () => {
+        const src = readFileSync(APPLY_RS, 'utf8');
+        const body = src.slice(src.indexOf('fn list_beneficiaries('), src.indexOf('fn arb_attest('));
+        expect(body, 'list_beneficiaries is no longer where this reads it').not.toBe('');
+        expect(body).toContain(`entries.len() > ${MAX_BENEFICIARIES}`);
+        // Each share in (0, 1], never the supporter, and the sum at most one.
+        expect(body).toMatch(/w <= 0\.0 \|\| w > 1\.0 \|\| b == supporter/);
+        expect(body).toMatch(/sum::<f64>\(\) > 1\.0/);
+    });
+
+    it('take a listing of shares that sum to at most one', () => {
+        expect(shareProblem([[3, 0.25], [9, 0.75]], 7)).toBeNull();
+        expect(shareProblem([[3, 1]], 7)).toBeNull();
+        expect(shareProblem([], 7)).toBeNull();
+    });
+
+    it('refuse a share naming the supporter: what is not shared stays with it already', () => {
+        expect(shareProblem([[7, 0.5]], 7)).toBe('self');
+    });
+
+    it('refuse a share that is not a fraction in (0, 1]', () => {
+        expect(shareProblem([[3, 0]], 7)).toBe('bad-share');
+        expect(shareProblem([[3, -0.1]], 7)).toBe('bad-share');
+        expect(shareProblem([[3, 1.01]], 7)).toBe('bad-share');
+        expect(shareProblem([[3, Number.NaN]], 7)).toBe('bad-share');
+    });
+
+    it('refuse shares that sum to more than one, the same member counted once', () => {
+        expect(shareProblem([[3, 0.6], [9, 0.5]], 7)).toBe('over');
+        // Two entries for one member are summed, as the ledger sums them.
+        expect(shareProblem([[3, 0.6], [3, 0.6]], 7)).toBe('over');
+    });
+
+    it('refuse a listing longer than one may hold', () => {
+        const many = Array.from({ length: MAX_BENEFICIARIES + 1 }, (_, i): [number, number] => [100 + i, 0.001]);
+        expect(shareProblem(many, 7)).toBe('too-many');
+        expect(shareProblem(many.slice(1), 7)).toBeNull();
+    });
 });
 
-describe('drainReach — the ledger rule the page has to mirror', () => {
-    it('takes the oldest obligations first, exactly as the cascade walks them', () => {
-        const r = drainReach(150, [owe(3, 100), owe(1, 80), owe(2, 60)]);
-        // 80 (id 1) + 60 (id 2) + 10 of id 3.
-        expect(r.contracts).toEqual([1, 2, 3]);
-        expect(r.clears).toBeCloseTo(150, 9);
-        expect(r.routed).toBe(true);
+/**
+ * **What the editor sends.** It shows the member's own row — what they keep —
+ * beside the others, and sends only the others, in ascending id, above the
+ * floor. Rounded shares that total one on screen can total a hair more in
+ * `f64`; the largest gives it up, so the ledger never refuses a listing for
+ * its rounding.
+ */
+describe('the entries a listing is sent as', () => {
+    it('leave out the supporter’s own row and anything at the floor', () => {
+        const rows = [
+            { member: 7, share: 0.5 },
+            { member: 9, share: 0.3 },
+            { member: 3, share: 0.2 },
+            { member: 4, share: 0 },
+        ];
+        expect(listingEntries(rows, 7, 0.00005)).toEqual([
+            [3, 0.2],
+            [9, 0.3],
+        ]);
     });
 
-    it('stops at the cap rather than at the book', () => {
-        const r = drainReach(50, [owe(1, 400)]);
-        expect(r.clears).toBeCloseTo(50, 9);
-        expect(r.contracts).toEqual([1]);
+    it('are never refused for their rounding when they give everything away', () => {
+        // Three four-decimal shares that total one exactly on screen, and
+        // 1.0000000000000002 summed in ascending id the way the ledger sums.
+        const shares = [0.2554, 0.6467, 0.0979];
+        const rows = shares.map((share, i) => ({ member: i + 1, share }));
+        expect(rows.reduce((s, r) => s + r.share, 0)).toBeGreaterThan(1);
+        expect(ledgerAccepts(rows.map((r) => [r.member, r.share]), 99)).toBe(false);
+        const entries = listingEntries(rows, 99);
+        expect(ledgerAccepts(entries, 99)).toBe(true);
+        expect(shareProblem(entries, 99)).toBeNull();
+        // And what the largest gave up is no share anybody could see.
+        entries.forEach(([, w], i) => expect(w).toBeCloseTo(shares[i], 12));
     });
 
-    it('stops at the book rather than at the cap', () => {
-        const r = drainReach(500, [owe(1, 40), owe(2, 30)]);
-        expect(r.clears).toBeCloseTo(70, 9);
-    });
-
-    // A defaulted claim is not routed: `clear_member_debts` filters on Active,
-    // so the cascade cannot rescue a member who has already fallen due. A page
-    // that counted expired rows here would promise exactly the rescue the
-    // ledger refuses.
-    it('never counts an expired obligation', () => {
-        const r = drainReach(500, [owe(1, 100, 'expired'), owe(2, 40)]);
-        expect(r.contracts).toEqual([2]);
-        expect(r.clears).toBeCloseTo(40, 9);
-    });
-
-    it('ignores rows that are already closed', () => {
-        for (const status of ['settled', 'cured', 'transferred'] as ContractView['status'][]) {
-            expect(drainReach(500, [owe(1, 0, status)]).routed).toBe(false);
+    it('agree with the ledger on every waterfill a member can reach', () => {
+        for (const shares of [
+            [0.3333, 0.3333, 0.3334],
+            [0.7, 0.2, 0.1],
+            [0.0001, 0.9999],
+            [0.1, 0.2, 0.3, 0.4],
+        ]) {
+            const rows = shares.map((share, i) => ({ member: 10 + i, share }));
+            const entries = listingEntries(rows, 1);
+            expect(ledgerAccepts(entries, 1), String(shares)).toBe(true);
+            expect(shareProblem(entries, 1), String(shares)).toBeNull();
         }
     });
-
-    // Zero is the ledger's answer for a pair with no settled history — there is
-    // deliberately no floor on the drain cap — and `null`/`undefined` is an
-    // unauthenticated read. Neither is a route, and neither may report one.
-    it('reports no reach for an edge that carries nothing, and for one it cannot see', () => {
-        expect(drainReach(0, [owe(1, 100)])).toEqual({ routed: false, visible: true, clears: 0, contracts: [] });
-        expect(drainReach(null, [owe(1, 100)]).routed).toBe(false);
-        expect(drainReach(undefined, [owe(1, 100)]).routed).toBe(false);
-        expect(drainReach(Number.NaN, [owe(1, 100)]).routed).toBe(false);
-    });
 });
 
-describe('supportPrompt — four different facts, never merged', () => {
-    const owes = [owe(1, 100)];
-    it('separates "no route" from "nothing to clear"', () => {
-        expect(supportPrompt(drainReach(0, owes), 0)).toBe('no-route');
-        expect(supportPrompt(drainReach(200, []), 200)).toBe('nothing-to-clear');
-        expect(supportPrompt(drainReach(200, owes), 200)).toBe('trade-off');
-    });
-
-    it('says "cannot see" rather than "nothing" when the book was not served', () => {
-        const hidden = reachBySupporter(detail({ debt: 250, owes: [], supporters: [edge(7, 90)] })).get(7)!;
-        expect(hidden.visible).toBe(false);
-        expect(supportPrompt(hidden, 90)).toBe('unknown');
-    });
-});
-
-const edge = (member: number, drain_cap: number | null): SupportEdgeView => ({
-    member,
-    weight: 1,
-    approved: false,
-    drain_cap,
-});
-
-const detail = (p: Partial<MemberDetail>): MemberDetail =>
-    ({
-        id: 1,
-        address: 'a',
-        status: 'active',
-        capacity: 0,
-        conferrable: 0,
-        debt: 0,
-        joined_epoch: 0,
-        is_validator: false,
-        owes: [],
-        owed: [],
-        ...p,
-    }) as MemberDetail;
-
-describe('reachBySupporter', () => {
-    it('answers per supporter, and survives a view that served neither list', () => {
-        const m = reachBySupporter(detail({ debt: 250, owes: [owe(1, 250)], supporters: [edge(7, 90), edge(8, 0)] }));
-        expect(m.get(7)?.clears).toBeCloseTo(90, 9);
-        expect(m.get(8)?.routed).toBe(false);
-        expect(reachBySupporter(null).size).toBe(0);
-        expect(reachBySupporter(detail({})).size).toBe(0);
-    });
-
-    // The node filters `owes` to the contracts the READER is party to, so
-    // an empty array from anyone but the member themselves is "not shown", not
-    // "none". `debt` is served to every reader and is the discriminator; a page
-    // that missed this would print a reassurance the ledger never gave.
-    // A closed book can leave a residue in `debt` that no row accounts for —
-    // the close forgives dust and the cache follows the book — and reading that
-    // as "hidden" would print "not visible here" to a member who owes nothing.
-    it('does not read a dust residue as a hidden book', () => {
-        const r = reachBySupporter(detail({ debt: 1e-9, owes: [], supporters: [edge(7, 90)] }), 1e-6).get(7)!;
-        expect(r.visible).toBe(true);
-        expect(supportPrompt(r, 90)).toBe('nothing-to-clear');
-        // ...and a real balance the reader cannot see is still hidden.
-        const hidden = reachBySupporter(detail({ debt: 250, owes: [], supporters: [edge(7, 90)] }), 1e-6).get(7)!;
-        expect(hidden.visible).toBe(false);
-    });
-
-    it('treats an empty book with debt outstanding as hidden, not as empty', () => {
-        const hidden = reachBySupporter(detail({ debt: 250, owes: [], supporters: [edge(7, 90)] })).get(7)!;
-        expect(hidden).toEqual({ routed: false, visible: false, clears: 0, contracts: [] });
-
-        // A member who genuinely owes nothing is a different answer.
-        const clean = reachBySupporter(detail({ debt: 0, owes: [], supporters: [edge(7, 90)] })).get(7)!;
-        expect(clean.visible).toBe(true);
-        expect(clean.routed).toBe(false);
+describe('what the supporter keeps', () => {
+    it('is one less the shares, never below zero', () => {
+        expect(keptShare([])).toBe(1);
+        expect(keptShare([[3, 0.25], [9, 0.5]])).toBeCloseTo(0.25, 12);
+        expect(keptShare([[3, 1]])).toBe(0);
+        expect(keptShare([[3, 0.7], [9, 0.7]])).toBe(0);
     });
 });

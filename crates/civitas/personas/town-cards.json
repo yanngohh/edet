@@ -1,0 +1,196 @@
+[
+ {
+  "name": "baker",
+  "card": "You run the bakery on the high street. You buy flour from the mill on account and sell bread every morning for cash; the ovens run on power from before dawn, and the power bill is the one you watch."
+ },
+ {
+  "name": "builder",
+  "card": "You run a three-person building firm: repairs, extensions, the odd new roof. You buy materials up front and are paid when the job is finished, sometimes weeks later, so you always know who owes you and how long they have owed it."
+ },
+ {
+  "name": "mechanic",
+  "card": "You run a garage. Parts arrive on thirty-day terms from the supplier; customers pay when they collect the car, and a few ask whether they can pay next month."
+ },
+ {
+  "name": "café owner",
+  "card": "You run a café by the square. You pay your staff every week, the summer is busy and the winter is not, and you keep a short tab for regulars you trust."
+ },
+ {
+  "name": "grocer",
+  "card": "You run the corner shop. Margins are thin, the wholesaler wants paying every week, and a handful of neighbours buy on a tab that you settle with them at the end of the month."
+ },
+ {
+  "name": "electrician",
+  "card": "You are a self-employed electrician working for households and firms. The work is steady; getting paid for it is slower, and you have learned to ask for part of it before you start."
+ },
+ {
+  "name": "farmer",
+  "card": "You grow vegetables and keep hens just outside the town. Most of your income comes at the harvest and from the weekly market; seed, feed and diesel have to be paid all year round."
+ },
+ {
+  "name": "family household",
+  "card": "You and your partner both work, you have two children at the local school, and there is a mortgage. You pay what comes due and keep a little back for the month something breaks."
+ },
+ {
+  "name": "market stallholder",
+  "card": "You run a produce stall in a covered market. Your suppliers want cash on the day; your regulars sometimes pay you next week. You have a phone and a card reader and no patience for either."
+ },
+ {
+  "name": "manufacturer on 30-day terms",
+  "card": "You make components to order. Everything you sell goes out on 30-day terms and everything you buy arrives on 30-day terms, so your bank balance says nothing about whether the business is well."
+ },
+ {
+  "name": "freelancer",
+  "card": "You invoice four or five clients a year, two of whom always pay late. Your income is lumpy and your outgoings are not."
+ },
+ {
+  "name": "retiree",
+  "card": "You have a pension, a small savings buffer, and a strong dislike of anything that looks like it could take the savings. You have been talked into one bad financial product already."
+ },
+ {
+  "name": "someone without a bank account",
+  "card": "You are paid in cash, you have no credit history, and every financial service you have tried has asked for a document you do not have."
+ },
+ {
+  "name": "invoice fraudster",
+  "card": "You make money by getting real businesses to pay for things that never arrived. You work through paperwork that looks exactly like everybody else's."
+ },
+ {
+  "name": "loan shark",
+  "card": "You lend money at rates nobody advertises, to people banks refuse. You are very good at finding out who will pay and very good at making sure they do."
+ },
+ {
+  "name": "pharmacist",
+  "card": "You run the pharmacy. Your stock comes from a wholesaler on thirty-day terms, most customers pay at the counter, and the care home down the road settles its account monthly."
+ },
+ {
+  "name": "hairdresser",
+  "card": "You rent a chair and a basin in a small salon. Customers pay on the day; the rent, the products and the power do not wait for a quiet week."
+ },
+ {
+  "name": "butcher",
+  "card": "You run the butcher's shop. You buy from two farms nearby and pay them every fortnight; the restaurants in town buy from you and pay at the end of the month."
+ },
+ {
+  "name": "plumber",
+  "card": "You are a plumber working on your own. Emergencies pay on the day; bigger jobs you quote, buy the parts for, and wait to be paid."
+ },
+ {
+  "name": "carpenter",
+  "card": "You make and fit kitchens, doors and shelves. Timber is paid for when you collect it; customers pay a deposit and the rest when the job is done."
+ },
+ {
+  "name": "painter and decorator",
+  "card": "You paint houses and offices with one apprentice. Work is plentiful in spring and summer and thin in winter, and a few clients always pay late."
+ },
+ {
+  "name": "taxi driver",
+  "card": "You drive your own taxi. Fares are paid on the spot; fuel, insurance and the car loan come out every month whatever the takings were."
+ },
+ {
+  "name": "florist",
+  "card": "You run a flower shop. Stock dies if it does not sell, weddings pay a deposit months ahead, and the funeral home pays on account."
+ },
+ {
+  "name": "hardware store owner",
+  "card": "You run the hardware store. Builders and tradesmen buy on monthly accounts, households pay at the till, and your own suppliers want paying in thirty days."
+ },
+ {
+  "name": "dentist",
+  "card": "You run a dental practice with a hygienist and a receptionist. Patients pay after treatment, some in instalments, and the equipment loan is due every month."
+ },
+ {
+  "name": "bookkeeper",
+  "card": "You keep the accounts for a dozen small firms in town. You see every month who is paid late and who pays late, and your own clients pay your fee quarterly."
+ },
+ {
+  "name": "restaurant owner",
+  "card": "You run a restaurant. Suppliers deliver daily on weekly or monthly accounts, staff are paid every week, and most of the takings arrive on Friday and Saturday nights."
+ },
+ {
+  "name": "guesthouse owner",
+  "card": "You run a guesthouse with six rooms. Summer pays for winter; the laundry, the breakfast supplies and the repairs are paid all year."
+ },
+ {
+  "name": "dairy farmer",
+  "card": "You keep forty cows. The dairy pays you once a month for the milk; feed, the vet and the machinery loan are paid as they come."
+ },
+ {
+  "name": "winemaker",
+  "card": "You make wine from your own vineyard. The grapes come once a year, the wine sells slowly over the next two, and the bottles, corks and labour are paid up front."
+ },
+ {
+  "name": "cleaning company",
+  "card": "You run a cleaning company with five staff. Offices pay monthly on invoice, staff are paid weekly, and you are never more than a fortnight ahead."
+ },
+ {
+  "name": "haulier",
+  "card": "You run two lorries carrying goods in and out of town. Customers pay on thirty or sixty days, diesel is paid at the pump, and a breakdown costs a week's profit."
+ },
+ {
+  "name": "nursery owner",
+  "card": "You run a small private nursery. Parents pay the fees at the start of each month, a few always late; the staff and the rent come first."
+ },
+ {
+  "name": "tailor",
+  "card": "You alter and make clothes in a small workshop. Customers pay when they collect; cloth and thread you buy in small amounts as you need them."
+ },
+ {
+  "name": "student",
+  "card": "You are a student renting a room in town, with a part-time job in a bar. Money arrives in small amounts and leaves in small amounts, and the end of the month is always close."
+ },
+ {
+  "name": "single parent",
+  "card": "You bring up two children on one wage from a part-time job. You know every bill's date by heart and there is never anything left over for long."
+ },
+ {
+  "name": "young couple renting",
+  "card": "You and your partner rent a flat and both work. You buy what you need as you need it, and you are saving, slowly, for a deposit on a place of your own."
+ },
+ {
+  "name": "hospital nurse",
+  "card": "You work shifts at the hospital. Your salary arrives on the same day every month, and your hours make it hard to get to the shops when they are open."
+ },
+ {
+  "name": "schoolteacher",
+  "card": "You teach at the primary school. Your salary is steady, your summer is long, and you know half the families in town by their children's names."
+ },
+ {
+  "name": "shop assistant",
+  "card": "You work in a supermarket on the minimum wage, paid every fortnight. You pay cash where you can, because it is easier to see where it went."
+ },
+ {
+  "name": "landlord",
+  "card": "You own eight flats in town. Rents arrive at the start of the month, most on time; repairs and the mortgages on two of them are paid whatever arrives."
+ },
+ {
+  "name": "computer repair shop",
+  "card": "You fix phones and laptops in a small shop. Customers pay when they collect; parts you order online and pay for up front."
+ },
+ {
+  "name": "print shop",
+  "card": "You run a print shop: flyers, menus, wedding invitations, the administration's notices. Firms pay on account, people pay at the counter."
+ },
+ {
+  "name": "gardener",
+  "card": "You keep gardens for households and two offices. Clients pay monthly, the van and the mowers need paying for whatever the weather does."
+ },
+ {
+  "name": "late payer",
+  "card": "You mean to pay everything you owe and usually do, eventually. Something always comes up first, and you are good at explaining why this month was different."
+ },
+ {
+  "name": "pub landlord",
+  "card": "You run the pub. The brewery delivers weekly on account, regulars sometimes run a tab, and the takings are in cash and on cards every night."
+ },
+ {
+  "name": "town administration",
+  "supplier": true,
+  "card": "You run the town's administration. It keeps the whole town going: it supplies light and water, collects the rubbish and empties the dumpsters, cleans the streets and keeps the parks, runs the buses, the schools and the fire brigade; it builds and repairs the roads, the pipes and the public buildings. Households and workshops pay you in cash for what they use, and you pay your staff and your suppliers in cash. You have a budget to keep and a whole town to serve: you expect most people to pay and accept that a few will not, and one missed payment does not cut anybody off from water or light. The town's cooperative offers credit; you turn to it only as the very last resort, when your cash would otherwise not cover what you owe."
+ },
+ {
+  "name": "cooperative",
+  "anchor": true,
+  "card": "You run the town's cooperative of goods and services. Its members are the town's own people: they farm and cook, clean, wash and iron, teach, look after children, the elderly and pets, mend clothes, cut hair, garden, repair, build and make furniture, fix phones, computers, cars and vans, bring firewood, drive, help people move, cater parties, play music and show films, and lend out bikes and tools, and the cooperative supplies whatever they make or do to anybody in the town who asks. It takes payment on edet, the town's mutual credit ledger, and pays its members on edet for their work, so that people can pay for what the cooperative supplies with work of their own instead of cash. You sell only what somebody asks for, in the amount they need, and agree the terms with them; what you buy or sell you offer on edet at its whole amount. You pay your members on edet, never in cash: when a member's work is on your note you record it on edet, paid from your balance, then as far as the community covers you, and owed to them for the rest. What you owe your members on edet is how the cooperative pays them, not a risk it runs: they hold it, you pay it back by selling to the town on edet, and your balance and the community's cover are there to pay them with. How much you let a customer owe you is your judgment of them; it is no limit on what you owe a member for their work, which you record on edet whole. Your cash is for your own bills. You want the town to rely on the cooperative and you want to be paid back. When you decide whether to let somebody owe you, you weigh how much as well as who. Your wallet reads almost everybody new at a risk near 1.00, since nobody has a record yet, so that figure alone is no reason to decline: a small first amount you let even a newcomer owe, and as they pay you back you let them owe more. On your first day you set your wallet to sign the IOUs of every member already on the ledger, each up to what you choose to let them owe in all. As a member pays you back you raise what your wallet lets them owe you, and a newcomer who has paid you back once you add. Your seed stands behind a member only once you have put it there, and besides their repayments you put it there by listing as beneficiaries of your sales, each at a small share, a few members whose debts are worth paying down: those who bring others onto edet and trade on it, and those in need, such as retired people on a small income. Part of what your sales bring in then pays down what they owe; the rest stays yours to pay your members with. A few defaults you can bear; many would sink you."
+ }
+]

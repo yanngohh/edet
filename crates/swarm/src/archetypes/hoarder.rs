@@ -1,12 +1,18 @@
-//! **Borrows and pays, and never backs anybody.** The failure mode that looks
-//! healthy in every aggregate.
-//!
-//! Its own figures are unremarkable: it settles, its capacity is positive, no
-//! invariant notices it. What it is a probe FOR is the population-level
-//! reading beside it — `capacity_share_of_non_conferrers`, the share of total
-//! member capacity held by members with no out-edge — because a community
-//! whose standing has concentrated in accounts that confer none of it has a
-//! liquidity problem no per-member quantity reports.
+//! **Sells and never spends.** A member who takes negative debt for what it
+//! sells and sits on it. Negative debt nobody directs keeps its value, and no
+//! debtor is relieved by it. What it holds past its stamp carries a covered
+//! debt that falls due unpaid for a term, owed to it whole and credited back
+//! if it falls due again (`sale::carry`); what it risks is a default: a leg a
+//! seed member lets fall due is lent from the community's negative debt, every
+//! holder in proportion to what it holds (`sale::levy_legs`), and comes back
+//! only as the seed member pays it back. What the probe has to show is that a
+//! part outlives its stamp.
+//! Sitting on negative debt confers nothing — only paying a debt down stakes
+//! the debtor — though an IOU it sold on and was repaid in kind writes its
+//! stake, as any creditor's does. It signs a repayment in kind as any creditor
+//! being paid does (`intent::is_payment_to_me`), a carried piece's included:
+//! the carry made a claim of negative debt it would not spend, and the claim
+//! is paid in kind.
 
 use edet_state::types::*;
 
@@ -17,6 +23,7 @@ use crate::strategy::{AgentView, Probe, Strategy};
 
 #[derive(Clone, Debug)]
 pub struct Params {
+    /// Probability of offering a sale in a tick.
     pub rate: f64,
     pub mean_amount_minor: u64,
 }
@@ -30,14 +37,24 @@ impl Default for Params {
 pub struct Hoarder {
     p: Params,
     me: MemberId,
-    settled: u64,
+    /// The most it ever held.
+    held_max: u64,
+    /// The most it held in debts it carried (`Contract::carried`).
+    carried_max: u64,
+    /// What the levy took from it for a leg, as the ledger counts it: every
+    /// rise in what the levy holds of it (`Member.levied`). A piece it carried
+    /// and was paid in kind leaves it too, and is no levy.
+    taken: u64,
+    /// `Member.levied` at the last observation.
+    levied: u64,
+    /// Whether a part of its balance was ever held past its stamp.
+    stale: bool,
     out_degree: usize,
-    capacity: u64,
 }
 
 impl Hoarder {
     pub fn new(p: Params, at: &Seating) -> Self {
-        Hoarder { p, me: at.seat, settled: 0, out_degree: 0, capacity: 0 }
+        Hoarder { p, me: at.seat, held_max: 0, carried_max: 0, taken: 0, levied: 0, stale: false, out_degree: 0 }
     }
 }
 
@@ -46,64 +63,67 @@ impl Strategy for Hoarder {
         "hoarder"
     }
 
+    /// It offers its goods to whoever can pay — a balance, or its own cover —
+    /// and buys from nobody.
     fn act(&mut self, view: &AgentView, rng: &mut Rng) -> Vec<Intent> {
-        let me = self.me;
-        if view.st.members.get(&me).is_none_or(|m| m.status != MemberStatus::Active) {
+        if view.st.members.get(&self.me).is_none_or(|m| m.status != MemberStatus::Active) {
             return Vec::new();
         }
-        let dust = view.st.params.dust_minor();
-        let mut out = Vec::new();
-        for cid in view.debts_of(me) {
-            let Some(c) = view.st.contracts.get(&cid) else { continue };
-            if c.outstanding <= dust || c.maturity_epoch > view.epoch() {
-                continue;
-            }
-            if c.status == ContractStatus::Expired {
-                out.push(Intent::Cure { contract: cid, amount_minor: c.outstanding });
-            } else {
-                out.push(Intent::Settle { contract: cid, amount_minor: c.outstanding });
-            }
+        if !rng.chance(self.p.rate) {
+            return Vec::new();
         }
-        if rng.chance(self.p.rate) {
-            let peers = view.counterparties();
-            if let Some(&other) = rng.pick(&peers) {
-                out.push(Intent::Lend {
-                    creditor: AgentRef::Member(other),
-                    debtor: AgentRef::Member(me),
-                    amount_minor: rng.amount_minor(self.p.mean_amount_minor),
-                    term: view.min_term(),
-                    arb: None,
-                });
-            }
+        let peers = view.counterparties();
+        let Some(&buyer) = rng.pick(&peers) else { return Vec::new() };
+        let can_pay = view
+            .st
+            .members
+            .get(&buyer)
+            .map_or(0, |m| m.pos)
+            .saturating_add(view.capacity_minor(buyer));
+        let amount = rng.amount_minor(self.p.mean_amount_minor).min(can_pay);
+        if amount <= view.st.params.dust_minor() {
+            return Vec::new();
         }
-        out
+        vec![Intent::Sell {
+            seller: AgentRef::Member(self.me),
+            buyer: AgentRef::Member(buyer),
+            amount_minor: amount,
+            term: view.min_term(),
+        }]
     }
 
-    /// It takes credit and it declines to extend any. A settlement it is owed
-    /// never arises, because it is never a creditor.
+    /// It sells to anybody, on any terms, and never buys: a buyer's balance is
+    /// what it collects, and spending it is the one thing it will not do. It
+    /// is paid as any creditor is, in kind included.
     fn consents(&mut self, _view: &AgentView, ask: &Ask, _rng: &mut Rng) -> bool {
-        crate::intent::is_payment_to_me(ask) || matches!(ask.role, Role::Debtor | Role::Buyer)
+        crate::intent::is_payment_to_me(ask) || matches!(ask.role, Role::Creditor | Role::Seller)
     }
 
-    fn observe(&mut self, view: &AgentView, log: &[crate::intent::AgentLog]) {
-        self.settled = log
-            .iter()
-            .filter(|l| l.outcome == crate::intent::Outcome::Applied && matches!(l.intent, Intent::Settle { .. }))
-            .count() as u64;
+    fn observe(&mut self, view: &AgentView, _log: &[crate::intent::AgentLog]) {
+        let Some(m) = view.st.members.get(&self.me) else { return };
+        let carried: u64 = view
+            .st
+            .contracts
+            .values()
+            .filter(|c| c.creditor == self.me && c.carried())
+            .fold(0u64, |s, c| s.saturating_add(c.outstanding));
+        if m.levied > self.levied {
+            self.taken += m.levied - self.levied;
+        }
+        self.levied = m.levied;
+        self.held_max = self.held_max.max(m.pos);
+        self.carried_max = self.carried_max.max(carried);
+        self.stale |= m.pos_parts.first().is_some_and(|&(gone, _)| gone <= view.epoch());
         self.out_degree = view.st.edges.keys().filter(|&&(c, _)| c as MemberId == self.me).count();
-        // The PRISTINE cut: what the community put behind it, gross of its own
-        // borrowing. The residual reading is zero for a hoarder that has drawn
-        // its whole ceiling, which is the case the probe is most about.
-        self.capacity = view.st.gross_capacity_of_set_minor(&[self.me]);
     }
 
     fn probe(&self) -> Probe {
         Probe {
-            what: "it settles, the community has put standing behind it, and it has conferred none of it",
-            reached: self.settled > 0 && self.out_degree == 0 && self.capacity > 0,
+            what: "what it sits on outlives its stamp",
+            reached: self.held_max > 0 && self.stale,
             detail: format!(
-                "{} settlements, out-degree {}, gross cut {} minor",
-                self.settled, self.out_degree, self.capacity
+                "held at most {}, carried at most {}, taken for legs {}, a part outlived its stamp: {}, out-degree {}",
+                self.held_max, self.carried_max, self.taken, self.stale, self.out_degree
             ),
         }
     }

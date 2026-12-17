@@ -22,7 +22,7 @@
 //!   with different values each time: two conflicting, fully-valid 2/3+
 //!   certificates per height, signed by honest validators, neither matching
 //!   what they committed. Anything trusting certificates rather than replaying
-//!   the chain — `verify_decided`, the `GetDecidedValue` sync path, a light
+//!   the chain — `verify_decided`, the `GetDecidedValues` sync path, a light
 //!   client — can be handed one of those.
 //!
 //! The third assertion reads the engine's own `Decided` log lines, so it is
@@ -43,12 +43,14 @@
 //!     -- --nocapture
 #![cfg(feature = "malachite")]
 
+mod common;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use edet_node::block::{dev_seed, hex32, pubkey_of, SignedTx};
+use edet_node::block::{dev_secret, hex32, pubkey_of, SignedTx};
 use edet_state::tx::Tx;
 use edet_state::types::Party;
 
@@ -132,8 +134,9 @@ async fn await_height(client: &reqwest::Client, port: u16, target: u64, timeout:
 
 /// Every distinct value the engine logged as `Decided`, per height, from one
 /// node's own log. The engine prints
-/// `Decided round=<r> height=<h> value=<hex>` at INFO
-/// (`malachitebft_test_cli::logging`, which `main.rs` initialises).
+/// `Decided round=<r> height=<h> value=<hex>` at INFO, a per-height line the
+/// node's default filter leaves out (`engine_halt::DEFAULT_LOG_FILTER`), so
+/// the honest node here runs under `RUST_LOG=info`.
 fn decided_values_by_height(log: &Path) -> BTreeMap<u64, BTreeSet<String>> {
     let raw = std::fs::read_to_string(log).unwrap_or_default();
     let mut out: BTreeMap<u64, BTreeSet<String>> = BTreeMap::new();
@@ -187,28 +190,31 @@ async fn a_forged_proposal_neither_commits_nor_gets_a_certificate() {
                 let f = std::fs::File::create(&honest_log).expect("create the honest node's log");
                 let f2 = f.try_clone().expect("clone the log handle");
                 cmd.stdout(Stdio::from(f)).stderr(Stdio::from(f2));
+                // `decided_values_by_height` reads the engine's `Decided` line,
+                // which the default filter leaves out.
+                cmd.env("RUST_LOG", "info");
             }
             cmd.spawn().expect("spawn node")
         })
         .collect();
     let _nodes = Nodes(children);
 
-    let client = reqwest::Client::new();
+    let client = common::client();
     await_health(&client, &PORTS, Duration::from_secs(30)).await;
 
     // A forgery: real member ids, real public keys claimed as signers, and no
     // signature behind either of them.
     let forged = SignedTx {
-        tx: Tx::Accept {
-            debtor: Party::Member(0),
-            creditor: Party::Member(1),
+        tx: Tx::Sale {
+            seller: Party::Member(1),
+            buyer: Party::Member(0),
             amount: 40.0,
             maturity_epochs: 30,
             arb: None,
         },
         nonce: edet_node::block::counter_nonce(0),
         not_after_epoch: edet_kernel::constants::MAX_TX_LIFETIME_EPOCHS,
-        signers: vec![pubkey_of(&dev_seed(0)), pubkey_of(&dev_seed(1))],
+        signers: vec![pubkey_of(&dev_secret(0)), pubkey_of(&dev_secret(1))],
         signatures: vec![],
     };
     let forged_hash = hex32(&forged.hash().expect("hash"));
@@ -261,7 +267,11 @@ async fn a_forged_proposal_neither_commits_nor_gets_a_certificate() {
 
     // SOUNDNESS: the forgery is nowhere in the ledger, on either node.
     for (i, &port) in PORTS.iter().enumerate() {
-        let outcome = get_json(&client, port, &format!("/tx/outcome/{forged_hash}")).await;
+        // As founder 0, a validator of the dev chain: an outcome is told to the
+        // ones who signed it and to validators (`views::tx_outcome`), and an
+        // anonymous poll of a hash it holds is as silent as of one it does not.
+        let outcome =
+            common::outcome_as(&client, port, edet_node::block::DEV_CHAIN_ID, 0, &dev_secret(0), &forged_hash).await;
         assert_ne!(
             outcome.get("status").and_then(|s| s.as_str()),
             Some("ok"),
@@ -271,7 +281,7 @@ async fn a_forged_proposal_neither_commits_nor_gets_a_certificate() {
         assert_eq!(
             member.get("debt").and_then(|d| d.as_f64()),
             Some(0.0),
-            "node {i} booked an obligation from the forged Accept: {member}",
+            "node {i} booked an obligation from the forged Sale: {member}",
         );
     }
 

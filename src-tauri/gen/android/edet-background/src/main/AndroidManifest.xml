@@ -10,8 +10,17 @@
   is exactly the till this mode is for — a device left running for days. This
   APK is sideloaded over USB, so no store reads the subtype property; it is
   written for the operator who reads the manifest.
+
+  What the notification plugin declares for the scheduled notifications this
+  client never schedules is taken out here, where it merges ahead of the
+  plugin's own: a receiver that starts the process at every boot to restore
+  nothing, the permission to be told of it, and `WAKE_LOCK`, which neither the
+  plugin's immediate notifications nor the service takes (the plugin's source
+  names no wake lock, and the service acquires none). `scripts/
+  android-manifest-check.py` refuses their return in the built APK.
 -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
@@ -19,7 +28,14 @@
          says a purchase was signed while the member was not looking. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" tools:node="remove" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" tools:node="remove" />
+
     <application>
+        <receiver
+            android:name="app.tauri.notification.LocalNotificationRestoreReceiver"
+            tools:node="remove" />
+
         <service
             android:name="org.edet.client.background.AcceptanceService"
             android:enabled="true"

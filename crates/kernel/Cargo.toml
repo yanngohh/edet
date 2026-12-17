@@ -11,3 +11,7 @@ serde = { workspace = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }
+# **Properties over graphs that shrink** (`tests/properties.rs`): the kernel's
+# claims at the quantifier they are stated at, on draws the fixed generators in
+# `flow/` do not reach. Tests only; the kernel links none of it.
+proptest = { version = "1", default-features = false, features = ["std"] }

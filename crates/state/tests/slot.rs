@@ -16,9 +16,9 @@ fn kk(id: MemberId) -> Key {
 /// Seat `fresh` by a bonded trade with `sponsor` as its creditor.
 fn seat(c: &mut Chain, sponsor: MemberId, fresh: Key) -> MemberId {
     c.ok(
-        Tx::Accept {
-            debtor: Party::Key(fresh),
-            creditor: Party::Member(sponsor),
+        Tx::Sale {
+            seller: Party::Member(sponsor),
+            buyer: Party::Key(fresh),
             amount: 10.0,
             maturity_epochs: MATURITY,
             arb: None,
@@ -114,9 +114,9 @@ fn nobody_burns_another_members_slot_and_a_trade_never_spends_one() {
     let fresh2 = stranger_key(5);
     let row2 = seat(&mut c, s, fresh2);
     c.ok(
-        Tx::Accept {
-            debtor: Party::Member(row2),
-            creditor: Party::Member(s),
+        Tx::Sale {
+            seller: Party::Member(s),
+            buyer: Party::Member(row2),
             amount: 5.0,
             maturity_epochs: MATURITY,
             arb: None,
@@ -163,12 +163,15 @@ fn a_farm_of_n_rows_holds_n_slots_and_no_more() {
 #[test]
 fn a_row_seated_on_a_returned_seat_holds_a_slot_of_its_own() {
     let mut c = Chain::founded(1, 1);
+    // The in-edge of 10.00 the seating left is under the establishment floor,
+    // so it names nobody (it stands above a minor unit for about 3,450 epochs
+    // at the genesis ratio) and the row is retired once its window is past.
     let (u, s) = (0, 1);
     c.back(u, s, 1000.0);
     let fresh = stranger_key(6);
     let row = seat(&mut c, s, fresh);
     let cid = *c.st.contracts.keys().max().unwrap();
-    c.ok(Tx::Settle { contract: cid, amount: 10.0 }, &[fresh, kk(s)]);
+    c.ok(repay_tx(&c.st, cid, 10.0), &[fresh, kk(s)]);
     let far = c.st.epoch + k::ROW_RETENTION_EPOCHS + k::CLOSED_RETENTION_EPOCHS + 20;
     c.goto(far);
     assert!(!c.st.members.contains_key(&row), "empty for the retention, the row is retired and its seat returned");

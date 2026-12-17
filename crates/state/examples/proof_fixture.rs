@@ -40,10 +40,10 @@ fn emit(name: &str, p: &InclusionProof) {
 
 fn main() {
     // Exactly the fixture `root.rs`'s own tests build: five founding
-    // underwriters, nothing else.
+    // seed members, nothing else.
     let mut st = State::default();
     for i in 0..5u8 {
-        st.add_underwriter(vec![[i + 1; 32]], 2500.0).expect("founding underwriter");
+        st.add_seed_member(vec![[i + 1; 32]], 2500.0).expect("founding seed member");
     }
     println!("const RUST_ROOT = '{}';\n", hex(&state_root(&st).expect("root")));
     // An even index (consumes a right sibling at level 0) and the promoted

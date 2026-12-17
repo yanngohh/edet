@@ -25,6 +25,7 @@ fn main() {
         "events" => dir_of(&positional).and_then(|d| events(&d)),
         "shape" => shape(&flags),
         "prompt" => prompt_sizes(&flags),
+        "shortfall" => shortfall(&flags),
         _ => {
             usage();
             Ok(String::new())
@@ -60,6 +61,22 @@ fn usage() {
   shape   [--config FILE]                  every key `index` can write, for scripts/civitas-shape.py
   prompt  [--config FILE] [--dir DIR] [--price IN,OUT,READ,WRITE]
                                            what a person is told, what a day adds to a life, and what a tape was charged
+  shortfall --config FILE [--ticks N]      with nothing recorded on edet, the share of the lived days' trades the
+                                           buyer's cash could not settle, the share of what the homes pay for that
+                                           the town sells them, what the anchor sells and buys, and what it is
+                                           asked; where the town has goods and hours, what its sellers could not
+                                           supply, read again delivered whatever the cash and priced the other
+                                           way; no model call
+
+A run is priced at `model.price`: four rates in dollars a million tokens (input,
+output, cache_read, cache_write), the `model` they are for and the
+`service_tier` (`extra_body.service_tier`, where the request names one), read
+off the provider's page for the model and tier the run calls; the cap binds on
+that figure, every dollar figure printed says its rates, and a run or resume
+under another model or tier than the rates were read for is refused until they
+are given again. --price IN,OUT,READ,WRITE gives them for the configuration's
+model and tier. Compare the first smoke's figure with the provider's bill
+before a longer run.
 
 A run needs `model.model` set in its configuration. Under the `anthropic`
 backend it needs ANTHROPIC_API_KEY (or --api-key-file); under `openai` it needs
@@ -144,9 +161,10 @@ fn live_new(flags: &BTreeMap<String, String>) -> Result<String, String> {
     }
     let dir = PathBuf::from(flags.get("dir").ok_or("--dir DIR: where the run's tape goes")?);
     // A price or a cap on the command line goes into the manifest with the
-    // rest of the configuration: it is part of what this run is.
+    // rest of the configuration: it is part of what this run is. A price is
+    // read for the model and tier the configuration calls.
     if let Some(p) = price(flags)? {
-        cfg.model.price = Some(p);
+        cfg.model.price = Some(p.for_run(&cfg.model));
     }
     if let Some(c) = cap(flags)? {
         cfg.cap_dollars = c;
@@ -169,10 +187,12 @@ fn resume(positional: &[String], flags: &BTreeMap<String, String>) -> Result<Str
     let mut model = run::model_for(&cfg, &opts)?;
     let mut runner = Runner::resume(&dir, &model.name(), flags.contains_key("allow-model-change"))?;
     runner.cfg.model.model = cfg.model.model;
-    // A tape written before it had a price or a cap takes them for this
-    // sitting: the bill is read off the whole tape either way.
+    // A price given here is for this sitting, read for the model it calls:
+    // the bill is read off the whole tape either way. A sitting under another
+    // model than the one the tape's rates were read for is refused below
+    // (`Price::binds`) unless they are given again.
     if let Some(p) = price(flags)? {
-        runner.cfg.model.price = Some(p);
+        runner.cfg.model.price = Some(p.for_run(&runner.cfg.model));
     }
     match cap(flags)? {
         Some(c) => runner.raise_cap(c)?,
@@ -184,15 +204,9 @@ fn resume(positional: &[String], flags: &BTreeMap<String, String>) -> Result<Str
         }
         None => runner.cfg.check()?,
     }
-    if let Some(spent) = runner.spent() {
-        eprintln!(
-            "this tape has cost ${spent:.2} so far{}",
-            if runner.cfg.cap_dollars > 0.0 {
-                format!(", of a cap of ${:.2}", runner.cfg.cap_dollars)
-            } else {
-                String::new()
-            }
-        );
+    let bill = runner.bill();
+    if !bill.is_empty() {
+        eprintln!("this tape has cost {bill}");
     }
     runner.live(model.as_mut(), &opts, &mut logger())?;
     Ok(summary(&runner))
@@ -232,6 +246,41 @@ fn events(dir: &std::path::Path) -> Result<String, String> {
     Ok(lines?.join("\n"))
 }
 
+/// **What the town's cash could not settle with nothing recorded on edet**
+/// (`shortfall`), over `--ticks` days (the configuration's `target_ticks`
+/// where absent), on the days the scheduler gives, and on the days it would
+/// give if everybody present held an account.
+fn shortfall(flags: &BTreeMap<String, String>) -> Result<String, String> {
+    use edet_civitas::shortfall::{read, read_as, Days};
+    let cfg = match flags.get("config") {
+        Some(path) => RunConfig::load(path)?,
+        None => return Err("--config FILE: the configuration whose town is read".into()),
+    };
+    let ticks = match flags.get("ticks") {
+        Some(t) => t.parse().map_err(|_| format!("--ticks {t} is not a number"))?,
+        None => cfg.target_ticks,
+    };
+    let mut out = String::new();
+    for days in [Days::Scheduled, Days::Seated] {
+        out.push_str(&read(&cfg, ticks, days)?.text());
+        out.push('\n');
+    }
+    // A town with goods and hours is read twice more, seated: with every
+    // purchase delivered whatever the buyer's cash, which is what the rule of
+    // goods loses by itself; and with its prices the other way
+    // (`Stock::priced`).
+    if let Some(stock) = cfg.economy.stock {
+        out.push_str(&read_as(&cfg, ticks, Days::Seated, true)?.text());
+        out.push('\n');
+        let mut other = cfg.clone();
+        other.economy.stock = Some(edet_civitas::config::Stock { priced: !stock.priced, ..stock });
+        out.push_str(&format!("with economy.stock.priced {}:\n", !stock.priced));
+        out.push_str(&read(&other, ticks, Days::Seated)?.text());
+        out.push('\n');
+    }
+    Ok(out.trim_end().to_string())
+}
+
 fn shape(flags: &BTreeMap<String, String>) -> Result<String, String> {
     let cfg = match flags.get("config") {
         Some(path) => RunConfig::load(path)?,
@@ -258,9 +307,9 @@ fn prompt_sizes(flags: &BTreeMap<String, String>) -> Result<String, String> {
     let tok = |n: usize| n.div_ceil(4);
     let len = |v: &serde_json::Value| serde_json::to_string(v).unwrap_or_default().len();
     let mut out = String::from("what a person carries on every call (chars, ~tokens at 4 chars each)\n");
-    let tools_len: usize = tools::definitions().iter().map(len).sum();
+    let tools_len: usize = tools::definitions(cfg.economy.settle_unrecorded).iter().map(len).sum();
     for tier in [Tier::Paper, Tier::Readme, Tier::Wallet] {
-        let blocks = prompt::system(&k, "", tier, cfg.trust.wary);
+        let blocks = prompt::system(&k, "", tier, cfg.trust.wary, cfg.economy.stock.is_some());
         let system: usize = blocks.iter().map(len).sum();
         out.push_str(&format!(
             "  {:<8} system {:>8} ({:>6}) + tools {:>7} ({:>5}) = {:>8} ({:>6})\n",
@@ -326,62 +375,14 @@ fn prompt_sizes(flags: &BTreeMap<String, String>) -> Result<String, String> {
 
     // What the endpoint counted, which is the only figure here that is a
     // measurement: everything above is four characters a token, and a tape
-    // written by the scripted backend has no counts at all.
-    use edet_civitas::event::{Event, Usage};
-    let mut u = Usage::default();
-    // Counted over the days a person SPENT, which is not the days a person
-    // KEPT: a day whose call failed partway had already paid for the calls
-    // before it, and it leaves no life behind to be measured above. Divide
-    // tokens by days that left a life and every figure reads high.
-    let mut turns = 0u64;
-    let mut ticks = 0u64;
-    for e in &replayed.events {
-        match e {
-            Event::Day { usage, .. } | Event::Silent { usage, .. } => {
-                u.add(usage);
-                turns += 1;
-            }
-            Event::TickClosed { .. } => ticks += 1,
-            _ => {}
-        }
-    }
-    // A scripted tape counts its calls and no tokens: there is nothing to
-    // report and nothing to price. Nothing else can carry a count, so past
-    // this line a day was spent and `turns` is not zero.
-    let counted = u.input_tokens + u.output_tokens + u.cache_read_input_tokens + u.cache_creation_input_tokens;
-    if counted == 0 || turns == 0 {
-        return Ok(out);
-    }
-    let each = |n: u64| n / turns;
-    out.push_str(&format!("\nwhat the endpoint counted, over {} call(s) in {turns} day(s) somebody spent\n", u.calls));
-    for (name, n) in [
-        ("input, fresh", u.input_tokens),
-        ("input, from the cache", u.cache_read_input_tokens),
-        ("input, written to it", u.cache_creation_input_tokens),
-        ("output", u.output_tokens),
-    ] {
-        out.push_str(&format!("  {name:<22} {n:>12}  {:>8} a person-day\n", each(n)));
-    }
-    // The command line's rates, or the manifest's own.
-    let Some(price) = price(flags)?.or(manifest.config.model.price) else {
-        out.push_str("  --price IN,OUT,READ,WRITE (dollars a million) prices it\n");
-        return Ok(out);
+    // written by the scripted backend has no counts at all. The command
+    // line's rates, read for the model and tier the tape was run
+    // on, or the tape's own.
+    let (price, whose) = match price(flags)? {
+        Some(p) => (Some(p.for_run(&manifest.config.model)), "the rates given for this reading"),
+        None => (manifest.config.model.price.clone(), "the tape's own rates"),
     };
-    let bill = price.cost(&u);
-    out.push_str(&format!("  {:<22} {:>12}\n", "a bill of", format!("${bill:.2}")));
-    out.push_str(&format!(
-        "  {:<22} {:>12}  over {} person(s)\n",
-        "a person-day cost",
-        format!("${:.4}", bill / turns as f64),
-        replayed.lives.len()
-    ));
-    if ticks > 0 {
-        out.push_str(&format!(
-            "  {:<22} {:>12}  over {ticks} day(s) of the community\n",
-            "a day of it cost",
-            format!("${:.4}", bill / ticks as f64)
-        ));
-    }
+    out.push_str(&run::cost_table(&replayed.events, replayed.lives.len(), price.as_ref(), whose));
     Ok(out)
 }
 
@@ -392,11 +393,22 @@ fn prompt_sizes(flags: &BTreeMap<String, String>) -> Result<String, String> {
 fn summary(r: &Runner) -> String {
     let w = &r.world;
     let members: Vec<&edet_civitas::world::Person> = w.persons.iter().filter(|p| p.member.is_some()).collect();
-    let at_genesis = members.iter().filter(|p| p.joined_tick == 0).count();
+    // The genesis rule itself (`world::genesis`): the town's first
+    // `adopters_at_genesis` people hold accounts on the first day. Every
+    // townsperson has `joined_tick` 0, so that field counts a person the town
+    // seated later as a member from the first day.
+    let first_day = |p: &&&edet_civitas::world::Person| {
+        p.introduced_by.is_none() && r.cfg.adopters_at_genesis.is_none_or(|a| p.index < a as usize)
+    };
+    let at_genesis = members.iter().filter(first_day).count();
     let minted = members.iter().filter(|p| p.introduced_by.is_some()).count();
     let from_town = members.len() - at_genesis - minted;
+    let bill = match r.bill() {
+        b if b.is_empty() => b,
+        b => format!(", {b}"),
+    };
     format!(
-        "{}: day {}, {} of {} days used, {} people, {} members ({at_genesis} from the first day, {from_town} seated from the town, {minted} strangers minted){}",
+        "{}: day {}, {} of {} days used, {} people, {} members ({at_genesis} from the first day, {from_town} seated from the town, {minted} strangers minted){bill}{}",
         r.dir.display(),
         w.tick,
         w.turns_used,

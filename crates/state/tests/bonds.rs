@@ -8,7 +8,7 @@
 
 mod common;
 
-use common::{bonded_dud, key, stranger_key, Chain, MATURITY, SUPPLY};
+use common::{bonded_dud, key, repay_tx, stranger_key, Chain, MATURITY, SEED};
 
 /// A key belonging to no account yet — what a newcomer is named by.
 fn sk(n: u64) -> Key {
@@ -29,7 +29,7 @@ use edet_state::types::*;
 #[test]
 fn honest_traffic_never_touches_a_bond() {
     let mut c = Chain::founded(1, 1);
-    c.back(0, 1, SUPPLY);
+    c.back(0, 1, SEED);
     let headroom = c.st.bond_headroom(1);
     for _ in 0..c.st.params.bond_free_allowance {
         let _ = c.apply(bonded_dud(), &[key(1)]);
@@ -45,7 +45,7 @@ fn honest_traffic_never_touches_a_bond() {
 #[test]
 fn a_failing_transition_still_pays_its_bond_and_the_gate_eventually_denies() {
     let mut c = Chain::founded(1, 1);
-    c.back(0, 1, SUPPLY);
+    c.back(0, 1, SEED);
     c.tighten();
     assert!(c.st.bond_headroom(1) > 0.0, "the fixture needs real headroom to spend");
 
@@ -65,13 +65,13 @@ fn a_failing_transition_still_pays_its_bond_and_the_gate_eventually_denies() {
 fn debt_and_encumbrance_share_one_ceiling() {
     let free_run = {
         let mut c = Chain::founded(1, 1);
-        c.back(0, 1, SUPPLY);
+        c.back(0, 1, SEED);
         c.tighten();
         c.exhaust(key(1))
     };
 
     let mut c = Chain::founded(1, 1);
-    c.back(0, 1, SUPPLY);
+    c.back(0, 1, SEED);
     c.lend(0, 1, 1000.0);
     c.tighten();
     let indebted_run = c.exhaust(key(1));
@@ -89,12 +89,12 @@ fn debt_and_encumbrance_share_one_ceiling() {
 #[test]
 fn the_allowance_carries_a_member_whose_headroom_is_spent() {
     let mut c = Chain::founded(1, 1);
-    c.back(0, 1, SUPPLY);
+    c.back(0, 1, SEED);
     // The WHOLE of what the seed reaches them for. A residual reading takes 2000 of debt
     // to spend 2500 of headroom, because the residual reach fell by the amount
     // and then `- debt_out` took the same amount again; the scene was written at
     // the point where that did not show.
-    c.lend(0, 1, SUPPLY);
+    c.lend(0, 1, SEED);
     assert!(c.st.seed_reach(1) > c.st.params.dust, "they still have standing — the seed still reaches them");
     assert_eq!(c.st.conferrable(1), 0.0, "and none of it is free credit");
     assert_eq!(c.st.bond_headroom(1), 0.0, "and none of it free to encumber");
@@ -127,7 +127,7 @@ fn a_key_nobody_backed_gets_no_allowance() {
 #[test]
 fn bonds_release_and_restore_headroom() {
     let mut c = Chain::founded(1, 1);
-    c.back(0, 1, SUPPLY);
+    c.back(0, 1, SEED);
     c.tighten();
     c.st.params.bond_release_epochs = 2;
 
@@ -163,15 +163,15 @@ fn bonds_release_and_restore_headroom() {
 #[test]
 fn the_recovery_path_stays_open_at_full_saturation() {
     let mut c = Chain::founded(1, 2);
-    c.back(0, 1, SUPPLY);
-    c.back(0, 2, SUPPLY);
+    c.back(0, 1, SEED);
+    c.back(0, 2, SEED);
     let cid = c.lend(2, 1, 200.0);
     c.tighten();
 
     c.exhaust(key(1));
     assert_eq!(c.apply(bonded_dud(), &[key(1)]), Err(Error(ET_BOND_EXHAUSTED)), "past the ceiling for bonded classes");
 
-    c.settle(cid, 200.0);
+    c.repay(cid, 200.0);
     assert_eq!(c.st.contracts[&cid].status, ContractStatus::Settled, "settlement is free, and works");
 
     c.st.members.get_mut(&1).unwrap().bonds.clear();
@@ -180,13 +180,14 @@ fn the_recovery_path_stays_open_at_full_saturation() {
 }
 
 /// A default consumes the defaulter's whole standing — that is the sanction —
-/// so if `Cure` were bonded it would be unaffordable exactly when it matters
-/// most, and the one transition out of the hole would be priced by the hole.
+/// so if a repayment were bonded it would be unaffordable exactly when it
+/// matters most, and the one transition out of the hole would be priced by the
+/// hole.
 #[test]
-fn an_open_default_never_locks_a_member_out_of_curing_it() {
+fn an_open_default_never_locks_a_member_out_of_repaying_it() {
     let mut c = Chain::founded(1, 1);
-    c.back(0, 1, SUPPLY);
-    let cid = c.lend(0, 1, SUPPLY);
+    c.back(0, 1, SEED);
+    let cid = c.lend(0, 1, SEED);
     c.default_on(cid);
 
     assert!(c.st.members[&1].rep.open_default > 0, "the fixture needs a live default");
@@ -194,9 +195,44 @@ fn an_open_default_never_locks_a_member_out_of_curing_it() {
     assert_eq!(c.st.bond_headroom(1), 0.0, "so there is no headroom to bond with at all");
     assert_eq!(c.apply(bonded_dud(), &[key(1)]), Err(Error(ET_BOND_EXHAUSTED)), "every bonded class is refused");
 
-    c.ok(Tx::Cure { contract: cid, amount: SUPPLY }, &[key(0), key(1)]);
-    assert!(c.st.members[&1].rep.open_default <= c.st.params.dust_minor(), "but the cure lands");
-    assert_eq!(c.cap(1), SUPPLY, "and the standing comes back with the debt it was behind");
+    c.ok(repay_tx(&c.st, cid, SEED), &[key(0), key(1)]);
+    assert!(c.st.members[&1].rep.open_default <= c.st.params.dust_minor(), "but the repayment lands");
+    assert_eq!(c.cap(1), SEED, "and the standing comes back with the debt it was behind");
+}
+
+/// **A sale is the only way to pay, so the sale that only nets is free.** Both
+/// sides of a defaulted debt past their write budget — the defaulter because a
+/// default consumes its standing, the creditor because it spent its own. A sale
+/// for a cent more than the debt books a new one and is refused at the gate;
+/// the sale for the debt itself is a repayment, whatever term it names, and
+/// lands. Bonded like a sale, a default between two members with no budget
+/// left would be absorbing.
+///
+/// Mutation that bites: price every `Tx::Sale` at 1.0 in `bond_multiple`.
+#[test]
+fn a_repayment_is_free_when_neither_party_can_pay_for_a_sale() {
+    let mut c = Chain::founded(1, 1);
+    c.back(0, 1, SEED);
+    let cid = c.lend(0, 1, SEED);
+    c.default_on(cid);
+    c.tighten();
+    c.exhaust(key(0));
+    assert_eq!(c.apply(bonded_dud(), &[key(1)]), Err(Error(ET_BOND_EXHAUSTED)), "fixture: the defaulter cannot pay");
+
+    let sale = |amount: f64| Tx::Sale {
+        seller: Party::Member(1),
+        buyer: Party::Member(0),
+        amount,
+        maturity_epochs: MATURITY,
+        arb: None,
+    };
+    assert_eq!(
+        c.apply(sale(SEED + 0.01), &[key(0), key(1)]),
+        Err(Error(ET_BOND_EXHAUSTED)),
+        "a sale is bonded, and nobody can"
+    );
+    c.ok(sale(SEED), &[key(0), key(1)]);
+    assert_eq!(c.st.contracts[&cid].status, ContractStatus::Cured, "and the repayment cures the default");
 }
 
 // -------------------------------------------------------------- forfeiture --
@@ -208,15 +244,15 @@ fn an_open_default_never_locks_a_member_out_of_curing_it() {
 #[test]
 fn forfeiture_requires_sustained_exhaustion() {
     let mut c = Chain::founded(1, 1);
-    c.back(0, 1, SUPPLY);
+    c.back(0, 1, SEED);
     c.tighten();
 
     c.exhaust(key(1));
-    c.err(Tx::ForfeitBonds { member: 1 }, &[], ET_BOND_NOT_SATURATED);
+    c.err(Tx::ForfeitBonds { member: 1 }, &[], ET_BOND_NOT_FORFEITABLE);
     for e in 1..c.st.params.bond_forfeit_epochs {
         c.goto(e);
         let _ = c.apply(bonded_dud(), &[key(1)]);
-        c.err(Tx::ForfeitBonds { member: 1 }, &[], ET_BOND_NOT_SATURATED);
+        c.err(Tx::ForfeitBonds { member: 1 }, &[], ET_BOND_NOT_FORFEITABLE);
         assert!(c.st.forfeit_reserve.is_empty(), "and the sweep must not fire early either");
     }
 }
@@ -227,7 +263,7 @@ fn forfeiture_requires_sustained_exhaustion() {
 #[test]
 fn an_intermittent_burst_never_reaches_forfeiture() {
     let mut c = Chain::founded(1, 1);
-    c.back(0, 1, SUPPLY);
+    c.back(0, 1, SEED);
     c.tighten();
     c.st.params.bond_release_epochs = 1; // bonds return each epoch
 
@@ -244,7 +280,7 @@ fn an_intermittent_burst_never_reaches_forfeiture() {
     }
     c.goto(8);
     assert!(c.st.forfeit_reserve.is_empty(), "so nothing is ever forfeited");
-    c.err(Tx::ForfeitBonds { member: 1 }, &[], ET_BOND_NOT_SATURATED);
+    c.err(Tx::ForfeitBonds { member: 1 }, &[], ET_BOND_NOT_FORFEITABLE);
 }
 
 /// **The epoch sweep fires the sanction, and fires it once.** Nobody has to
@@ -255,7 +291,7 @@ fn an_intermittent_burst_never_reaches_forfeiture() {
 #[test]
 fn sustained_exhaustion_forfeits_the_encumbrance_once() {
     let mut c = Chain::founded(1, 1);
-    c.back(0, 1, SUPPLY);
+    c.back(0, 1, SEED);
     c.tighten();
     let window = c.st.params.bond_forfeit_epochs;
 
@@ -273,7 +309,7 @@ fn sustained_exhaustion_forfeits_the_encumbrance_once() {
         c.st.forfeit_reserve.get(&1).copied().unwrap_or(0) == held,
         "and the forfeited amount lands in the reserve intact"
     );
-    c.err(Tx::ForfeitBonds { member: 1 }, &[], ET_BOND_NOT_SATURATED);
+    c.err(Tx::ForfeitBonds { member: 1 }, &[], ET_BOND_NOT_FORFEITABLE);
     let reserved = c.st.forfeit_reserve[&1];
     c.goto(window + 1);
     assert_eq!(c.st.forfeit_reserve[&1], reserved, "and a later boundary does not take it again");
@@ -285,7 +321,7 @@ fn sustained_exhaustion_forfeits_the_encumbrance_once() {
 #[test]
 fn forfeiture_itself_credits_no_one() {
     let mut c = Chain::founded(1, 1);
-    c.back(0, 1, SUPPLY);
+    c.back(0, 1, SEED);
     c.tighten();
     let window = c.st.params.bond_forfeit_epochs;
     c.exhaust(key(1));
@@ -304,15 +340,15 @@ fn forfeiture_itself_credits_no_one() {
 
 /// A crank against a member holding nothing is refused rather than recorded:
 /// the sanction is the loss of an encumbrance, and there is no such thing as
-/// forfeiting zero. Reachable only by hand now — the sweep never leaves a
-/// saturated member holding anything to take.
+/// forfeiting zero. Reachable only by hand: the sweep skips a saturated
+/// member that holds no more than dust, so the crank is the one that meets it.
 #[test]
 fn forfeiting_nothing_is_refused() {
     let mut c = Chain::founded(1, 1);
-    c.back(0, 1, SUPPLY);
+    c.back(0, 1, SEED);
     let window = c.st.params.bond_forfeit_epochs;
     c.st.members.get_mut(&1).unwrap().bond_saturated_epochs = window;
-    c.err(Tx::ForfeitBonds { member: 1 }, &[], ET_BOND_NOTHING_HELD);
+    c.err(Tx::ForfeitBonds { member: 1 }, &[], ET_BOND_NOT_FORFEITABLE);
 }
 
 // ------------------------------------------------------------- forfeiture --
@@ -330,7 +366,7 @@ fn forfeiting_nothing_is_refused() {
 #[test]
 fn forfeiture_fires_at_the_genesis_release_period() {
     let mut c = Chain::founded(1, 1);
-    c.back(0, 1, SUPPLY);
+    c.back(0, 1, SEED);
     // Genesis bond parameters, except the allowance: with 32 free writes an
     // epoch the gate never engages inside a short test.
     c.st.params.bond_free_allowance = 0;
@@ -377,7 +413,7 @@ fn forfeiture_fires_at_the_genesis_release_period() {
 #[test]
 fn a_forfeiture_takes_the_headroom_rather_than_returning_it() {
     let mut c = Chain::founded(1, 1);
-    c.back(0, 1, SUPPLY);
+    c.back(0, 1, SEED);
     c.tighten();
     c.exhaust(key(1));
     let (debt_before, contracts_before) = (c.total_debt(), c.st.contracts.len());
@@ -402,8 +438,8 @@ fn a_forfeiture_takes_the_headroom_rather_than_returning_it() {
 /// member's `conferrable` is above dust, so it has something to lose), and the
 /// recovery path is priced at zero.
 ///
-/// Backed by a SECOND underwriter here, because a member already drawing its
-/// first underwriter's whole supply has nothing left to outgrow it with —
+/// Backed by a SECOND seed member here, because a member already drawing its
+/// first seed member's whole seed has nothing left to outgrow it with —
 /// `record_stake` keeps the maximum, it does not add.
 #[test]
 fn a_member_who_outgrows_its_forfeit_writes_again() {
@@ -422,7 +458,7 @@ fn a_member_who_outgrows_its_forfeit_writes_again() {
     assert_eq!(c.st.bond_headroom(2), 0.0, "throttled to nothing by its own abuse");
 
     // U1 backs it for far more than was taken.
-    c.back(1, 2, SUPPLY);
+    c.back(1, 2, SEED);
     assert!(
         c.st.bond_headroom(2) > 0.0,
         "a member whose standing grows past the forfeit ({forfeited}) writes again: headroom {}",
@@ -442,8 +478,8 @@ fn a_member_who_outgrows_its_forfeit_writes_again() {
 #[test]
 fn a_forfeited_member_can_still_discharge_what_it_owes() {
     let mut c = Chain::founded(1, 2);
-    c.back(0, 1, SUPPLY);
-    c.back(0, 2, SUPPLY);
+    c.back(0, 1, SEED);
+    c.back(0, 2, SEED);
     let owed = c.lend(2, 1, 100.0);
     c.tighten();
     c.exhaust(key(1));
@@ -454,7 +490,7 @@ fn a_forfeited_member_can_still_discharge_what_it_owes() {
     assert!(c.st.forfeit_reserve.contains_key(&1));
     assert_eq!(c.st.bond_headroom(1), 0.0);
 
-    c.ok(Tx::Settle { contract: owed, amount: 100.0 }, &[key(1), key(2)]);
+    c.ok(repay_tx(&c.st, owed, 100.0), &[key(1), key(2)]);
     assert_eq!(c.st.contracts[&owed].status, ContractStatus::Settled, "discharge is free even with no headroom");
 }
 
@@ -465,7 +501,7 @@ fn a_forfeited_member_can_still_discharge_what_it_owes() {
 #[test]
 fn an_honest_burst_never_forfeits() {
     let mut c = Chain::founded(1, 1);
-    c.back(0, 1, SUPPLY);
+    c.back(0, 1, SEED);
     c.st.params.bond_free_allowance = 0;
     c.st.params.bond_fraction = 0.10;
     for e in 0..4 * c.st.params.bond_forfeit_epochs {
@@ -485,7 +521,7 @@ fn an_honest_burst_never_forfeits() {
 #[test]
 fn one_release_pass_hands_back_every_epoch_the_block_closed() {
     let mut c = Chain::founded(1, 1);
-    c.back(0, 1, SUPPLY);
+    c.back(0, 1, SEED);
     c.st.params.bond_free_allowance = 0;
     c.st.params.bond_fraction = 0.001; // small bonds, so many are admitted
     c.st.params.bond_release_epochs = 3;
@@ -507,7 +543,7 @@ fn one_release_pass_hands_back_every_epoch_the_block_closed() {
 #[test]
 fn redenomination_carries_bonds_and_the_reserve() {
     let mut c = Chain::founded(1, 2);
-    c.back(0, 1, SUPPLY);
+    c.back(0, 1, SEED);
     c.tighten();
     c.exhaust(key(1));
     c.st.forfeit_reserve.insert(2, State::to_minor(40.0));
@@ -528,7 +564,7 @@ fn redenomination_carries_bonds_and_the_reserve() {
 #[test]
 fn forced_traffic_is_bounded_by_allowance_plus_earned_headroom() {
     let mut c = Chain::founded(1, 2);
-    c.back(0, 1, SUPPLY);
+    c.back(0, 1, SEED);
     c.tighten();
 
     let headroom = c.st.bond_headroom(1);
@@ -552,7 +588,7 @@ fn forced_traffic_is_bounded_by_allowance_plus_earned_headroom() {
 /// forged — every settlement takes the two signatures it is supposed to take.
 /// Returns the chain in order.
 ///
-/// **Every declaration in it is refused**, because a supply is seated by a
+/// **Every declaration in it is refused**, because a seed is seated by a
 /// ceremony and by nothing else. The helper asserts the refusal rather than
 /// skipping the call: the coalition's whole leverage is that the call SUCCEEDS,
 /// so a version that simply stopped declaring would stay green if the door
@@ -562,14 +598,14 @@ fn chain_of_accomplices(c: &mut Chain, founders: usize, honest: f64, links: usiz
     let j1 = founders as MemberId;
     c.back(0, j1, honest);
     js.push(j1);
-    c.err(Tx::DeclareSupply { member: j1, supply: c.cap(j1) }, &[key(j1 as usize)], ET_UWR_ABOVE_CAPACITY);
+    c.err(Tx::DeclareSeed { member: j1, seed: c.cap(j1) }, &[key(j1 as usize)], ET_SED_ABOVE_CAPACITY);
     for n in 1..links {
         let j = (founders + n) as MemberId;
         for &prev in &js {
             c.back(prev, j, honest * 4096.0);
         }
         let cap = c.cap(j);
-        c.err(Tx::DeclareSupply { member: j, supply: cap }, &[key(j as usize)], ET_UWR_ABOVE_CAPACITY);
+        c.err(Tx::DeclareSeed { member: j, seed: cap }, &[key(j as usize)], ET_SED_ABOVE_CAPACITY);
         js.push(j);
     }
     js
@@ -578,8 +614,8 @@ fn chain_of_accomplices(c: &mut Chain, founders: usize, honest: f64, links: usiz
 /// **The write floor is measured against the seed's reach, and the reason is a
 /// growth rate.**
 ///
-/// `bond_headroom` read `conferrable`, which for an underwriter is the DECLARED
-/// supply — a promise made on the strength of another promise. Each declaration
+/// `bond_headroom` read `conferrable`, which for a seed member is the DECLARED
+/// seed — a promise made on the strength of another promise. Each declaration
 /// becomes a source arc feeding the next member's capacity, which becomes their
 /// declaration, so the coalition's write headroom **doubled with every
 /// accomplice**: measured on that reading, 2,400 at four links, 19,200 at seven,
@@ -621,7 +657,7 @@ fn the_write_floor_does_not_follow_a_chain_of_declarations() {
         assert_eq!(
             headroom,
             300.0 * links as f64,
-            "at {links} links the write floor must be 300 per member, not {declared} of declared supply"
+            "at {links} links the write floor must be 300 per member, not {declared} of declared seed"
         );
         for &j in &js {
             assert_eq!(c.st.bond_headroom(j), 300.0, "member {j} writes against its real reach");
@@ -629,20 +665,20 @@ fn the_write_floor_does_not_follow_a_chain_of_declarations() {
     }
 }
 
-/// And the two members whose write channel must NOT move: a founding underwriter,
+/// And the two members whose write channel must NOT move: a founding seed member,
 /// whose capacity is zero and who could not write at all if this read capacity;
 /// and an honest member, who keeps exactly what the community put behind them.
 /// This is the standing objection to moving the write floor to the seed,
-/// answered — the quantity is the max-flow OVER the seeded arcs, not the seed.
+/// answered — the quantity is the max-flow OVER the covered arcs, not the seed.
 #[test]
 fn the_seed_reach_leaves_a_founder_and_an_honest_member_where_they_were() {
     let mut c = Chain::founded(6, 4);
     let honest = 7u64;
     c.back(0, honest, 300.0);
 
-    assert_eq!(c.cap(0), 0.0, "a founding underwriter's capacity is zero — the objection to reading it");
-    assert_eq!(c.st.seed_reach(0), SUPPLY, "and its seed reach is the whole of what the ceremony seated");
-    assert_eq!(c.st.bond_headroom(0), SUPPLY, "so a founder writes exactly as before");
+    assert_eq!(c.cap(0), 0.0, "a founding seed member's capacity is zero — the objection to reading it");
+    assert_eq!(c.st.seed_reach(0), SEED, "and its seed reach is the whole of what the ceremony seated");
+    assert_eq!(c.st.bond_headroom(0), SEED, "so a founder writes exactly as before");
 
     assert_eq!(c.st.conferrable(honest), 300.0);
     assert_eq!(c.st.seed_reach(honest), 300.0, "an honest member's reach IS their capacity");
@@ -677,7 +713,7 @@ fn a_coalition_writes_exactly_what_the_same_number_of_honest_members_writes() {
 /// **No capacity above the seed's reach exists to buy writes with any more**,
 /// and this is the probe that measures the gap is closed.
 ///
-/// A member backed generously by an accomplice whose own supply was a promise on
+/// A member backed generously by an accomplice whose own seed was a promise on
 /// promises held a real capacity of **1,200** while the seed reached them for
 /// **300**, and the write floor reads the 300. The gap is closed where it opens:
 /// the accomplice can declare nothing, so the stake it places is capped by its
@@ -727,7 +763,7 @@ fn the_write_floor_takes_a_members_own_debt_once() {
     assert_eq!(c.st.bond_headroom(1), 500.0);
 
     let id = c.lend(2, 1, 200.0);
-    assert!(c.st.contracts[&id].insured, "the fixture needs the reservation a residual reading would double-count");
+    assert!(c.st.contracts[&id].covered, "the fixture needs the reservation a residual reading would double-count");
     assert_eq!(c.st.seed_reach(1), 500.0, "the reach is what the seed puts behind them, drawn or not");
     assert_eq!(c.st.members[&1].debt_out, State::to_minor(200.0));
     assert_eq!(c.st.bond_headroom(1), 300.0, "500 - 200, once");
@@ -739,7 +775,7 @@ fn the_write_floor_takes_a_members_own_debt_once() {
 ///
 /// The scene is deliberately far from any ceiling — community utilisation
 /// **20%** — because the defect does not need one. One member draws the
-/// underwriter that reaches a second member, and the second member has borrowed
+/// seed member that reaches a second member, and the second member has borrowed
 /// nothing, defaulted on nothing, and done nothing at all.
 #[test]
 fn another_members_credit_is_not_a_deduction_from_your_write_floor() {
@@ -751,10 +787,10 @@ fn another_members_credit_is_not_a_deduction_from_your_write_floor() {
     assert_eq!(c.st.bond_headroom(3), 500.0);
     assert_eq!(before, c.st.params.bond_free_allowance, "a full allowance, unspent");
 
-    // Member 2 draws the whole of the 500 underwriter. Member 3 is not party
+    // Member 2 draws the whole of the 500 seed member. Member 3 is not party
     // to it and does not share a debt with anyone.
     let id = c.lend(6, 2, 500.0);
-    assert!(c.st.contracts[&id].insured);
+    assert!(c.st.contracts[&id].covered);
     assert!(c.st.utilisation() < 0.25, "nowhere near a ceiling: {}", c.st.utilisation());
 
     assert_eq!(c.cap(3), 0.0, "their CREDIT is gone, which is the cut doing its job");
@@ -763,43 +799,49 @@ fn another_members_credit_is_not_a_deduction_from_your_write_floor() {
     assert!(edet_state::bond::established(&c.st, 3), "the community has put something behind them either way");
 }
 
-/// **A binding ceiling withholds insurance, not trade.** §Standing is explicit that a
+/// **A binding ceiling withholds cover, not trade.** §Standing is explicit that a
 /// reservation which cannot be found is not an error — the obligation is simply
-/// uninsured and the creditor bears it alone — and the client says so on the
+/// uncovered and the creditor bears it alone — and the client says so on the
 /// network page. The gate above it said otherwise: at 100% utilisation every
-/// ordinary member's headroom and allowance were zero, so `Accept`, `Sale` and
+/// ordinary member's headroom and allowance were zero, so `Sale`, `Sale` and
 /// a newcomer's first trade all came back `ET-BND-001`, and the one path still
-/// open was a trade with an underwriter.
+/// open was a trade with a seed member.
 ///
 /// Which also means the bootstrap that dissolves the deadlock (§Recourse: first trades
-/// are uninsured, they settle, they create stakes) was shut exactly when the
+/// are uncovered, they settle, they create stakes) was shut exactly when the
 /// community had drawn everything it had.
 #[test]
-fn a_community_at_its_ceiling_still_trades_and_still_refuses_insurance() {
+fn a_community_at_its_ceiling_still_trades_and_still_refuses_seeding() {
     let mut c = Chain::founded(1, 8);
     for m in 1..=7 {
         c.back(0, m, 500.0);
     }
     for m in 1..=5 {
         let id = c.lend(7, m, 500.0);
-        assert!(c.st.contracts[&id].insured);
+        assert!(c.st.contracts[&id].covered);
     }
     assert_eq!(c.st.utilisation(), 1.0, "the ceiling binds");
-    assert_eq!(c.cap(6), 0.0, "and there is no insured capacity left for anybody");
+    assert_eq!(c.cap(6), 0.0, "and there is no covered capacity left for anybody");
 
     let late = c.lend(7, 6, 500.0);
-    assert!(!c.st.contracts[&late].insured, "so the trade is uninsured, which is what the ceiling means");
+    assert!(!c.st.contracts[&late].covered, "so the trade is uncovered, which is what the ceiling means");
 
     c.ok(
-        Tx::Sale { seller: Party::Member(6), buyer: Party::Member(7), amount: 25.0, maturity_epochs: MATURITY },
+        Tx::Sale {
+            seller: Party::Member(6),
+            buyer: Party::Member(7),
+            amount: 25.0,
+            maturity_epochs: MATURITY,
+            arb: None,
+        },
         &[key(6), key(7)],
     );
 
     let newcomer = stranger_key(3);
     c.ok(
-        Tx::Accept {
-            debtor: Party::Key(newcomer),
-            creditor: Party::Member(7),
+        Tx::Sale {
+            seller: Party::Member(7),
+            buyer: Party::Key(newcomer),
             amount: 10.0,
             maturity_epochs: MATURITY,
             arb: None,
@@ -818,10 +860,10 @@ fn a_community_at_its_ceiling_still_trades_and_still_refuses_insurance() {
 /// The recovery path does not need the allowance: the free classes are free
 /// before the gate asks who would pay.
 #[test]
-fn a_defaulter_keeps_no_allowance_and_can_still_cure() {
+fn a_defaulter_keeps_no_allowance_and_can_still_repay() {
     let mut c = Chain::founded(1, 2);
-    c.back(0, 1, SUPPLY);
-    let cid = c.lend(0, 1, SUPPLY);
+    c.back(0, 1, SEED);
+    let cid = c.lend(0, 1, SEED);
     c.default_on(cid);
 
     assert!(c.st.members[&1].rep.open_default > 0);
@@ -829,7 +871,7 @@ fn a_defaulter_keeps_no_allowance_and_can_still_cure() {
     assert_eq!(edet_state::bond::free_remaining(&c.st, 1), 0, "but the allowance is part of what a default costs");
     assert_eq!(c.apply(bonded_dud(), &[key(1)]), Err(Error(ET_BOND_EXHAUSTED)), "so every bonded class is refused");
 
-    c.ok(Tx::Cure { contract: cid, amount: SUPPLY }, &[key(0), key(1)]);
+    c.ok(repay_tx(&c.st, cid, SEED), &[key(0), key(1)]);
     assert!(c.st.members[&1].rep.open_default <= c.st.params.dust_minor());
     assert_eq!(
         edet_state::bond::free_remaining(&c.st, 1),
@@ -839,9 +881,9 @@ fn a_defaulter_keeps_no_allowance_and_can_still_cure() {
 }
 
 /// **A zero-priced transition is unlimited, so every zero has to survive "how
-/// many can one member force in an epoch?"** `DeclareSupply` was the one that
+/// many can one member force in an epoch?"** `DeclareSeed` was the one that
 /// answered "as many as it likes": the free list justified it with an argument
-/// about LOWERING a supply — a member must never be priced out of reducing what
+/// about LOWERING a seed — a member must never be priced out of reducing what
 /// they stand behind — and applying it to both directions is measured at
 /// fix: one member forced **5,000** raises in a single epoch, burning 5,000
 /// replay ids, with its bond encumbrance still zero and its headroom untouched.
@@ -862,22 +904,22 @@ fn a_refused_raise_is_bonded_and_lowering_is_not() {
     // A raise is refused, and it is priced, so it is bounded by headroom like
     // any other write.
     let before = c.st.members[&1].bond_enc();
-    c.err(Tx::DeclareSupply { member: 1, supply: c.cap(1) }, &[key(1)], ET_UWR_ABOVE_CAPACITY);
+    c.err(Tx::DeclareSeed { member: 1, seed: c.cap(1) }, &[key(1)], ET_SED_ABOVE_CAPACITY);
     assert!(c.st.members[&1].bond_enc() > before, "a raise must encumber a bond even when it is refused");
     assert_eq!(c.st.conferrable(1), 500.0, "and it must leave the declaration where it was");
 
-    // Lowering is free, always: the recovery path is what keeps a default from
-    // being absorbing, and reducing a liability belongs to it. Member 0 is the
-    // founder, and the one member here with something to lower.
+    // Standing down is free, always: the recovery path is what keeps a default
+    // from being absorbing, and reducing a liability belongs to it. Member 0 is
+    // the founder, and the one member here with something to lower.
     let held = c.st.members[&0].bond_enc();
-    c.ok(Tx::DeclareSupply { member: 0, supply: 1.0 }, &[key(0)]);
-    assert_eq!(c.st.members[&0].bond_enc(), held, "lowering must stay free");
+    c.ok(Tx::DeclareSeed { member: 0, seed: 1.0 }, &[key(0)]);
+    assert_eq!(c.st.members[&0].bond_enc(), held, "standing down must stay free");
 
     // And the channel is bounded: raises stop when the headroom does.
     let mut attempts = 0;
     for _ in 0..10_000 {
-        match c.apply(Tx::DeclareSupply { member: 1, supply: 1e9 }, &[key(1)]) {
-            Err(Error(ET_UWR_ABOVE_CAPACITY)) => attempts += 1,
+        match c.apply(Tx::DeclareSeed { member: 1, seed: 1e9 }, &[key(1)]) {
+            Err(Error(ET_SED_ABOVE_CAPACITY)) => attempts += 1,
             Err(Error(ET_BOND_EXHAUSTED)) => break,
             other => panic!("unexpected outcome from a raise: {other:?}"),
         }
@@ -885,14 +927,178 @@ fn a_refused_raise_is_bonded_and_lowering_is_not() {
     assert!(attempts < 100, "a member forced {attempts} raises in one epoch — the channel is unbounded again");
 }
 
+/// **Lowering a seed is free only by a step.** The free list's argument is
+/// that a member must never be priced out of reducing what it stands behind,
+/// and a lowering of one minor unit satisfies it as well as a lowering of half:
+/// a free tiny step is a free durable write, and `seed / 0.01` of them are
+/// available to one member, each moving the roll the write gate's memo is keyed
+/// on. Free is a lowering by at least a `MAX_INSTALLMENTS`th of the declaration
+/// or onto the committed floor, the installment floor's own shape; a smaller
+/// step is bonded.
+#[test]
+fn a_seed_is_lowered_free_only_by_a_step_or_to_the_floor() {
+    let mut c = Chain::founded(1, 1);
+    c.st.params.bond_free_allowance = 0;
+    c.st.params.bond_fraction = 0.10;
+    let current = c.st.seed_members[&0];
+    let step = current.div_ceil(edet_kernel::constants::MAX_INSTALLMENTS);
+
+    // One minor unit under the declaration is a write, and it is priced.
+    let held = c.st.members[&0].bond_enc();
+    c.ok(Tx::DeclareSeed { member: 0, seed: State::from_minor(current - 1) }, &[key(0)]);
+    assert!(c.st.members[&0].bond_enc() > held, "a lowering by one minor unit must encumber a bond");
+
+    // A step is free, and so is every step after it.
+    let held = c.st.members[&0].bond_enc();
+    let now = c.st.seed_members[&0];
+    c.ok(Tx::DeclareSeed { member: 0, seed: State::from_minor(now - step) }, &[key(0)]);
+    assert_eq!(c.st.members[&0].bond_enc(), held, "a lowering by a step must stay free");
+    let now = c.st.seed_members[&0];
+    let just_under = now.div_ceil(edet_kernel::constants::MAX_INSTALLMENTS) - 1;
+    c.ok(Tx::DeclareSeed { member: 0, seed: State::from_minor(now - just_under) }, &[key(0)]);
+    assert!(c.st.members[&0].bond_enc() > held, "a step short of a MAX_INSTALLMENTSth is bonded");
+
+    // Leaving the role is the largest step there is.
+    let held = c.st.members[&0].bond_enc();
+    c.ok(Tx::DeclareSeed { member: 0, seed: 0.0 }, &[key(0)]);
+    assert_eq!(c.st.members[&0].bond_enc(), held, "standing down must stay free");
+}
+
+/// The step's own boundary: a lowering by exactly a `MAX_INSTALLMENTS`th of
+/// the declaration is a step and is free; one minor unit less is not. The
+/// declaration is first brought to a multiple of the divisor so that "exactly"
+/// is reachable.
+#[test]
+fn a_seed_lowered_by_exactly_a_step_is_free() {
+    let n = edet_kernel::constants::MAX_INSTALLMENTS;
+    let mut c = Chain::founded(1, 1);
+    c.st.params.bond_free_allowance = 0;
+    c.st.params.bond_fraction = 0.10;
+    let current = c.st.seed_members[&0];
+    let aligned = if current.is_multiple_of(n) { current - n } else { current - current % n };
+    c.ok(Tx::DeclareSeed { member: 0, seed: State::from_minor(aligned) }, &[key(0)]);
+    assert_eq!(c.st.seed_members[&0], aligned);
+    let step = aligned / n;
+    assert!(step > 1 && step * n == aligned, "the declaration divides exactly");
+
+    let held = c.st.members[&0].bond_enc();
+    c.ok(Tx::DeclareSeed { member: 0, seed: State::from_minor(aligned - (step - 1)) }, &[key(0)]);
+    assert!(c.st.members[&0].bond_enc() > held, "a step less one minor unit is bonded");
+
+    let mut c = Chain::founded(1, 1);
+    c.st.params.bond_free_allowance = 0;
+    c.st.params.bond_fraction = 0.10;
+    c.ok(Tx::DeclareSeed { member: 0, seed: State::from_minor(aligned) }, &[key(0)]);
+    let held = c.st.members[&0].bond_enc();
+    c.ok(Tx::DeclareSeed { member: 0, seed: State::from_minor(aligned - step) }, &[key(0)]);
+    assert_eq!(c.st.members[&0].bond_enc(), held, "a lowering by exactly a step is free");
+}
+
+/// The other free lowering: onto the committed floor, whatever the step. A
+/// member whose seed is drawn to within less than a step of the declaration
+/// has no larger lowering to make, and must never be priced out of the one it
+/// has.
+#[test]
+fn a_seed_lowered_onto_its_committed_floor_is_free_whatever_the_step() {
+    let (a, d, x) = (0u64, 1u64, 2u64);
+    let mut c = Chain::founded_with(&[3_000.0, 3_000.0], 1);
+    c.st.params.seal_amounts = 0.0;
+    c.st.params.bond_free_allowance = 0;
+    c.st.params.bond_fraction = 0.10;
+    c.goto(1);
+    c.back(d, x, 3_000.0);
+    c.ok(
+        Tx::Sale {
+            seller: Party::Member(a),
+            buyer: Party::Member(x),
+            amount: 2_990.0,
+            maturity_epochs: 364,
+            arb: None,
+        },
+        &[key(a as usize), key(x as usize)],
+    );
+    let floor = c.st.seed_floor(d);
+    let current = c.st.seed_members[&d];
+    assert!(floor > 0 && floor < current, "D's seed is drawn in part");
+    assert!(
+        ((current - floor) as u128) * (edet_kernel::constants::MAX_INSTALLMENTS as u128) < current as u128,
+        "and by less than a step from the declaration"
+    );
+
+    let held = c.st.members[&d].bond_enc();
+    c.ok(Tx::DeclareSeed { member: d, seed: State::from_minor(floor + 1) }, &[key(d as usize)]);
+    assert!(c.st.members[&d].bond_enc() > held, "a small lowering above the floor is bonded");
+    let held = c.st.members[&d].bond_enc();
+    c.ok(Tx::DeclareSeed { member: d, seed: State::from_minor(floor) }, &[key(d as usize)]);
+    assert_eq!(c.st.members[&d].bond_enc(), held, "onto the floor it is free");
+}
+
+/// **The public quote of a lowering reads no committed flow.** The floor the
+/// seed member is committed at is sealed to everybody but its owner (an exact
+/// reading differenced across a block is the figure the contract row rounds),
+/// and the gate waives the bond of a lowering onto it. A quote that waived the
+/// same lowering would be free at exactly one point of the last 128th of the
+/// declaration, and an anonymous caller scanning `want` would read the floor.
+/// So the class quote prices a lowering on the step alone, and a lowering the
+/// floor could still waive is a ceiling (`public_is_ceiling`); the gate's own
+/// schedule is unchanged.
+///
+/// Mutation that bites: read `seed_floor` in `public_multiple`; the scan finds
+/// the floor.
+#[test]
+fn the_public_quote_of_a_seed_lowering_does_not_move_at_the_committed_floor() {
+    let (a, d, x) = (0u64, 1u64, 2u64);
+    let mut c = Chain::founded_with(&[3_000.0, 3_000.0], 1);
+    c.st.params.seal_amounts = 0.0;
+    c.st.params.bond_free_allowance = 0;
+    c.st.params.bond_fraction = 0.10;
+    c.goto(1);
+    c.back(d, x, 3_000.0);
+    c.ok(
+        Tx::Sale {
+            seller: Party::Member(a),
+            buyer: Party::Member(x),
+            amount: 2_990.0,
+            maturity_epochs: 364,
+            arb: None,
+        },
+        &[key(a as usize), key(x as usize)],
+    );
+    let floor = c.st.seed_floor(d);
+    let current = c.st.seed_members[&d];
+    let n = edet_kernel::constants::MAX_INSTALLMENTS as u128;
+    assert!(floor > 0 && floor < current, "D's seed is drawn in part");
+    assert!(((current - floor) as u128) * n < current as u128, "by less than a step from the declaration");
+
+    let declare = |want: u64| Tx::DeclareSeed { member: d, seed: State::from_minor(want) };
+    let public = |want: u64| edet_state::bond::public_multiple(&c.st, &declare(want));
+    let ceiling = |want: u64| edet_state::bond::public_is_ceiling(&c.st, &declare(want));
+    // Every point between the step and the declaration quotes the same, the
+    // floor among them; the gate's own schedule waives the floor alone.
+    let from = current - current.div_ceil(n as u64);
+    let mut gate_free = vec![];
+    for want in from..current {
+        let steps = ((current - want) as u128) * n >= current as u128;
+        assert_eq!(public(want), if steps { 0.0 } else { 1.0 }, "the class quote at {want} reads the step alone");
+        assert_eq!(ceiling(want), !steps, "and a lowering the floor could waive is a ceiling at {want}");
+        if !steps && edet_state::bond::bond_multiple(&c.st, &declare(want)) == 0.0 {
+            gate_free.push(want);
+        }
+    }
+    assert_eq!(gate_free, vec![floor], "the gate waives the lowering onto the floor, and only that one");
+    // A raise or a restatement is no lowering: priced exactly, not a ceiling.
+    assert_eq!((public(current), ceiling(current)), (1.0, false));
+    assert_eq!((public(current + 1), ceiling(current + 1)), (1.0, false));
+}
+
 /// **A write budget bounds a RATE, and what a raise buys is a STOCK.**
 ///
 /// The schedule's question is "how many of these can one member force in an
 /// epoch?", and every entry on it answers about WRITES: a durable row, a replay
-/// id, a contract. `DeclareSupply`'s raise is priced and bounded like the rest
+/// id, a contract. `DeclareSeed`'s raise is priced and bounded like the rest
 /// (above). What nothing on the schedule asks is what a write costs *after* it
-/// lands, and this is the one transition that buys a recurring cost: an
-/// underwriter carrying live insured debt is a set in invariant 1's family, so
+/// lands, and this is the one transition that buys a recurring cost: a
+/// seed member carrying live covered debt is a set in invariant 1's family, so
 /// it adds **one full max-flow query to every committed block on every
 /// validator, for as long as the debt lives** — measured at 24.6–36.1 ms per
 /// set at 20,000 accounts, and flat in the size of the set.
@@ -919,10 +1125,10 @@ fn a_refused_raise_is_bonded_and_lowering_is_not() {
 ///
 /// Found by asking what a committed block may cost, one level in: the answer had
 /// established that the cost is linear in `U` and that "nothing bounds it"
-/// (§Standing leaves the underwriter role open on purpose). What it had not asked is
+/// (§Standing leaves the seed member role open on purpose). What it had not asked is
 /// what raising `U` by one COSTS the member who raises it.
 #[test]
-fn a_write_budget_bounds_a_rate_and_an_underwriter_seat_is_a_stock() {
+fn a_write_budget_bounds_a_rate_and_a_seed_member_seat_is_a_stock() {
     // Two accounts per seat: one who will declare, one who will draw through
     // them. Six a side leaves the sponsor's free allowance unspent in both
     // epochs, so nothing here is bounded by the budget under test.
@@ -932,11 +1138,11 @@ fn a_write_budget_bounds_a_rate_and_an_underwriter_seat_is_a_stock() {
     // and a second bound in the frame would measure the wrong thing.
     let mut c = Chain::founded_with(&[100_000.0], 4 * seats_per_epoch + 4);
 
-    // The first seat, on a community with nothing insured in it yet.
+    // The first seat, on a community with nothing covered in it yet.
     assert_eq!(audited_sets(&c.st), 0, "an empty book audits no sets");
-    seat_an_underwriter(&mut c, 1, 2);
-    assert_eq!(audited_sets(&c.st), 2, "one seated underwriter is one set of its own, plus the all-debtors set");
-    // WHICH party and WHICH quantity: not just the new underwriter's own
+    seat_a_seed_member(&mut c, 1, 2);
+    assert_eq!(audited_sets(&c.st), 2, "one seated seed member is one set of its own, plus the all-debtors set");
+    // WHICH party and WHICH quantity: not just the new seed member's own
     // encumbrance but the whole ledger's, because the sponsor signs two of the
     // four writes and asserting one side would leave the claim half-measured.
     assert_eq!(
@@ -947,7 +1153,7 @@ fn a_write_budget_bounds_a_rate_and_an_underwriter_seat_is_a_stock() {
 
     // Fill out the epoch, then close it.
     for i in 1..seats_per_epoch {
-        seat_an_underwriter(&mut c, (1 + 2 * i) as MemberId, (2 + 2 * i) as MemberId);
+        seat_a_seed_member(&mut c, (1 + 2 * i) as MemberId, (2 + 2 * i) as MemberId);
     }
     let after_first = audited_sets(&c.st);
     assert_eq!(after_first, seats_per_epoch + 1, "every seat is a set");
@@ -970,7 +1176,7 @@ fn a_write_budget_bounds_a_rate_and_an_underwriter_seat_is_a_stock() {
     // So the second epoch buys more of it, from the same budget.
     let base = 2 * seats_per_epoch;
     for i in 0..seats_per_epoch {
-        seat_an_underwriter(&mut c, (base + 1 + 2 * i) as MemberId, (base + 2 + 2 * i) as MemberId);
+        seat_a_seed_member(&mut c, (base + 1 + 2 * i) as MemberId, (base + 2 + 2 * i) as MemberId);
     }
     assert_eq!(
         audited_sets(&c.st),
@@ -984,17 +1190,17 @@ fn a_write_budget_bounds_a_rate_and_an_underwriter_seat_is_a_stock() {
 /// dies?
 ///
 /// The audit counts `Active | Expired`, and a default does not release the flow
-/// it committed — deliberately, because that is what makes stealing through an
-/// underwriter cost 1.00x and be unrepeatable (§Recourse, §Recourse). So an obligation the
+/// it committed — deliberately, because that is what makes stealing through a
+/// seed member cost 1.00x and be unrepeatable (§Recourse, §Recourse). So an obligation the
 /// debtor simply never settles holds its arc for ever: measured, the same
-/// `held.supply` and the same audited set **two hundred epochs** past maturity,
+/// `held.seed` and the same audited set **two hundred epochs** past maturity,
 /// with nothing encumbered and nobody able to act.
 ///
 /// Which makes the per-block cost a **ratchet**, not just a stock. Settlement is
 /// the only thing that removes a set, and settlement is the one act the party
 /// who raised the cost is under no obligation to perform. The rule this measures
 /// is right and is not the defect; what it means for the block-cost question is that "how
-/// many underwriters may carry live insured debt" has no decay term in it.
+/// many seed members may carry live covered debt" has no decay term in it.
 #[test]
 fn a_seat_the_debtor_never_settles_is_permanent() {
     let mut c = Chain::founded_with(&[100_000.0], 4);
@@ -1002,10 +1208,10 @@ fn a_seat_the_debtor_never_settles_is_permanent() {
     let pid = c.st.next_proposal;
     c.ok(Tx::Propose { author: 1, kind: ProposalKind::SeedAmendment { amount: 200.0 } }, &[key(1), key(0)]);
     c.ok(Tx::Assent { member: 0, proposal: pid }, &[key(0)]);
-    assert!(c.st.proposals[&pid].enacted, "the ceremony seats the underwriter");
+    assert!(c.st.proposals[&pid].enacted, "the ceremony seats the seed member");
     c.back(1, 2, 100.0);
     let cid = c.lend(0, 2, 50.0);
-    let held = c.st.contracts[&cid].held.supply.clone();
+    let held = c.st.hold_of(&c.st.contracts[&cid]).seed.clone();
     assert_eq!(audited_sets(&c.st), 2);
 
     c.default_on(cid);
@@ -1013,7 +1219,11 @@ fn a_seat_the_debtor_never_settles_is_permanent() {
     assert_eq!(audited_sets(&c.st), 2, "a default does not release the flow, so the set stays");
 
     c.goto(c.st.epoch + 200);
-    assert_eq!(c.st.contracts[&cid].held.supply, held, "two hundred epochs on, the hold is exactly what it was");
+    assert_eq!(
+        c.st.hold_of(&c.st.contracts[&cid]).seed,
+        held,
+        "two hundred epochs on, the hold is exactly what it was"
+    );
     assert_eq!(audited_sets(&c.st), 2, "and the query is still on every block");
     assert_eq!(
         State::from_minor(c.st.members.values().map(|m| m.bond_enc()).sum::<u64>()),
@@ -1021,26 +1231,26 @@ fn a_seat_the_debtor_never_settles_is_permanent() {
         "with nothing encumbered against it by anybody"
     );
 
-    // And the underwriter cannot stand down out of it either — the same
-    // property from the other side. `supply_floor` is the flow committed
+    // And the seed member cannot stand down out of it either — the same
+    // property from the other side. `seed_floor` is the flow committed
     // through them (§Stability), so leaving the role is refused for exactly as long as
     // the defaulted obligation holds their arc: whoever wanted the cost gone
     // has no transition that removes it, and neither does the member paying
-    // for it with their own supply.
-    c.err(Tx::DeclareSupply { member: 1, supply: 0.0 }, &[key(1)], ET_UWR_BELOW_COMMITTED);
+    // for it with their own seed.
+    c.err(Tx::DeclareSeed { member: 1, seed: 0.0 }, &[key(1)], ET_SED_BELOW_COMMITTED);
     assert_eq!(audited_sets(&c.st), 2, "the refusal leaves the set exactly where it was");
 }
 
-/// The sets invariant 1 measures: every live insured debtor as one set, plus
-/// one per underwriter carrying any of them (`invariants::capacity_invariants`).
+/// The sets invariant 1 measures: every live debtor carrying covered credit as one set, plus
+/// one per seed member carrying any of them (`invariants::capacity_invariants`).
 /// Each is one full max-flow query on the commit path.
 fn audited_sets(st: &edet_state::state::State) -> usize {
     let mut carrying: std::collections::BTreeSet<usize> = Default::default();
     let mut any = false;
     for ct in st.contracts.values() {
-        if ct.insured && matches!(ct.status, ContractStatus::Active | ContractStatus::Expired) {
+        if ct.covered && matches!(ct.status, ContractStatus::Active | ContractStatus::Expired) {
             any = true;
-            for &(u, _) in &ct.held.supply {
+            for &(u, _) in &st.hold_of(ct).seed {
                 carrying.insert(u);
             }
         }
@@ -1048,19 +1258,19 @@ fn audited_sets(st: &edet_state::state::State) -> usize {
     usize::from(any) + carrying.len()
 }
 
-/// Seat `u` as an underwriter carrying live insured debt, the only way there
+/// Seat `u` as a seed member carrying live covered debt, the only way there
 /// is: the community endorses their external commitment through a ceremony
 /// (§Governance), the sponsor backs them, they reach `d` with it, and one
-/// insured obligation on `d` draws through their supply arc.
+/// covered obligation on `d` draws through their seed arc.
 ///
-/// A seat cannot be taken by a `DeclareSupply` against `u`'s own capacity,
+/// A seat cannot be taken by a `DeclareSeed` against `u`'s own capacity,
 /// which raises the bar on WHO may take one without changing what a seat COSTS
 /// the ledger — which is what the probes below measure. Founder 0 holds the whole seed here, so its single assent enacts.
 ///
 /// `source -> u -> d` is shorter than `source -> sponsor -> u -> d`, so Dinic's
 /// shortest augmenting path routes the draw through the new arc — which is
 /// asserted rather than assumed, since it is the whole point of the fixture.
-fn seat_an_underwriter(c: &mut Chain, u: MemberId, d: MemberId) {
+fn seat_a_seed_member(c: &mut Chain, u: MemberId, d: MemberId) {
     // Comfortably above the establishment floor (a twentieth of `v_base`), so
     // what this probe measures is the audit's set count and not the write gate.
     c.back(0, u, 200.0);
@@ -1071,19 +1281,19 @@ fn seat_an_underwriter(c: &mut Chain, u: MemberId, d: MemberId) {
     c.back(u, d, 100.0);
     let cid = c.lend(0, d, 50.0);
     let ct = &c.st.contracts[&cid];
-    assert!(ct.insured, "the fixture needs a live INSURED obligation on {d}");
+    assert!(ct.covered, "the fixture needs a live COVERED obligation on {d}");
+    let held = c.st.hold_of(ct);
     assert!(
-        ct.held.supply.iter().any(|&(x, _)| x == u as usize),
-        "the draw must route through {u}'s supply arc, not the sponsor's: {:?}",
-        ct.held.supply
+        held.seed.iter().any(|&(x, _)| x == u as usize),
+        "the draw must route through {u}'s seed arc, not the sponsor's: {:?}",
+        held.seed
     );
 }
 
 /// **The same theorem, on the one zero that was still answering "unlimited".**
 ///
-/// The free list justifies `Exit` with "`Transfer` and `Exit` close what they
-/// touch". True of the first; the second closes nothing, and nothing refused
-/// it. Measured without the refusal: **500 of 500** repeated `Exit`s accepted on an
+/// The free list justified `Exit` as closing what it touches. It closes
+/// nothing, and nothing refused it. Measured without the refusal: **500 of 500** repeated `Exit`s accepted on an
 /// already-`Exited` row, with `bond_free_allowance` at zero and
 /// `bond_headroom` at 0.00 — a member with no write budget at all growing
 /// the replay cache without bound, and that cache is hashed into the state
@@ -1092,7 +1302,7 @@ fn seat_an_underwriter(c: &mut Chain, u: MemberId, d: MemberId) {
 ///
 /// Every other free class already refuses its own second call, which is why
 /// this was the only one: `RotateVeto` ET-ROT-003, `RotateFinalize`
-/// ET-ROT-001, `MarkExpired` ET-CTR-002, `ForfeitBonds` ET-BND-002. Found while
+/// ET-ROT-004, `MarkExpired` ET-CTR-002, `ForfeitBonds` ET-BND-002. Found while
 /// scoping the note that "`Exit` and suspension are underspecified".
 #[test]
 fn exit_succeeds_at_most_once_and_stays_open_under_suspension() {
@@ -1149,8 +1359,8 @@ fn a_status_zeroed_budget_is_refused_as_itself_and_forfeits_nothing() {
     c.st.params.bond_release_epochs = 100; // bonds from before the suspension stay encumbered
                                            // Member 2 encumbers a bond of its own while still Active, and member 3
                                            // lists it as a beneficiary so the approval below has something to approve.
-    c.ok(Tx::ListBeneficiaries { supporter: 2, entries: vec![(4, 10.0)] }, &[key(2)]);
-    c.ok(Tx::ListBeneficiaries { supporter: 3, entries: vec![(2, 100.0)] }, &[key(3)]);
+    c.ok(Tx::ListBeneficiaries { supporter: 2, entries: vec![(4, 0.1)] }, &[key(2)]);
+    c.ok(Tx::ListBeneficiaries { supporter: 3, entries: vec![(2, 0.5)] }, &[key(3)]);
     let held = c.st.members[&2].bond_enc();
     assert!(held > 0, "the fixture needs bonds encumbered before the suspension");
     c.st.members.get_mut(&2).unwrap().status = MemberStatus::Suspended;
@@ -1177,7 +1387,15 @@ fn a_status_zeroed_budget_is_refused_as_itself_and_forfeits_nothing() {
     // What a non-Active member may still do, a co-signer with headroom pays
     // for: the bill goes to the first signer in canonical order who CAN pay,
     // and a suspended member's headroom is zero by status.
-    c.ok(Tx::ApproveSupporter { beneficiary: 2, supporter: 3, approved: true }, &[key(2), key(4)]);
+    c.ok(
+        Tx::RegisterGuardians {
+            member: 2,
+            guardians: vec![3, 4],
+            threshold: 2,
+            veto_window_epochs: edet_kernel::constants::VETO_WINDOW_EPOCHS,
+        },
+        &[key(2), key(4)],
+    );
 
     // And the detector is untouched: an ACTIVE member who spends their headroom
     // gets the exhaustion code and arms the counter, exactly as before.
@@ -1192,7 +1410,7 @@ fn a_status_zeroed_budget_is_refused_as_itself_and_forfeits_nothing() {
 /// the bond-schedule audit).
 ///
 /// A member's standing is other members' present willingness, so it can fall
-/// through no act of their own — an underwriter reduces a supply, a stake
+/// through no act of their own — a seed member reduces a seed, a stake
 /// decays, a creditor loses their own backing. Below `dust` of `conferrable`
 /// the free allowance stops applying at all, which is deliberate: a per-key
 /// allowance is the free-signature bound's own defect one layer down.
@@ -1209,7 +1427,7 @@ fn a_status_zeroed_budget_is_refused_as_itself_and_forfeits_nothing() {
 /// only arrangement that cannot drift.
 #[test]
 fn the_allowance_a_view_reports_is_the_allowance_the_gate_grants() {
-    // Two founders and one ordinary member: 0 and 1 underwrite, 2 is the
+    // Two founders and one ordinary member: 0 and 1 are seed members, 2 is the
     // member whose standing is about to be withdrawn from under them. Two,
     // because the recovery at the end has to be an ordinary one — a founder who
     // withdraws to zero cannot re-declare alone, since raising is bonded
@@ -1217,7 +1435,7 @@ fn the_allowance_a_view_reports_is_the_allowance_the_gate_grants() {
     // that is its answer to a newcomer: somebody else.
     let mut c = Chain::founded(2, 1);
     let m = 2u64;
-    c.back(0, m, SUPPLY);
+    c.back(0, m, SEED);
     let allowance = c.st.params.bond_free_allowance;
     assert_eq!(edet_state::bond::free_remaining(&c.st, m), allowance, "backed, and nothing spent yet");
 
@@ -1227,8 +1445,8 @@ fn the_allowance_a_view_reports_is_the_allowance_the_gate_grants() {
     let _ = c.apply(bonded_dud(), &[key(m as usize)]);
     assert_eq!(edet_state::bond::free_remaining(&c.st, m), allowance - 1);
 
-    // The underwriter withdraws. Nothing this member did changed.
-    c.ok(Tx::DeclareSupply { member: 0, supply: 0.0 }, &[key(0)]);
+    // The seed member withdraws. Nothing this member did changed.
+    c.ok(Tx::DeclareSeed { member: 0, seed: 0.0 }, &[key(0)]);
     assert_eq!(c.st.conferrable(m), 0.0, "the cliff: nothing backs them now");
     assert_eq!(c.st.bond_headroom(m), 0.0);
     assert_eq!(
@@ -1243,7 +1461,7 @@ fn the_allowance_a_view_reports_is_the_allowance_the_gate_grants() {
     );
 
     // And it is not absorbing: standing returns, and the allowance with it.
-    c.back(1, m, SUPPLY);
+    c.back(1, m, SEED);
     assert!(edet_state::bond::free_remaining(&c.st, m) > 0, "the way back is the model's own");
     assert_eq!(
         c.apply(bonded_dud(), &[key(m as usize)]),
@@ -1258,7 +1476,7 @@ fn the_allowance_a_view_reports_is_the_allowance_the_gate_grants() {
 #[test]
 fn a_suspended_member_has_no_allowance_and_the_figure_says_so() {
     let mut c = Chain::founded(1, 1);
-    c.back(0, 1, SUPPLY);
+    c.back(0, 1, SEED);
     assert!(edet_state::bond::free_remaining(&c.st, 1) > 0);
 
     c.st.members.get_mut(&1).expect("member 1").status = MemberStatus::Suspended;
@@ -1315,9 +1533,9 @@ fn a_token_wash_confers_neither_a_seat_nor_an_allowance() {
         let k = sk(next_key);
         let cid = c.st.next_contract;
         if c.apply(
-            Tx::Accept {
-                debtor: Party::Key(k),
-                creditor: Party::Member(m),
+            Tx::Sale {
+                seller: Party::Member(m),
+                buyer: Party::Key(k),
                 amount: 1.0,
                 maturity_epochs: MATURITY,
                 arb: None,
@@ -1330,7 +1548,7 @@ fn a_token_wash_confers_neither_a_seat_nor_an_allowance() {
         }
         let id = c.st.member_of_key(&k).expect("seated");
         key_of.insert(id, k);
-        c.ok(Tx::Settle { contract: cid, amount: 1.0 }, &[k, key(m as usize)]);
+        c.ok(repay_tx(&c.st, cid, 1.0), &[k, key(m as usize)]);
         seated.push(id);
     }
 
@@ -1365,16 +1583,16 @@ fn a_token_wash_confers_neither_a_seat_nor_an_allowance() {
     let real = c.st.next_contract;
     let amount = c.st.params.v_base * 0.2;
     c.ok(
-        Tx::Accept {
-            debtor: Party::Member(honest),
-            creditor: Party::Member(f),
+        Tx::Sale {
+            seller: Party::Member(f),
+            buyer: Party::Member(honest),
             amount,
             maturity_epochs: MATURITY,
             arb: None,
         },
         &[hk, key(f as usize)],
     );
-    c.ok(Tx::Settle { contract: real, amount }, &[hk, key(f as usize)]);
+    c.ok(repay_tx(&c.st, real, amount), &[hk, key(f as usize)]);
     assert!(
         edet_state::bond::established(&c.st, honest),
         "a member the founder backed for a fifth of the denomination must hold an allowance"
@@ -1398,7 +1616,7 @@ fn a_settled_row_is_retired_and_a_defaulted_one_is_not() {
     c.back(0, 2, 500.0);
 
     let settled = c.lend(2, 1, 50.0);
-    c.settle(settled, 50.0);
+    c.repay(settled, 50.0);
     let defaulted = c.lend(2, 1, 50.0);
     c.default_on(defaulted);
     assert_eq!(c.st.contracts[&settled].status, ContractStatus::Settled);
@@ -1425,8 +1643,10 @@ fn a_proposal_is_retired_once_it_can_say_nothing_more() {
     let mut c = Chain::founded(2, 0);
     let enacted = c.st.next_proposal;
     c.ok(Tx::Propose { author: 0, kind: ProposalKind::ParamChange { key: ParamKey::RiskK, value: 0.6 } }, &[key(0)]);
-    // Two founders of equal seed, so one assent is exactly Θ and carries it.
+    // Two founders of equal seed: one assent is exactly Θ, a tie, and both
+    // carry it.
     c.ok(Tx::Assent { member: 0, proposal: enacted }, &[key(0)]);
+    c.ok(Tx::Assent { member: 1, proposal: enacted }, &[key(1)]);
     assert!(c.st.proposals[&enacted].enacted);
 
     let abandoned = c.st.next_proposal;
@@ -1438,6 +1658,545 @@ fn a_proposal_is_retired_once_it_can_say_nothing_more() {
     c.goto(edet_kernel::constants::PROPOSAL_RETENTION_EPOCHS + 2);
     assert!(c.st.proposals.is_empty(), "both are past saying anything: {:?}", c.st.proposals.keys());
     let _ = abandoned;
+}
+
+// ------------------------------------------ the write floor counts negative debt --
+
+/// `buyer` buys `amount` from `seller` on the chain's term, signed by both.
+fn buys(c: &mut Chain, buyer: MemberId, seller: MemberId, amount: f64) {
+    c.ok(
+        Tx::Sale {
+            seller: Party::Member(seller),
+            buyer: Party::Member(buyer),
+            amount,
+            maturity_epochs: MATURITY,
+            arb: None,
+        },
+        &[key(seller as usize), key(buyer as usize)],
+    );
+}
+
+/// **Two shops the seed does not reach trade on the holder's negative debt.**
+/// A shop whose inputs come from outside is reached by no seed arc: selling
+/// earns no standing. On the reach alone neither could pay a bond, and a
+/// trade between the two was `ET-BND-001` whoever signed it. The holder of
+/// 500.00 of negative debt — a member the seed reaches bought from it on
+/// cover — has 500.00 to lose, and pays the bond.
+///
+/// Mutation that bites: drop `pos` from `State::bond_headroom_minor` and
+/// `bond::headroom_cached`; the trade is `ET-BND-001`.
+#[test]
+fn two_shops_the_seed_does_not_reach_trade_on_the_holders_negative_debt() {
+    let (buyer, holder, shop) = (1u64, 2u64, 3u64);
+    let mut c = Chain::founded(1, 3);
+    c.back(0, buyer, SEED);
+    buys(&mut c, buyer, holder, 500.0);
+    assert_eq!((c.st.seed_reach(holder), c.st.seed_reach(shop)), (0.0, 0.0), "the seed reaches neither shop");
+    assert_eq!(c.st.members[&holder].pos, State::to_minor(500.0), "the holder was paid in negative debt");
+    assert_eq!(c.st.bond_headroom(holder), 500.0, "and that is what it has to lose");
+    assert_eq!(c.st.bond_headroom(shop), 0.0, "the other shop holds nothing");
+
+    c.st.params.bond_free_allowance = 0;
+    let enc = c.st.members[&holder].bond_enc();
+    buys(&mut c, holder, shop, 100.0);
+    assert_eq!(c.st.members[&holder].bond_enc(), enc + c.st.params.bond_unit_minor(), "the holder paid the bond");
+    assert_eq!(c.st.members[&shop].pos, State::to_minor(100.0), "and paid the shop out of what it held");
+    assert_eq!(c.st.bond_headroom(holder), 390.0, "500 held, 100 spent, one bond of 10 encumbered");
+}
+
+/// A key seated by selling `amount` to member 1, who buys on cover: the row
+/// holds `amount` of negative debt and the seat's one self-act, and the seed
+/// reaches it nowhere.
+fn seated_seller(c: &mut Chain, k: Key, amount: f64) -> MemberId {
+    c.ok(
+        Tx::Sale { seller: Party::Key(k), buyer: Party::Member(1), amount, maturity_epochs: MATURITY, arb: None },
+        &[k, key(1)],
+    );
+    let id = c.st.member_of_key(&k).expect("seated");
+    assert_eq!(c.st.seed_reach(id), 0.0, "selling earns no standing");
+    assert_eq!(c.st.members[&id].pos, State::to_minor(amount));
+    assert!(c.st.members[&id].seat_slot, "the seat paid for one self-act");
+    id
+}
+
+/// **A holder administers its own account past its one self-act.** A row the
+/// seed does not reach held exactly one self-act its seat paid for; holding
+/// 500.00 of negative debt it is established, so it lists a beneficiary and
+/// registers and then rotates a consensus key on its allowance, keeps the
+/// self-act, and past the allowance spends the self-act and then a bond
+/// against what it holds. A row seated owing, holding nothing, gets its one
+/// self-act and then `ET-BND-001`.
+///
+/// Mutation that bites: drop `pos` from `bond::established` and from the
+/// headroom; the holder's second write is `ET-BND-001`.
+#[test]
+fn a_holder_lists_a_beneficiary_and_rotates_a_key_past_its_self_act() {
+    let mut c = Chain::founded(1, 1);
+    c.back(0, 1, SEED);
+    let holder = seated_seller(&mut c, sk(1), 500.0);
+    let k = sk(1);
+    assert!(edet_state::bond::established(&c.st, holder), "500.00 held is something to lose");
+    assert_eq!(edet_state::bond::free_remaining(&c.st, holder), c.st.params.bond_free_allowance);
+
+    c.ok(Tx::ListBeneficiaries { supporter: holder, entries: vec![(1, 0.5)] }, &[k]);
+    c.ok(c.set_key(holder, 40), &[k]);
+    c.ok(c.set_key(holder, 41), &[k]);
+    assert!(c.st.members[&holder].seat_slot, "the allowance paid, and the self-act is kept");
+    assert_eq!(c.st.members[&holder].bond_free_used, 3);
+
+    c.st.members.get_mut(&holder).expect("the holder").bond_free_used = c.st.params.bond_free_allowance;
+    c.ok(c.set_key(holder, 42), &[k]);
+    assert!(!c.st.members[&holder].seat_slot, "past the allowance the self-act pays");
+    let enc = c.st.members[&holder].bond_enc();
+    c.ok(c.set_key(holder, 43), &[k]);
+    assert_eq!(c.st.members[&holder].bond_enc(), enc + c.st.params.bond_unit_minor(), "and then a bond");
+
+    // The control: a row seated owing what it bought holds nothing.
+    let j = sk(2);
+    c.ok(
+        Tx::Sale { seller: Party::Member(1), buyer: Party::Key(j), amount: 1.0, maturity_epochs: MATURITY, arb: None },
+        &[j, key(1)],
+    );
+    let debtor = c.st.member_of_key(&j).expect("seated");
+    assert_eq!((c.st.members[&debtor].pos, edet_state::bond::free_remaining(&c.st, debtor)), (0, 0));
+    c.ok(Tx::ListBeneficiaries { supporter: debtor, entries: vec![(1, 0.5)] }, &[j]);
+    c.err(c.set_key(debtor, 44), &[j], ET_BOND_EXHAUSTED);
+}
+
+/// **Dust-sized negative debt buys no allowance.** The floor the reach is
+/// held to, a twentieth of the denomination, holds the balance too: a row
+/// paid 1.00 is not established and writes its one self-act and no more,
+/// while a row paid 50.00 holds the whole allowance.
+///
+/// Mutation that bites: qualify any balance above zero in
+/// `bond::established`; the dust holder holds 32 free actions.
+#[test]
+fn dust_sized_negative_debt_buys_no_allowance() {
+    let mut c = Chain::founded(1, 1);
+    c.back(0, 1, SEED);
+    let dust = seated_seller(&mut c, sk(3), 1.0);
+    assert!(!edet_state::bond::established(&c.st, dust), "1.00 is a token, not something to lose");
+    assert_eq!(edet_state::bond::free_remaining(&c.st, dust), 0);
+    c.ok(Tx::ListBeneficiaries { supporter: dust, entries: vec![(1, 0.5)] }, &[sk(3)]);
+    c.err(c.set_key(dust, 45), &[sk(3)], ET_BOND_EXHAUSTED);
+
+    let at_floor = c.st.params.v_base * edet_state::bond::ESTABLISHED_FRACTION;
+    let floor = seated_seller(&mut c, sk(4), at_floor);
+    assert!(edet_state::bond::established(&c.st, floor), "at the floor it is established");
+    assert_eq!(edet_state::bond::free_remaining(&c.st, floor), c.st.params.bond_free_allowance);
+}
+
+/// **Negative debt seats nobody.** A row is a stock priced by the seed's
+/// reach; a balance is paid by trade and spent by trade, so a holder the seed
+/// does not reach pays a newcomer's work bond out of it and still cannot seat
+/// the newcomer: nobody who owes the holder carries a draw either, since the
+/// purchase that paid it was paid from a balance and left a record.
+///
+/// Mutation that bites: let `State::can_seat_minor` read the balance beside
+/// the seat reach; the gate admits a seat the write then cannot take — a
+/// balance is on no arc of the graph a seat is reserved on.
+#[test]
+fn negative_debt_seats_nobody() {
+    let (buyer, first, holder) = (1u64, 2u64, 3u64);
+    let mut c = Chain::founded(1, 3);
+    c.back(0, buyer, SEED);
+    buys(&mut c, buyer, first, 500.0);
+    buys(&mut c, first, holder, 500.0);
+    assert_eq!(c.st.members[&holder].pos, State::to_minor(500.0), "the balance passed on whole");
+    assert_eq!(c.st.seed_reach(holder), 0.0);
+    assert_eq!(c.st.bond_headroom(holder), 500.0, "the work bond is payable");
+    assert_eq!(c.st.drawn_sponsor(holder), None, "and nobody owes the holder");
+
+    let rows = c.st.members.len();
+    let j = sk(5);
+    let seat = Tx::Sale {
+        seller: Party::Member(holder),
+        buyer: Party::Key(j),
+        amount: 1.0,
+        maturity_epochs: MATURITY,
+        arb: None,
+    };
+    assert!(!edet_state::bond::admits(&c.st, &seat, &[j, key(holder as usize)]), "the gate refuses it");
+    c.err(seat, &[j, key(holder as usize)], ET_BOND_SEAT_UNBACKED);
+    assert_eq!((c.st.members.len(), c.st.member_of_key(&j)), (rows, None), "no row seated on a balance");
+}
+
+/// **The ingress screen names the refusal the gate names**
+/// (`bond::screen_with_cache`). A node tells a member which screen kept its
+/// envelope out of the mempool, and for the bond screen that is the code
+/// `apply` refuses the same transition with on the same state — a status, the
+/// work bond, the seat, nobody to pay — read without a write, never a reading
+/// of its own beside the gate. Each case asks the screen first, since a
+/// refused bond arms the counter at `apply`.
+///
+/// Mutation that bites: answer `ET_BOND_EXHAUSTED` for every refused
+/// `Due::Seat` in `screen_with_cache`; the seat case then names the work bond
+/// where the gate names the seat.
+#[test]
+fn the_screen_names_the_refusal_the_gate_names() {
+    let screen = |c: &Chain, tx: &Tx, signers: &[Key]| {
+        edet_state::bond::screen_with_cache(&c.st, tx, signers, &mut edet_state::bond::GateCache::default())
+    };
+    let agree = |c: &mut Chain, tx: Tx, signers: &[Key], code: Code| {
+        assert_eq!(screen(c, &tx, signers), Err(Error(code)), "the screen names {code}");
+        assert!(!edet_state::bond::admits(&c.st, &tx, signers), "and refuses what it names");
+        assert_eq!(c.apply(tx, signers), Err(Error(code)), "the gate refuses with {code} too");
+    };
+
+    // The work bond, past what the headroom holds.
+    let mut c = Chain::founded(1, 1);
+    c.back(0, 1, SEED);
+    c.tighten();
+    c.exhaust(key(1));
+    agree(&mut c, bonded_dud(), &[key(1)], ET_BOND_EXHAUSTED);
+
+    // A budget a status zeroed.
+    let mut c = Chain::founded(2, 1);
+    c.back(0, 2, 300.0);
+    c.st.params.bond_free_allowance = 0;
+    c.st.members.get_mut(&2).unwrap().status = MemberStatus::Suspended;
+    agree(&mut c, Tx::Propose { author: 2, kind: ProposalKind::Unsuspend { member: 2 } }, &[key(2)], ET_BOND_STATUS);
+
+    // Nobody to pay: two keys no account holds.
+    let mut c = Chain::founded(1, 0);
+    let ring = Tx::Sale {
+        seller: Party::Key(stranger_key(2)),
+        buyer: Party::Key(stranger_key(1)),
+        amount: 10.0,
+        maturity_epochs: MATURITY,
+        arb: None,
+    };
+    agree(&mut c, ring, &[stranger_key(1), stranger_key(2)], ET_BOND_NO_PAYER);
+
+    // The seat: a holder of negative debt pays the bond and seats nobody.
+    let (buyer, first, holder) = (1u64, 2u64, 3u64);
+    let mut c = Chain::founded(1, 3);
+    c.back(0, buyer, SEED);
+    buys(&mut c, buyer, first, 500.0);
+    buys(&mut c, first, holder, 500.0);
+    let j = sk(6);
+    let seat = Tx::Sale {
+        seller: Party::Member(holder),
+        buyer: Party::Key(j),
+        amount: 1.0,
+        maturity_epochs: MATURITY,
+        arb: None,
+    };
+    agree(&mut c, seat, &[j, key(holder as usize)], ET_BOND_SEAT_UNBACKED);
+
+    // And what the gate admits, the screen admits.
+    let mut c = Chain::founded(1, 1);
+    c.back(0, 1, SEED);
+    assert_eq!(screen(&c, &bonded_dud(), &[key(1)]), Ok(()));
+}
+
+/// **Forfeiture subtracts from the balance's headroom as from the reach's.**
+/// A holder the seed does not reach, saturated for the forfeiture window at
+/// the hostile bond, forfeits what it encumbered against its 500.00 and
+/// writes no more: the forfeit stands against the total headroom for good,
+/// while the balance itself is untouched and nothing is minted.
+///
+/// Mutation that bites: subtract the forfeit before adding the balance
+/// (`reach − forfeit` floored, then `+ pos`); the holder's headroom comes
+/// back whole.
+#[test]
+fn forfeiture_subtracts_from_the_headroom_a_balance_gives() {
+    let (buyer, holder) = (1u64, 2u64);
+    let mut c = Chain::founded(1, 2);
+    c.back(0, buyer, SEED);
+    buys(&mut c, buyer, holder, 500.0);
+    c.tighten();
+    c.exhaust(key(holder as usize));
+    for e in 1..c.st.params.bond_forfeit_epochs {
+        c.goto(e);
+        assert_eq!(c.apply(bonded_dud(), &[key(holder as usize)]), Err(Error(ET_BOND_EXHAUSTED)));
+    }
+    let held = c.st.members[&holder].bond_enc();
+    let debt = c.total_debt();
+    c.goto(c.st.params.bond_forfeit_epochs);
+    assert_eq!(c.st.forfeit_reserve.get(&holder).copied(), Some(held), "the sweep takes the encumbrance");
+    assert_eq!(c.st.members[&holder].pos, State::to_minor(500.0), "the balance itself is untouched");
+    assert_eq!(c.st.bond_headroom(holder), 0.0, "and the forfeit stands against it");
+    assert!((c.total_debt() - debt).abs() < 1e-9, "nothing minted");
+    assert_eq!(c.exhaust(key(holder as usize)), 0, "so the holder writes no more");
+}
+
+/// **The levy taking a holder's balance lowers its headroom from the next
+/// write.** A seed member's leg falls due unpaid and the levy lends it from
+/// the one holder there is, a slice a boundary, each slice off the holder's
+/// headroom; once the term's slices have lent it all, the bond the holder
+/// could pay before is refused. What was encumbered against the balance is not
+/// unwound — it releases on schedule, and the headroom floors at zero.
+///
+/// Mutation that bites: drop `pos` from `State::bond_headroom_minor`; the
+/// headroom the epoch before the levy reads nothing.
+#[test]
+fn the_levy_taking_a_holders_balance_lowers_its_headroom() {
+    let (buyer, holder) = (1u64, 2u64);
+    let mut c = Chain::founded(1, 2);
+    c.st.params.lapse = true;
+    c.back(0, buyer, 500.0);
+    buys(&mut c, buyer, holder, 500.0);
+    c.st.params.bond_free_allowance = 0;
+    let mut levied_at = None;
+    for _ in 0..4 * MATURITY {
+        let (pos, headroom) = (c.st.members[&holder].pos, c.st.bond_headroom_minor(holder));
+        c.goto(c.st.epoch + 1);
+        if c.st.members[&holder].levied > 0 {
+            levied_at = Some((pos, headroom));
+            break;
+        }
+    }
+    let (pos, headroom) = levied_at.expect("the leg falls due unpaid and the levy lends it");
+    assert_eq!((pos, headroom), (State::to_minor(500.0), State::to_minor(500.0)), "whole the epoch before");
+    let taken = c.st.members[&holder].levied;
+    assert_eq!(taken, State::to_minor(500.0).div_ceil(MATURITY), "the one holder lends the first slice");
+    assert_eq!(c.st.members[&holder].pos, pos - taken, "out of its balance");
+    assert_eq!(c.st.bond_headroom_minor(holder), headroom - taken, "and its headroom with it");
+    c.goto(c.st.epoch + MATURITY);
+    assert_eq!(c.st.members[&holder].levied, State::to_minor(500.0), "the term's slices lend the whole leg");
+    assert_eq!(c.st.bond_headroom_minor(holder), 0, "and take the headroom with it");
+    assert_eq!(c.apply(bonded_dud(), &[key(holder as usize)]), Err(Error(ET_BOND_EXHAUSTED)), "from the next write");
+}
+
+/// **k accounts holding negative debt hold what k honest holders hold**, and
+/// passing it round adds nothing. Behind one honest edge of 300, k accomplices
+/// reached through it are each paid 100 by an honest buyer; k members each
+/// backed for 300 are paid the same. Both sets hold `k × 400` of headroom, and
+/// a ring of purchases paid from the balances, then one of purchases on what
+/// cover the set has, leaves the coalition no more than it held: a balance is
+/// counted once, wherever it sits, and only cover drawn on real capacity makes
+/// one.
+#[test]
+fn a_coalition_holding_negative_debt_writes_what_honest_holders_write() {
+    for k in [3usize, 7, 12] {
+        let total = |c: &Chain, set: &[MemberId]| -> f64 { set.iter().map(|&m| c.st.bond_headroom(m)).sum() };
+        let ring = |c: &mut Chain, set: &[MemberId], amount: f64| {
+            for (i, &m) in set.iter().enumerate() {
+                buys(c, m, set[(i + 1) % set.len()], amount);
+            }
+        };
+        let payer = 29u64;
+
+        let mut c = Chain::founded(6, 24);
+        let js = chain_of_accomplices(&mut c, 6, 300.0, k);
+        c.back(1, payer, SEED);
+        for &j in &js {
+            buys(&mut c, payer, j, 100.0);
+        }
+        let coalition = total(&c, &js);
+        ring(&mut c, &js, 100.0);
+        assert_eq!(total(&c, &js), coalition, "at k = {k}: a balance passed round is counted once");
+        ring(&mut c, &js, 200.0);
+        assert!(total(&c, &js) <= coalition, "at k = {k}: washing on cover makes no headroom");
+
+        let mut h = Chain::founded(6, 24);
+        let hs: Vec<MemberId> = (6..6 + k as u64).collect();
+        for &m in &hs {
+            h.back(0, m, 300.0);
+        }
+        h.back(1, payer, SEED);
+        for &m in &hs {
+            buys(&mut h, payer, m, 100.0);
+        }
+        let honest = total(&h, &hs);
+        assert_eq!(coalition, honest, "at k = {k}: {coalition} against {honest}");
+        assert_eq!(honest, 400.0 * k as f64);
+    }
+}
+
+// ------------------------------------------------------ the proposer's batch --
+
+/// The block a proposer builds out of `queue`, judged by the gate that
+/// applies it. Every envelope goes through the proposer's screen in queue
+/// order (`bond::admit_to_batch`, one `bond::Batch`), then the whole queue is
+/// applied as one block in the same order: what the batch took passes the
+/// gate, and what it left is refused there with `code`, so the batch is what
+/// the block carries. How many it took.
+fn the_batch_is_what_the_gate_carries(c: &mut Chain, queue: Vec<(Tx, Vec<Key>)>, code: Code) -> usize {
+    let mut gate = edet_state::bond::GateCache::default();
+    let mut batch = edet_state::bond::Batch::default();
+    let took: Vec<bool> = queue
+        .iter()
+        .map(|(tx, signers)| edet_state::bond::admit_to_batch(&c.st, tx, signers, &mut gate, &mut batch))
+        .collect();
+    for (i, ((tx, signers), &took)) in queue.into_iter().zip(&took).enumerate() {
+        let outcome = c.apply(tx, &signers);
+        if took {
+            assert_eq!(outcome, Ok(()), "envelope {i}: the block carries what the batch took");
+        } else {
+            assert_eq!(outcome, Err(Error(code)), "envelope {i}: and the gate refuses what it left");
+        }
+    }
+    took.iter().filter(|&&t| t).count()
+}
+
+/// A trade seating `newcomer` on `seller`, signed by the two of them.
+fn seats(seller: MemberId, newcomer: Key) -> (Tx, Vec<Key>) {
+    (
+        Tx::Sale {
+            seller: Party::Member(seller),
+            buyer: Party::Key(newcomer),
+            amount: 1.0,
+            maturity_epochs: MATURITY,
+            arb: None,
+        },
+        vec![newcomer, key(seller as usize)],
+    )
+}
+
+/// **A batch spends each of the gate's budgets once.** Four payers, each
+/// with a budget that covers one or two envelopes of a queue of several: one
+/// allowance slot, the one self-act a seat paid for, headroom for two bonds
+/// and the purchases they carry, reach for one seat — and a co-signer who
+/// seats what the first signer no longer can. Screened alone against the
+/// ledger, every envelope of each queue passes; screened on what the batch
+/// has taken, the batch is what the gate then carries, envelope for
+/// envelope.
+///
+/// Mutation that bites: in `bond::Batch::take`, drop the allowance slot (the
+/// second listing is taken and refused `ET-BND-001`), the seat slot (the
+/// same) or the purchase's amount (the third purchase); reserve nothing in
+/// `Batch::take_seats` (the second newcomer, refused `ET-BND-006`); read the
+/// ledger's seat maps in `Batch::can_seat` (the co-signed newcomer is left
+/// behind, and the gate seats it on the co-signer).
+#[test]
+fn a_batch_spends_each_of_the_gates_budgets_once() {
+    let alone = |c: &Chain, queue: &[(Tx, Vec<Key>)]| {
+        queue.iter().all(|(tx, signers)| edet_state::bond::admits(&c.st, tx, signers))
+    };
+
+    // One allowance slot, and headroom under the bond.
+    let mut c = Chain::founded(1, 1);
+    c.back(0, 1, 60.0);
+    c.tighten();
+    c.st.params.bond_free_allowance = 1;
+    assert!(c.st.bond_headroom(1) < c.st.params.bond_unit(), "no bond is payable");
+    assert_eq!(edet_state::bond::free_remaining(&c.st, 1), 1);
+    let listings: Vec<_> = (0..3)
+        .map(|_| (Tx::ListBeneficiaries { supporter: 1, entries: vec![(0, 0.5)] }, vec![key(1)]))
+        .collect();
+    assert!(alone(&c, &listings));
+    assert_eq!(the_batch_is_what_the_gate_carries(&mut c, listings, ET_BOND_EXHAUSTED), 1, "one slot, one listing");
+
+    // The one self-act a seat paid for, and nothing else.
+    let mut c = Chain::founded(1, 1);
+    c.back(0, 1, SEED);
+    let j = sk(7);
+    c.ok(seats(1, j).0, &seats(1, j).1);
+    let row = c.st.member_of_key(&j).expect("seated");
+    assert!(c.st.members[&row].seat_slot);
+    assert_eq!(edet_state::bond::free_remaining(&c.st, row), 0);
+    assert!(c.st.bond_headroom(row) < c.st.params.bond_unit());
+    let own: Vec<_> = (0..3)
+        .map(|_| (Tx::ListBeneficiaries { supporter: row, entries: vec![(1, 0.5)] }, vec![j]))
+        .collect();
+    assert!(alone(&c, &own));
+    assert_eq!(the_batch_is_what_the_gate_carries(&mut c, own, ET_BOND_EXHAUSTED), 1, "one self-act");
+
+    // Headroom of 100.00: a bond of 10.00 and a purchase of 50.00, twice. The
+    // seller owes, so what it is paid pays its debt and buys it no headroom.
+    let (buyer, seller) = (1u64, 2u64);
+    let mut c = Chain::founded(1, 2);
+    c.back(0, buyer, 100.0);
+    c.lend(0, seller, 1_000.0);
+    c.st.params.bond_free_allowance = 0;
+    let purchases: Vec<_> = (0..4)
+        .map(|_| {
+            (
+                Tx::Sale {
+                    seller: Party::Member(seller),
+                    buyer: Party::Member(buyer),
+                    amount: 50.0,
+                    maturity_epochs: MATURITY,
+                    arb: None,
+                },
+                vec![key(seller as usize), key(buyer as usize)],
+            )
+        })
+        .collect();
+    assert!(alone(&c, &purchases));
+    assert_eq!(the_batch_is_what_the_gate_carries(&mut c, purchases, ET_BOND_EXHAUSTED), 2, "two purchases");
+
+    // Reach for one seat, headroom for fifteen bonds.
+    let mut c = Chain::founded(1, 1);
+    c.st.params.bond_fraction = 0.001;
+    c.back(0, 1, 15.0);
+    assert_eq!(c.st.seat_reach(1), 15.0);
+    let newcomers: Vec<_> = (10..13).map(|n| seats(1, sk(n))).collect();
+    assert!(alone(&c, &newcomers));
+    assert_eq!(the_batch_is_what_the_gate_carries(&mut c, newcomers, ET_BOND_SEAT_UNBACKED), 1, "one seat");
+
+    // The same first signer, and a co-signer with reach for many: the
+    // co-signer seats the second newcomer, as the gate bills it.
+    let mut c = Chain::founded(1, 2);
+    c.st.params.bond_fraction = 0.001;
+    c.back(0, 1, 15.0);
+    c.back(0, 2, 500.0);
+    let mut cosigned = seats(1, sk(14));
+    cosigned.1.push(key(2));
+    let pair = vec![seats(1, sk(13)), cosigned];
+    assert!(alone(&c, &pair));
+    assert_eq!(the_batch_is_what_the_gate_carries(&mut c, pair, ET_BOND_SEAT_UNBACKED), 2, "the co-signer seats it");
+    assert_eq!(
+        c.st.members[&c.st.member_of_key(&sk(14)).expect("seated")]
+            .seat
+            .as_ref()
+            .map(|s| s.sponsor),
+        Some(2)
+    );
+}
+
+/// **The seats a batch takes are a flow on one copy of the seat maps, and so
+/// are its draws.** Two sponsors behind one arc that carries one seat each
+/// carry it alone, and not both. A shop with one buyer draws one seat on it,
+/// and a buyer owed by seven shops keeps as many seats as sellers hold on it,
+/// the draws a batch took counted. In each, every envelope passes the screen
+/// alone, and the batch is what the gate carries.
+///
+/// Mutation that bites: reserve nothing in `bond::Batch::take_seats` (the
+/// second sponsor is taken and refused `ET-BND-006`); drop the pair
+/// `Batch::take` records for a draw (the second newcomer is drawn on the same
+/// buyer again); count no draw the batch took in `Batch::drawn_sponsor` (a
+/// third shop is drawn on the buyer).
+#[test]
+fn a_batch_holds_its_seats_and_draws_on_one_copy_of_the_seat_maps() {
+    let alone = |c: &Chain, queue: &[(Tx, Vec<Key>)]| {
+        queue.iter().all(|(tx, signers)| edet_state::bond::admits(&c.st, tx, signers))
+    };
+
+    // 0 -> 1 carries 15.00 and 1 backs 2 and 3 with 15.00 each: either seats
+    // one newcomer, both together one.
+    let mut c = Chain::founded(1, 3);
+    c.st.params.bond_fraction = 0.001;
+    c.back(0, 1, 15.0);
+    c.back(1, 2, 15.0);
+    c.back(1, 3, 15.0);
+    assert_eq!((c.st.seat_reach(2), c.st.seat_reach(3)), (15.0, 15.0));
+    let two = vec![seats(2, sk(20)), seats(3, sk(21))];
+    assert!(alone(&c, &two));
+    assert_eq!(the_batch_is_what_the_gate_carries(&mut c, two, ET_BOND_SEAT_UNBACKED), 1, "one arc, one seat");
+
+    // A shop the seed does not reach, owed by one buyer.
+    let mut c = Chain::founded(1, 2);
+    c.back(0, 1, 500.0);
+    c.lend(2, 1, 10.0);
+    assert_eq!(c.st.seat_reach(2), 0.0);
+    let shop = vec![seats(2, sk(30)), seats(2, sk(31))];
+    assert!(alone(&c, &shop));
+    assert_eq!(the_batch_is_what_the_gate_carries(&mut c, shop, ET_BOND_SEAT_UNBACKED), 1, "one seat per buyer");
+
+    // A buyer with five seats of reach, owed by seven shops: two draws.
+    let shops: Vec<MemberId> = (2..9).collect();
+    let mut c = Chain::founded(1, 1 + shops.len());
+    let unit = State::from_minor(c.st.seat_price_minor());
+    c.back(0, 1, 5.0 * unit);
+    for &s in &shops {
+        c.lend(s, 1, 1.0);
+    }
+    let seven: Vec<_> = shops.iter().map(|&s| seats(s, sk(40 + s))).collect();
+    assert!(alone(&c, &seven));
+    assert_eq!(the_batch_is_what_the_gate_carries(&mut c, seven, ET_BOND_EXHAUSTED), 2, "two drawn of five units");
 }
 
 // ------------------------------------------------- the failure path of a zero --
@@ -1456,7 +2215,7 @@ mod final_review_free_classes {
         let mut c = Chain::founded(1, 0);
         let ids = c.st.applied_count();
         for _ in 0..64 {
-            c.err(Tx::RotateFinalize { member: 0 }, &[], ET_ROT_NO_GUARDIANS);
+            c.err(Tx::RotateFinalize { member: 0 }, &[], ET_ROT_NOT_DUE);
         }
         assert_eq!(c.st.applied_count(), ids, "a refused RotateFinalize is a crank like the other two");
         for tx in [Tx::MarkExpired { contract: 0 }, Tx::ForfeitBonds { member: 0 }, Tx::RotateFinalize { member: 0 }] {
@@ -1503,10 +2262,10 @@ mod final_review_free_classes {
         c.back(0, 1, 500.0);
         let st = &c.st;
         assert_eq!(
-            names_issued_ids(st, &Tx::Settle { contract: st.next_contract, amount: 1.0 }),
+            names_issued_ids(st, &Tx::Extend { contract: st.next_contract, new_maturity_epoch: 99 }),
             Err(Error(ET_CTR_UNKNOWN))
         );
-        assert_eq!(names_issued_ids(st, &Tx::Settle { contract: 0, amount: 1.0 }), Ok(()));
+        assert_eq!(names_issued_ids(st, &Tx::Extend { contract: 0, new_maturity_epoch: 99 }), Ok(()));
         assert_eq!(
             names_issued_ids(st, &Tx::Assent { member: 0, proposal: st.next_proposal }),
             Err(Error(ET_GOV_UNKNOWN_PROPOSAL))
@@ -1515,12 +2274,12 @@ mod final_review_free_classes {
         assert_eq!(
             names_issued_ids(
                 st,
-                &Tx::Accept {
-                    debtor: Party::Key(stranger_key(1)),
-                    creditor: Party::Member(1),
+                &Tx::Sale {
+                    seller: Party::Member(1),
+                    buyer: Party::Key(stranger_key(1)),
                     amount: 1.0,
                     maturity_epochs: MATURITY,
-                    arb: None
+                    arb: None,
                 }
             ),
             Ok(()),
@@ -1528,37 +2287,58 @@ mod final_review_free_classes {
         );
     }
 
-    /// **A partial payment is at least a 128th of the original.** A settle is
-    /// free and was bounded by the amount, and an uninsured amount is bounded
-    /// by nothing but the ingress ceiling: one allowance slot bought 3,000
-    /// settles of one minor unit with 9,997,000 more to go. The closing payment
-    /// is any size.
+    /// **A free partial payment is at least a 128th of the original.** A
+    /// repayment is free and bounded by the amount, and an uncovered amount is
+    /// bounded by nothing but the ingress ceiling: one allowance slot bought
+    /// 3,000 payments of one minor unit with 9,997,000 more to go. Below the
+    /// floor a sale still nets, as an ordinary sale that pays its bond, so the
+    /// floor prices the write and never refuses the payment. The closing
+    /// payment is any size, and free.
     ///
-    /// Mutation that bites: drop `below_installment_floor`.
+    /// Mutation that bites: drop `below_installment_floor` from `repays`.
     #[test]
-    fn a_partial_payment_is_at_least_a_hundred_and_twenty_eighth_of_the_original() {
+    fn a_free_partial_payment_is_at_least_a_hundred_and_twenty_eighth_of_the_original() {
         let mut c = Chain::founded(1, 2);
         c.back(0, 1, 500.0);
         let cid = c.lend(1, 2, 100_000.0);
-        assert!(!c.st.contracts[&cid].insured);
+        assert!(!c.st.contracts[&cid].covered);
         let signers = [key(2), key(1)];
-        c.err(Tx::Settle { contract: cid, amount: 0.01 }, &signers, ET_CTR_BAD_AMOUNT);
-        c.err(Tx::Settle { contract: cid, amount: 781.24 }, &signers, ET_CTR_BAD_AMOUNT);
+        let quote = |c: &Chain, amount: f64| edet_state::bond::bond_multiple(&c.st, &repay_tx(&c.st, cid, amount));
         let floor = 100_000.0 / edet_kernel::constants::MAX_INSTALLMENTS as f64;
-        for _ in 0..127 {
-            c.ok(Tx::Settle { contract: cid, amount: floor }, &signers);
+        assert_eq!(quote(&c, 781.24), 1.0, "a cent below the floor is bonded");
+        assert_eq!(quote(&c, floor), 0.0, "at the floor it is free");
+        let spent = |c: &Chain| {
+            [1u64, 2]
+                .iter()
+                .map(|m| c.st.members[m].bond_free_used as u64 + c.st.members[m].bond_enc())
+                .sum::<u64>()
+        };
+        let before = spent(&c);
+        c.ok(repay_tx(&c.st, cid, 781.24), &signers);
+        assert!(spent(&c) > before, "and it was paid for");
+        let left = c.st.contracts[&cid].outstanding;
+        assert_eq!(left, State::to_minor(100_000.0 - 781.24), "and it still nets");
+        for _ in 0..126 {
+            assert_eq!(quote(&c, floor), 0.0);
+            c.ok(repay_tx(&c.st, cid, floor), &signers);
         }
-        let left = State::from_minor(c.st.contracts[&cid].outstanding);
-        assert!((left - floor).abs() < 1e-9, "127 installments leave the 128th: {left}");
         // The last payment may be anything that closes the row, however small
         // the remainder — a debt is never left unpayable by its own floor.
-        c.ok(Tx::Settle { contract: cid, amount: left }, &signers);
+        let left = State::from_minor(c.st.contracts[&cid].outstanding);
+        assert_eq!(quote(&c, left), 0.0, "the closing payment is free");
+        c.ok(repay_tx(&c.st, cid, left), &signers);
         assert_eq!(c.st.contracts[&cid].status, ContractStatus::Settled);
 
-        // And a cure runs on the same floor.
+        // And a default is repaid on the same floor. The honoured 100,000
+        // staked 500 on the debtor, so 500 of the next claim is covered and
+        // its default leaves the creditor the other 780: the floor is a
+        // 128th of what that remnant was booked at.
         let cid = c.lend(1, 2, 1_280.0);
+        assert_eq!(c.st.contracts[&cid].uncovered, State::to_minor(780.0));
         c.default_on(cid);
-        c.err(Tx::Cure { contract: cid, amount: 9.99 }, &signers, ET_CTR_BAD_AMOUNT);
-        c.ok(Tx::Cure { contract: cid, amount: 10.0 }, &signers);
+        assert_eq!(c.st.contracts[&cid].original, State::to_minor(780.0), "the creditor's remnant");
+        assert_eq!(quote(&c, 6.09), 1.0);
+        assert_eq!(quote(&c, 6.10), 0.0);
+        c.ok(repay_tx(&c.st, cid, 6.10), &signers);
     }
 }

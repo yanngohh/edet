@@ -17,6 +17,7 @@
   --muted: rgba(255, 255, 255, 0.45);
   --mint: #ff6a33;      /* the primary accent: orange on black */
   --gold: #ffb37a;
+  --teal: #4fd1c5;      /* negative debt: what the community owes a member */
   --coral: #ff5d6c;     /* what went wrong */
   --lavender: #b478d8;  /* the second accent: purple */
   --line: rgba(255, 255, 255, 0.14);
@@ -36,6 +37,7 @@
   --muted: #5a5a5a;
   --mint: #7b1fa2;      /* the primary accent: purple on white */
   --gold: #c2410c;
+  --teal: #00796b;      /* negative debt: what the community owes a member */
   --coral: #b71c1c;
   --lavender: #ff5722;  /* the second accent: orange */
   --line: rgba(0, 0, 0, 0.14);
@@ -241,7 +243,7 @@ button svg {
   font-size: 10px;
   font-weight: 550;
 }
-.avatar.underwriter {
+.avatar.seed-member {
   background: color-mix(in srgb, var(--gold) 24%, transparent);
   color: var(--gold);
   border-color: color-mix(in srgb, var(--gold) 30%, transparent);

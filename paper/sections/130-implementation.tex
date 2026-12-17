@@ -3,429 +3,600 @@
 
 \subsection{One node binary, and a wallet}
 
-A validator runs one program --- a Byzantine-fault-tolerant consensus engine, the
-replicated state machine, a write-ahead log and an HTTP surface for reads and submission,
-in a single binary with no sequencer, relay or indexer --- small enough for a community
-institution to run without specialists. Validators are the community's charter
-institutions rather than a market: the validator set drives both quorum and proposer
-selection, so a runtime change to it must reach the wire and not only the ledger.
+A validator runs one binary that a community institution can run without specialists: a
+Byzantine-fault-tolerant consensus engine, the replicated state machine, a write-ahead log and
+an HTTP surface, with no sequencer, relay or indexer. The engine is an upstream library pinned
+at a version that matches a proof of lock by round and value. The tree owns its edges: the set
+it runs, the values it is handed, the failures it reports. Two kinds of failure stop a
+validator. A failed write, a diverging replay of its consensus log, or a certified block it
+cannot commit stops it for good, since a restart could sign one step twice. A certified block
+it refused halts it, every read unavailable, until a restart once the cause is gone. Proposal
+parts are admitted only from publishers the set or the operator names, each with its own
+allowance, so one validator's unfinished streams cannot crowd out another's proposal. A node
+signs each height with the key the set live at that height names, so a rotation needs no
+restart. A handset does not validate.
 
-A member's device runs a \emph{wallet}. Keys and signing stay local; the client reads and
-submits over the HTTP surface of a node its member chose from a declared \emph{set} of
-node URLs rather than one, since a cross-check whose peer list comes from the party being
-checked is circular. The node publishes the state commitment, so a client can put the same
-question to several nodes and compare: a node can withhold or omit, and cannot forge. A
-handset is not asked to validate --- it sleeps, roams and is reclaimed at the operating
-system's pleasure, none of which a quorum should depend on.
+A member's \emph{wallet} keeps keys and signing local and computes the digest it signs, so no
+node chooses what a member signs. It reads through a node chosen from a declared \emph{set} of
+URLs, since a cross-check whose peer list comes from the party checked is circular. A state
+commitment exposes a diverged replica but not a liar. So a validator's node, asked with a
+nonce, signs its exact answer with its consensus key under a domain no vote shares, and
+\textbf{the wallet believes a figure only when validators holding more than a third of the
+voting power signed the same one}, a group that holds an honest validator. The set is learnt
+from a fingerprint declared like the chain id, never from a node, and changes when more than
+two thirds of it sign; a set nobody re-confirmed for a month confirms nothing. Every read asks
+to be signed, so a node cannot tell which reads are checked. A node whose figures keep
+differing, unless merely behind, is read from no more. Before a purchase is signed the wallet
+shows both parties how it is paid (\S\ref{sec:sale}): exactly, where a dry run served what it
+books, and otherwise as bounds.
 
-The client's own acceptance rule (\S\ref{sec:standing}) is signing, so it decides for
-exactly as long as the client is \emph{running}: in front of the member, or behind, where
-the client holds its page up against the platform's own attempt to pause it --- a tray the
-window hides into, and on Android a foreground service under a re-resumed view. For no
-longer than that. Nothing outside that page holds the key, so a closed app signs nothing,
-and neither the service nor the tray can decide anything on its own. A device left
-unplugged and stationary with its screen off has its network suspended by the system,
-which the client documents rather than fights: it acquires no wake lock, and the exemption
-is the member's to grant in their own settings.
+The client's \emph{acceptance rule} signs unattended, on the member's policy, the purchases
+others ask them to record. It treats the two kinds differently. A purchase the buyer's
+capacity covers whole, up to an amount ceiling, it signs where the buyer's advisory score is
+at or below the member's first threshold; above it the rule holds the purchase and never
+declines it. A purchase that would leave the seller an IOU it signs only on a trusted name;
+otherwise it holds it, and declines it where the score is at or above the member's second
+threshold. For a buyer with an open default it signs nothing: it holds a covered purchase and
+a trusted name, and declines an IOU whatever the score. It counts what it signed since its
+last figures as drawn. It never signs the debtor's side, a panel the member has not read, or a
+term past the cover horizon or the member's longest (three of the chain's terms by default);
+such a term is left to the member. It decides only while the client runs, holding its page up
+against the platform's attempt to pause it, so a closed app signs nothing; a sleeping device
+polls late, with no wake lock.
 
-Consensus is \emph{more} necessary under this model than under a purely subjective one:
-capacity is a conserved budget over a shared graph, and the total order decides who lends
-(Remark~\ref{rem:order}).
+\paragraph{The advisory score.} The rule reads one number per counterparty,
+$R = 1 - c\,h\,\lambda$: confidence $c = B/(B + K\vbase)$ in their \emph{backing} $B$, the
+capacity they can still draw plus the covered credit they carry that the seed still stands
+behind, as the residual alone would count covered debt twice (Remark~\ref{rem:two-capacities});
+headroom $h = \max(0, (B - \mathrm{debt})/B)$ over all they owe; and a discount $\lambda$ for
+acquiring debt faster than clearing it. $K$ is the governed risk midpoint; no consensus rule
+reads the score.
 
 \subsection{Feeless writes}
 
-Writes are free at the point of use (Property~\ref{prop:no-rent}). A member has a
-per-epoch allowance of $\kConstBondFreeAllowance$ transitions; beyond it a transition
-encumbers a refundable bond of $\kConstBondUnitFraction \cdot \vbase$ against their own
-write headroom, released after $\kConstBondReleaseEpochs$ epoch
-(\S\ref{sec:recourse}). The allowance is not a per-key entitlement: it goes to accounts
-the community has put something behind, because keys are free and $N$ keys would
-otherwise carry $N$ allowances --- Assumption~\ref{ass:free-signatures} one layer below
-credit. A seated row does hold one self-act its seat paid for --- registering guardians,
-once, on its own key --- spent by the gate whether or not the write is accepted, and by a
-refusal alike; seats are bounded by the seed, so it is a stock and never a rate.
+Writes are free at the point of use (Property~\ref{prop:no-rent}), priced by the operation
+bonds of \S\ref{sec:recourse}: past $\kConstBondFreeAllowance$ transitions an epoch, a
+refundable bond of $\kConstBondUnitFraction \cdot \vbase$ on the member's write headroom,
+released after $\kConstBondReleaseEpochs$ epoch. The allowance goes only to accounts the
+community has put something behind, or $N$ free keys would carry $N$ allowances
+(Assumption~\ref{ass:free-signatures}). A seated row holds one self-act its seat paid for: a
+transition about the row signed by its own key, spent at the gate whether the write is
+accepted or refused. It is a stock bounded by the seed, not a rate.
 
 \begin{property}[The write floor is measured against the seed's reach]
 \label{prop:write-floor}
 Write headroom is the maximum flow of \S\ref{sec:standing} computed with each
-underwriter's source arc carrying only the part a ceremony seated, plus the member's own
-such part, \emph{gross of outstanding credit}, net of what they owe and have already
-encumbered. It is \emph{not} the declared supply.
+seed member's source arc carrying only the part a ceremony seated, plus the member's own
+such part, \emph{gross of outstanding credit}, plus the negative debt the member holds,
+net of what they owe and have already encumbered. It is \emph{not} the declared seed.
 \end{property}
 
-\paragraph{Gross of outstanding credit, and only the member's own debt nets.} A credit
-limit is netted because a unit of standing backs one obligation at a time
-(Def.~\ref{def:reservation}); a write floor is what a member has \emph{to lose}, and the
-only netting it needs is the subtraction the property names. Reading the reach on the
-residual graph subtracts the member's own debt twice --- their obligation reserves the
-arcs into them, and what they owe comes off again --- and everybody else's once: a member
-reached for $500$ who borrowed $200$ reads $100$ of headroom where the property says
-$300$, and at $20\%$ community utilisation a member who has borrowed nothing loses their
-whole floor and allowance because another member drew the underwriter that reaches them;
-drawn to its ceiling, such a community stops trading altogether, where a ceiling that
-binds withholds \emph{insurance} (\S\ref{sec:standing}) and the trade it refuses to insure
-is the trade that dissolves the bootstrap. The qualification the allowance turns on is the
-same reading taken gross --- what the community has put behind the account, not how much
-of it is unspent this afternoon --- with an open default holding the allowance until it is
-cured, since a default consuming the defaulter's standing is the sanction.
+A credit limit is netted because standing backs one obligation at a time; a write floor is
+what a member has \emph{to lose}. Two other readings fail. On the residual graph a member
+reached for $500$ with $200$ borrowed would read $100$, not $300$, its own debt subtracted
+twice, and a community drawn to its ceiling would stop trading. Read from what members may
+confer or declare, a coalition's headroom would double with every accomplice, $614{,}400$ at
+twelve against a real cut of $300$. On the seed's reach, $k$ colluding accounts hold what $k$
+honestly-backed members hold (\texttt{tests/bonds.rs}). Negative debt held is the other thing
+a member has to lose; without it a shop that only sells (Remark~\ref{rem:owed-not-sold}) could
+write nothing past its self-act. It is created only by cover drawn on real capacity, so it
+opens no channel: $k$ holders hold what $k$ honest holders hold, and a balance passed round
+counts once. A balance buys no row (\S\ref{sec:standing}).
 
-The distinction from the declared supply is load-bearing. A declaration is a promise made
-on the strength of another promise (\S\ref{sec:standing}), so a chain of them inflates
-geometrically: measured on six founders at $2{,}500$ with a single honest $300$ trade
-behind the entire chain, write headroom read from declarations \textbf{doubles with every
-accomplice} --- $19{,}200$ at seven, $614{,}400$ at twelve --- while the real cut over the
-whole coalition is $300$ throughout; accounts being free, that is an unbounded channel
-rather than an amplification, and it makes the traffic bound vacuous. Read from the seed's
-reach, every member of that coalition holds exactly $300$, so $k$ colluding accounts hold
-what $k$ honestly-backed members hold: attacking the write surface costs what
-participating costs, the same standing this design claims everywhere
-(\S\ref{sec:security}).
+\paragraph{Free classes.} Every admitted transaction is recorded against replay, so a free
+class must bound how many one member can force an epoch. Each free class has its bound:
+\begin{itemize}[leftmargin=1.4em]
+  \item A seed \emph{reduction} is free by a $\kConstMaxInstallments$th of the declaration or
+        more, or onto the committed floor, where no larger one is left to make. A smaller
+        reduction and restating an unchanged seed are bonded.
+  \item A partial payment is free only at a $\kConstMaxInstallments$th of the original or
+        more. Otherwise one allowance slot would buy $2^{51}$ free payments of one minor unit,
+        each a durable replay id.
+  \item A payment down and a repayment in kind shrink what they touch
+        (\S\ref{sec:settlement}), exit closes what it touches, a crank forgets the id of a
+        call that did nothing, and an assent or an arbiter's attestation is one per pair.
+  \item A corridor's refusal, settlement, set update and unit update are free because each
+        destroys its own precondition.
+\end{itemize}
+The send and the mirror are bonded as a purchase and a sale (\S\ref{sec:corridors}). The
+forward, written on a partner's word, is the one bonded permissionless class: it is priced to
+the inbound row's budget alone, refused at the gate where it cannot pay, and free where no row
+can be vetted. \textbf{A zero is justified by what refuses the second call.}
 
-A supply \emph{reduction} is free, because a member must never be priced out of reducing
-what they stand behind; nobody may raise one (\S\ref{sec:standing}), and restating an
-unchanged supply is bonded like any transition that shrinks nothing. Every free class must
-answer ``how many can one member force in an epoch?'', since a free transition is
-unlimited and each admitted transaction is recorded against replay: a partial discharge or
-cure is at least a $\kConstMaxInstallments$th of the original, so a row is discharged in
-at most that many payments and the closing one --- an uninsured amount is bounded by
-nothing but the ingress ceiling, so without the floor one allowance slot buys $2^{51}$
-free payments of one minor unit, each a durable replay id and, on an insured row, a
-re-hold on every validator; transfer and exit close what they touch; the permissionless
-cranks are idempotent and forget the id of a call that found nothing to do; an assent or
-an arbiter's attestation is one per pair, the second refused.
+Refusal is a write too. A free class refused at dispatch costs one allowance slot of the first
+signer in canonical order who has one, or nothing. A signed intent whose success depends on
+timing keeps its id where somebody could pay, so its bytes, replayed once they would succeed,
+are refused. The permissionless cranks have no signature to defer and always leave nothing:
+the default mark, the bond forfeiture, the rotation's finalize, and the corridor's refusal,
+settlement, set update, unit update and forward. Recording a replay id is itself a write, so
+\textbf{the gate's order is charge, record, dispatch}: refused at the gate, a transaction
+leaves nothing; refused at dispatch, it spends its identifier.
 
-Refusal is a write too. A free class refused at dispatch is priced by one allowance slot
-of the first signer in canonical order who has one, and where nobody present has one it
-leaves nothing behind: the signed intents whose success is a matter of timing --- an exit
-while owing, a lowering below the floor --- keep their id where somebody could pay for it,
-so the identical bytes replayed once they would succeed are refused, while a refusal
-nobody can pay for is not a durable write. The three permissionless cranks carry no
-signature to defer and always leave nothing; they are one list, and the node's ingress
-asks the same list to decide what may arrive unsigned.
-
-What justifies a zero is whatever refuses the \emph{second} call, not what the first
-accomplishes: an \textsc{Exit} that returns success on an account that has already left is
-admitted $500$ of $500$ times with no allowance and no headroom. The replay record is why
-it matters. It is durable, committed state kept for a whole transaction lifetime, so
-\emph{recording one is itself a write}, and a write no bond prices is the attack the
-schedule exists to refuse. The gate's order is therefore load-bearing --- charge, then
-record, then dispatch: a transaction refused at the gate was never admitted and leaves
-nothing behind; one refused at dispatch has been attempted against the ledger's economic
-state, and spends its identifier so that a signature cannot be held until the same attempt
-would succeed.
-
-Account creation escapes the question by not being a transition. It cannot be bonded on
-its own --- a key that is not yet a member has no headroom to encumber, and a creation
-somebody had to pay for would be a creation somebody could refuse --- and an unbonded
-transition is bounded by nothing, so the most it could carry is a ledger-wide per-epoch
-cap, which is a censorship lever rather than a quota: whoever fills it first shuts
-onboarding for everyone until the boundary, at no cost. An account row is therefore seated
-by the first \emph{bonded trade} that names its key (\S\ref{sec:standing}). Creation stays
-unapprovable, because the trade decides whether the row appears and nobody else does, and
-it remains inert (Corollary~\ref{cor:sybil}), which is why nothing needs approving.
-
-\paragraph{A write budget bounds a rate; a row is a stock.} That the trade was bonded
-bounds how fast rows appear and not how many: a bond is reserved and released, so what it
-buys over time is unbounded, while a row is permanent and hashed into every state root.
-Measured, a row that can seat on its own headroom carries a farm behind a single honest
-edge of $500$ from $91$ rows after six epochs at a wash of $40$ to $1{,}120$ at $100$, and
-raising the establishment floor tenfold leaves every count identical: the floor withholds
-the \emph{allowance} a seated row would hold, never the row.
+\paragraph{A write budget bounds a rate; a row is a stock.} A row is seated by the first
+\emph{bonded trade} naming its key, never by a creation transition. A key with no row has no
+headroom to bond a creation, so only a ledger-wide cap, a censorship lever, could bound it
+(\S\ref{sec:standing}, Corollary~\ref{cor:sybil}). A bond bounds how fast rows appear, not how
+many, and a row is permanent and hashed into every state root: on its own headroom a farm
+behind one honest edge of $500$ compounds to $1{,}120$ rows in six epochs.
 
 \begin{property}[A row is a stock and holds its price]
 \label{prop:seat}
-Seating a row reserves one bond unit of flow from the community's seed to the sponsor,
+Seating a row reserves one seat unit of flow from the community's seed to the sponsor,
 over the same stake graph credit runs on, on a second reservation map credit never reads
---- the sponsor's own supply arc included --- and no transition releases it.
+--- the sponsor's own seed arc included --- and no transition releases it.
 \end{property}
 
-Both halves are load-bearing. Held per account, the price is the same backing read once
-per child, so a farm behind one edge compounds; held on the shared graph, a child's
-residual is the cut less what its parent and siblings already drew. Released on any
-schedule, the price is a rate again --- a seat shrinking with decay is renewed at $2.3\%$
-of the backing per epoch by an accomplice's free trades --- and never released, the count
-is bounded by backing alone (Cor.~\ref{cor:seats}). What it costs: $25$ rows behind one
-edge of $500$, $250$ behind $5{,}000$, unchanged over $400$ epochs of daily renewal, and
-$+25$ for a second backer of $500$. A community seats $\sum \supply$ over the bond unit
-and then nobody --- the honest preset's seed of $7{,}500$ carries $375$ rows --- until a
-ceremony raises the seed, which is the door every supply arc already comes through.
-
-The sponsor's own supply arc is in the query, the one place the write layer must not read
-credit's rule: a cut into an account excludes that account's own declaration, because
-nobody underwrites their own borrowing, so a founding underwriter's capacity is zero, and
-a community whose first members nobody could seat would not start.
-
-Three things bend, and are stated rather than worked around. The seat is the one bond no
-transition returns, because what it bought does not go away by a transition; only the
-sweep retiring an empty row returns it (\S\ref{sec:standing}), which keeps a community
-with ordinary churn from holding its dead at its ceiling. The ceiling is real: at
-$\sum \supply$ over the bond unit nobody seats until a ceremony, and a bound that never
-binds is not one. And the reservation does not reroute earlier seats, so a seat can be
-refused that a full re-solve would have fitted --- the first-come conservatism the insured
-tier already carries, and never a seat the bound forbids.
-
-Measured against the ordinary acceptance beside it, the seat adds about a fifth: the same
-trade naming a key that already has a row against one that does not reads $29.7$\,ms and
-$35.5$\,ms at $20{,}000$ accounts, $1.03$\,ms and $1.18$\,ms at $1{,}000$, both conditions
-interleaved in one sitting --- less than the two full queries its shape suggests, because
-both stop at one bond unit rather than computing a maximum.
+Both halves are load-bearing. Held per account, the price would read one backing once per
+child. Released on any schedule, it would be a rate again. Never released, the count is
+bounded by backing alone (Cor.~\ref{cor:seats}): $50$ rows behind one edge of $500$, unchanged
+over $400$ epochs of daily renewal (\texttt{tests/seats.rs}). The seat unit,
+$\kConstSeatUnitFraction \cdot \vbase$ at genesis, is a dial apart from the bond unit, so a
+vote on either moves nothing the other prices. The sponsor's own seed arc is in the query, the
+one place the write layer departs from credit's rule; without it nobody could seat a
+community's first members. Three things bend. Only the sweep retiring an empty row returns a
+seat. The ceiling is real: a community seats $\sum \seed$ over the seat unit, and then nobody
+until a ceremony raises the seed. And the seat reservation does not reroute earlier seats, so
+it can refuse a seat a full re-solve would have fitted, never one the bound forbids.
 
 \subsection{Determinism}
 
-Capacity is consensus-critical: replicas that compute it differently disagree about
-whether a transaction is valid. Three commitments make it reproducible.
-
-\paragraph{Every amount is an integer.} Stakes, reservations, contract amounts, cached
-debt, bond encumbrance and arbitration attestations are held in minor units,
-$\kConstMinor$ per unit of denomination, and the maximum-flow computation is exact
-integer arithmetic. Floating point is \emph{structurally} unsafe here, not merely
-imprecise: in the flow search, two replicas comparing residual capacities against an
-epsilon can agree on the resulting value and still take different augmenting paths,
-leaving different reservations behind; in the book, a cached total maintained by addition
-and subtraction drifts from the same total recounted, so an audit comparing the two must
-either demand an exactness the quantities cannot deliver or admit a tolerance, and a
-tolerance is a claim that the cache and the book may legitimately differ, which they may
-not. Real numbers cross the boundary in exactly two places: a transaction's payload on the
-way in, and a served view on the way out.
-
-The boundary has a ceiling, and it sits where the crossing stops being exact rather than
-where the integer type gives out. A payload's amount is a float, so a view leaving and the
-payment that closes the row against it make the round trip twice --- two roundings, hence
-a discrepancy of at most $2^{-52}$ of the amount, under half a minor unit only below
-$2^{51}$; above that a debtor paying the exact figure the ledger served them is told they
-have over-paid. So an amount over $\kConstMaxAmountMinor$ minor units is refused at every
-ingress, and refused \emph{before} the conversion, since rounding a real number to an
-integer clamps at both ends and a clamp is not a refusal.
-
-\paragraph{Iteration order is a function of state.} The flow network is built from
-ordered maps in key order, so adjacency order depends on the ledger's contents and never
-on the order records arrived.
-
-\paragraph{The augmenting search is iterative.} A recursive walk is bounded only by the
-level graph's depth, which is bounded only by the account count, and a stack overflow
-inside block validation is a liveness fault, so the search maintains its own path stack.
+Capacity is consensus-critical: replicas computing it differently disagree on whether a
+transaction is valid. \textbf{Every amount is an integer}, held in minor units,
+$\kConstMinor$ per unit of denomination, and the maximum flow is exact integer arithmetic.
+Floating point is \emph{structurally} unsafe here, since replicas comparing residual
+capacities against an epsilon can agree on the value yet take different augmenting paths.
+\textbf{Amounts cross the boundary exactly twice}, a payload in and a served view out. A ratio
+stays floating point: a waterfill weight, a re-denomination factor, a governed rate, an
+assenting share. Its product with an amount is floored onto the minor-unit grid by the same
+IEEE-754 operations on every replica. The one exception to integer amounts is a proposal's
+payload: a seed amendment's amount and a parameter change's value stay floating point in the
+hashed state, copied from the transaction and never summed, and a re-denomination refloors an
+open amendment's amount onto the grid. Payload amounts round under half a minor unit only
+below $2^{51}$, so an amount over $\kConstMaxAmountMinor$ minor units is refused at every
+ingress \emph{before} conversion, since a clamp is not a refusal. The flow network is built
+from ordered maps in key order, never arrival order. The augmenting search keeps its own path
+stack, since a stack overflow inside block validation is a liveness fault.
 
 \subsection{Cost}
 
-There are two costs, and only one of them is a capacity query.
+\paragraph{Per purchase.} Booking a covered part runs two limit-capped queries. The first
+finds the cover on the residual the seller's own payment frees (\S\ref{sec:sale}): at most
+four rounds of a shrinking fixed point and sixteen halvings, and, where the cover's own
+receipt would take room away, two more readings and sixteen halvings more. The second takes the
+reservation. A query asks whether room exists for one amount, not for the maximum. The network
+is built fresh per search, so it holds nothing that can drift from the ledger. The stakes a
+purchase earns cost one query more per payer, and none where the amount cannot raise the edge.
+\textbf{A trade reads its parties' rows}, indexed by debtor, never the book. A payment come
+back round a ring of IOUs takes at once the laps every row of it can take in kind.
 
-\paragraph{Per acceptance.} Booking an obligation runs exactly one query, limit-capped:
-an acceptance asks whether room exists for one amount rather than for the maximum. It
-costs $0.17$\,ms at $1{,}000$ accounts, $2.9$\,ms at $10{,}000$, $7.1$\,ms at
-$20{,}000$ with $160{,}000$ stakes and $36$\,ms at $100{,}000$ with $800{,}000$; the
-read side --- an account's published capacity --- asks for the maximum, at $0.28$, $4.6$,
-$12$ and $104$\,ms. Early termination is worth $1.6$ to $2.9$ times, an implementation
-detail rather than a strategy.
+\textbf{A query builds its region.} The ledger indexes who backs each account, keeping
+coverage, not equality: a write it cannot attribute marks the index stale until the next block
+rebuilds it. A query walks backers outward from its targets and builds only the accounts it
+reaches, answering arc for arc what the whole build does. A walk that has read a sixteenth of
+the whole build stops and builds whole. The region is directed, never a weakly connected
+component. Otherwise a clique of $500$ keys joined to a community of $200$ by one stake from
+inside it would hand every trade a build of its $250{,}000$ edges, $0.11$ to $24.7$\,ms; the
+walk never enters it, and the trade reads $0.32$\,ms.
 
-Most of an acceptance is the BUILD rather than the search --- two thirds at $1{,}000$
-accounts and nine tenths at $100{,}000$, since an early exit stops long before the search
-has seen the network the build had to write; of a full cut the build is a third. The
-residual network is constructed fresh on every query, so it holds no state that can drift
-from the ledger. A persistent adjacency beside the edge map is not taken, and not for
-determinism --- held in key order, a patched adjacency and a rebuilt one are one structure
-a probe can hold equal --- but for what it buys: a second structure every write to the
-edge map must keep equal to the first, in exchange for the build's share of an early-exit
-query on a term that bounds nothing, since an acceptance is paid per transaction and the
-full cuts, which gain a third at most, are the ones the memo below keeps off the block.
-What is taken is the constant factors that need no second structure: the adjacency is a
-compressed row rather than a vector per node and the node index is counted rather than
-sorted, together a factor of three on the same term, measured A/B on one machine; and the
-reservation on each edge is read by one walk of the reservation map in the edge map's own
-order rather than a lookup per edge, without which the build grows with how much of the
-graph is reserved --- from $4.4$ to $20$\,ms at $20{,}000$ accounts between no edge
-reserved and every edge reserved, and from $33$ to $81$\,ms at $100{,}000$, against $5.6$
-and $44$\,ms with every edge reserved once the map is walked.
+\textbf{A query into one account tries its ball first.} The ball is the accounts within $r$
+stakes of it, for $r = 1, 2, 4, \ldots$, built as a region is, forward only, and only where
+their seed members' free seed covers the amount. A reservation takes the first ball whose
+search carries the whole amount in phases whose routes are at most $r$ stakes long. Every
+route of that length into the account runs through the ball, at the level the whole search
+gives it, so the ball holds arc for arc what the whole search holds. A ball whose search ran
+deeper is given up.
 
-\paragraph{Per block.} Every validator re-audits the invariants of
-\S\ref{sec:verification} after every committed block, and the cut bound is evaluated over
-sets: all insured debtors together, and one set per underwriter carrying any of them.
-Computing that family costs $U + 3$ \emph{full} queries whatever the block contained,
-where $U$ is the number of underwriters with live insured debt --- $4$\,ms, $464$\,ms and
-$2.13$\,s for $1{,}000$, $10{,}000$ and $20{,}000$ accounts with $U = n/100$, two orders
-of magnitude above the acceptance query and, at the top of that range, more than a whole
-consensus round. That is what the definition costs. A validator does not pay it, for two
-separate reasons, and the second is the one that matters at an epoch boundary.
+\textbf{A reading that returns only a figure asks no more than the cut around its account
+carries.} That cut is its free in-stakes, its own free seed where counted, and the pool's flow
+out of it where the pool may move. The figure is the least of the limit and a maximum flow the
+cut bounds. The reading takes the first ball that carries that; the cover search's readings on
+one build take the purchase's cover as theirs. Failing that, it takes the first ball whose
+search runs out short of it with the side the source no longer reaches shut: no free stake
+into that side from outside the ball, and no pooled flow out of it. Then that side's cut,
+spent by the ball's flow, is a cut of the whole network, and the ball's flow is the figure. A
+reservation asks its own amount. The walk stops trying balls once it has read $4{,}096$
+entries or a sixteenth of the whole build, whichever is more. A query that may move the pool
+opens reverse arcs only if the forward search falls short, and a payment on a pooled claim
+builds nothing. A reading whose account's cut carries nothing builds nothing either, until a
+release opens it.
 
-\textbf{The invariant must hold over the whole family after every block; it does not
-follow that every set must be recomputed after every block.} A cut is a maximum flow over
-$\free$ with pristine reservations, so it is a pure function of the stake edges, the
-declared supplies and the id space, and monotone in all three: raising an edge, raising a
-supply or admitting more accounts can only raise a maximum flow. A cut this audit has
-already verified therefore stays a valid \emph{lower bound} until one of those three
-falls, and a draw within that bound closes the clause with no query at all; only a bound
-that fails to cover the draw costs a real one. What can lower them is a short structural
-list rather than a hope about traffic: Definition~\ref{def:stake} is a peak rule, so
-settlement --- the only writer of the graph --- can only raise an edge, and the whole of
-the other direction is decay at the epoch boundary, a governed re-denomination, and a
-supply reduction. So a block that changed nothing economic computes \textbf{no} cut at
-all, and a block drawing new insured credit through one underwriter computes \textbf{two}
---- the set of all insured debtors, which gained a member, and that one underwriter's.
+\textbf{A cover search reads the cover index first.} The ledger keeps every account's
+breadth-first level from the seed members with room, over the forward residual and over the
+residual the pool's reverse arcs open: exactly the levels the whole search's passes give it,
+into any buyer who declares no seed. A purchase's readings and its reservation run the whole
+search's phases on the accounts on a shortest route into the buyer alone, found backward from
+it over residual arcs whose tail is one level lower, relabelling between phases, and answer
+what the whole search answers, arc for arc: that is the ball's argument for the smallest ball
+that holds a phase. \textbf{The index is exact or absent.} Every write to the stakes, the holds
+or the pool is heard through the ledger's own record of the rows each block wrote, and
+relabelled before the next search reads it. A write the index did not hear drops it: a
+whole-map pass, the epoch boundary's decay, a state read off a snapshot. So does a relabel
+past a sixteenth of what a full pass reads, the work an event costs that flips the reach of a
+whole region, as the last free route out of a town whose seed is spent, or a bridge to a
+satellite. An absent index answers nobody: the ball, then the whole search, answer as before.
+It is rebuilt where the whole search would be built, one pass per level for that build; after
+a drop for its budget, only once the whole search has been built $2^k-1$ times, $k$ the drops
+for the budget since the index last answered, capped at eight. A seed member's own search,
+which leaves its own seed arc out, a re-take on the declared seed and a pin's are the whole
+search's. The audit holds the levels to their certificate: each is one more than the least of
+its residual in-neighbours', which at every account is exactness. On the commit path it is
+checked only where the block could have broken it, at both ends of every stake it wrote,
+every account whose level moved and their residual out-neighbours; whole after a rebuild and
+on the whole audit. A replica whose index is wrong stops there, before it reserves other arcs
+than the rest. The index is no part of the encoding and no part of what a block means.
 
-That argument is worth exactly its premise, and the premise fails once a day.
-\textbf{Decay lowers every edge free to fall}, so the epoch-advance block finds the
-monotone argument gone and pays the whole family: $201$ cuts after decay against the
-$201$ a cold audit computes. The memo buys nothing on the one block that was already the
-odd one out.
+\paragraph{Per block.} The audit of \S\ref{sec:verification} runs after every committed
+block. Its definition is $U + 1$ full cut queries (all covered debtors together, and one set
+per seed member carrying any) and a walk of the whole state. The commit path computes none of
+it, on one principle: \textbf{an invariant is a conjunction of atoms, and an atom can change
+only where a row it names was written}. The ledger's containers record the rows each block
+wrote. For the three maps the audit reads from both sides (accounts, obligations, the key
+index) they also record each row as it stood before. An ordinary block then does four things:
+it re-checks the atoms naming a written row, moves each sum by its rows' before and after,
+checks the pool where it moved, and checks whole what the seed members and validators size.
+One fact, a corridor's heights never moving back, is checked against the last audit's record,
+which only the delta path holds. \textbf{Invariant 1 is settled by a witness, never by a cut}:
+the ledger stores a feasible flow of the drawn credit, which settles
+Invariant~\ref{inv:capacity} over every set without producing a maximum. The whole state is
+read where the record cannot be: after a restart, at every epoch boundary, at a
+re-denomination, when an account row is removed, and after an audit found a hold that is not a
+flow. The audit stays on the commit path and the seed-member role stays open: capping $U$
+would close the role, and moving the audit off the path would change what a commit guarantees.
 
-\paragraph{The second reason: an obligation is a witness.} Invariant~\ref{inv:capacity}
-asks whether a set's drawn credit is within its cut, and a cut is a \emph{maximum} flow,
-so a feasible flow of that value settles the clause without producing the maximum. Every
-insured obligation already stores one: exactly which arcs it drew and how much on each
-(Remark~\ref{rem:charge-supply}). Feasibility is three conditions, and the audit checks
-two of them anyway --- arc usage within the stake (invariant 4) and supply usage within
-the declaration (invariant 5); the third, that the stored hold is a \emph{flow} at all ---
-what arrives at a node leaves it --- is one pass over the arcs the obligations hold, with
-no query in it. \textbf{Decay cannot touch a witness}: invariant 4 floors every edge at its
-live reservation, so whatever the epoch did, the arcs the holds occupy are still there.
-The memo dies at the boundary and the witness does not, which is precisely where the cost
-was.
+A certified state travels as a bundle: the last snapshot, the certified blocks above it and
+its protocol. A node below every peer's history floor installs a bundle after replaying it.
+The re-founding ceremony (\S\ref{sec:governance}) founds a chain from one at the ledger's
+epoch, its validators re-running the check at every boot. A bundle under another protocol is
+refused by name.
 
-Measured (\texttt{just cost}), both arms on the same state and adjacent in time --- the
-cold definition, which computes every set, against the commit path a validator runs:
+A change of the state's shape is crossed at a coordinated halt by a converter. The halted
+snapshot is read with the types of the shape that wrote it, converted, audited and written
+over, and the chain keeps its identity. A retired shape keeps its types and none of its rules,
+since only the halt's state is read and every block above it is the new build's. Its
+descriptor, traced from the build that wrote it, is pinned beside the code, and so is the
+current one, so that a change of shape nobody converted fails the tests. Two retired shapes
+are kept, and a halted home of either is converted in a chain to the current shape. One is
+protocol $16$'s, whose governed constants lack a ninth, the stake fraction, which the root's
+ledger leaf hashes. The other is that of protocols $17$ to $19$, whose seat lacks the record
+of who stands behind its row's first purchase. A home of an older shape is re-founded.
+
+The state root is incremental likewise, a leaf's salt binding the epoch: an ordinary block
+rehashes the rows it wrote and the paths above them, and the full build is at the epoch
+boundary. The audit is a fail-stop as deep as the log append after it, so a refused block is
+not on disk, and the refusing node commits nothing more, answers every read with the height it
+stopped at, and logs the failed clause.
+
+\textbf{A proposer runs its batch on an exact copy of the ledger before it proposes it}: the
+block's \texttt{begin\_block}, every envelope through the commit's own function, and the audit
+as the commit runs it, the audit cache copied with the ledger so the copy's audit reads the
+delta. A batch that passes is proposed. One refused runs again envelope by envelope, audited
+after each, and the first that trips or panics is left out while the rest go on, each kept
+envelope run on what the commit will apply it to. The node drops it from its mempool, refuses it
+for its window with a code of its own, and counts it; the clause goes to its log alone. The run
+is held to a second, read between envelopes, and what it does not reach waits for the next
+block, which also bounds what an honest proposer's block costs every validator to commit. The
+rule is the proposer's and changes no block's meaning. A boundary that leaves a refused state,
+from which nothing can be left out, a validator proposing without the rule, a panic outside a
+dry run, and a transition the audit passes and is wrong still halt the set together.
+
+\paragraph{Measured.} The harnesses (\texttt{crates/\allowbreak kernel/\allowbreak
+tests/\allowbreak cost.rs}, \texttt{crates/\allowbreak state/\allowbreak tests/\allowbreak
+cost.rs}, \texttt{just cost}) run under \texttt{-{}-release} on an Intel Core i9-14900HX, with
+$n/100$ founding seed members and eight stakes per account on a ledger owing nothing. Both
+arms of a comparison run on one state and adjacent in time, and each figure is the least of
+five. A loaded box reads up to nine times higher, so a figure is a ratio within one sitting.
+There were four sittings. The trade and block rows below were measured in one, at a load
+average of three, with the cover index kept: it answers a trade's searches wherever it is, and
+the audit then checks its certificate. The epoch-boundary rows were measured in another, on a
+quiet box. The
+comparisons past capacity below and the whole audit were measured in a third, at seven to ten, each beside
+the tree without the cut clamp, the shut ball and the members read once, alternating; the
+boundary's figure there is the least of five crossings. The boundary's opening was measured in
+a fourth, at twelve to thirty-eight, beside the tree reading every stake in the sweep and
+rebuilding the decay's parts. The table is for one connected ledger, and for islands of
+$10{,}000$ accounts sharing it and no stake:
 
 \begin{center}
-\begin{tabular}{rrrrr}
+\begin{tabular}{lrrrr}
 \toprule
-accounts & $U$ & definition & commit path & sets, computed \\
+accounts & $20{,}000$ & $100{,}000$ & $300{,}000$ & $1{,}000{,}000$ \\
 \midrule
-$1{,}000$  & $10$  & $4.2$\,ms   & $1.0$\,ms   & $11$ / $2$ \\
-$5{,}000$  & $50$  & $148.9$\,ms  & $6.0$\,ms  & $51$ / $2$ \\
-$10{,}000$ & $100$ & $544.3$\,ms & $13.3$\,ms & $101$ / $2$ \\
-$20{,}000$ & $200$ & $2{,}674.6$\,ms & $28.4$\,ms & $201$ / $2$ \\
+covered trade, connected          & $0.03$\,ms & $0.10$\,ms  & $0.26$\,ms  & $0.95$\,ms \\
+trade past capacity, connected   & $0.32$\,ms & $1.61$\,ms & $3.37$\,ms  & $7.16$\,ms \\
+past capacity, thin backers       & $0.28$\,ms & $0.82$\,ms & $1.23$\,ms  & $2.31$\,ms \\
+covered trade, one island         &            &             & $0.30$\,ms  & $1.03$\,ms \\
+trade past capacity, one island  &            &             & $0.71$\,ms  & $1.50$\,ms \\
+ordinary block: audit            & $0.027$\,ms & $0.074$\,ms & $0.22$\,ms & $0.82$\,ms \\
+ordinary block: state root       & $0.025$\,ms & $0.056$\,ms & $0.13$\,ms & $0.39$\,ms \\
+epoch boundary: decay and sweep  & $7.6$\,ms  & $51$\,ms    & $110$\,ms   & $531$\,ms \\
+epoch boundary: full root        & $21$\,ms   & $99$\,ms    & $324$\,ms   & $1{,}103$\,ms \\
+epoch boundary: whole audit      & $10.5$\,ms & $69$\,ms    & $204$\,ms   & $760$\,ms \\
 \bottomrule
 \end{tabular}
 \end{center}
 
-$94\times$ at the top of the range, and the two cuts still computed are
-invariant~6's forward-and-reversed determinism pair rather than the cut bound, which
-computes none. The family has not shrunk --- the invariant still holds over all $201$ sets
-after every block --- and neither has the theorem; a stored proof settles it instead of a
-computation.
+Three things put a covered trade there, each measured against the tree without it, adjacent in
+time.
+\begin{itemize}[leftmargin=1.4em]
+  \item \emph{The ball.} Beside the whole search, on the same states, a covered trade read
+        $12.7$, $85.8$, $325$ and $1{,}560$\,ms against $0.58$, $3.69$, $13.1$ and $43.8$\,ms.
+  \item \emph{The pairs a default left}, read off the book's rows owed to the community or the
+        levy, never off every account. Reading every account, a covered trade read $43.3$\,ms at a
+        million against $1.52$\,ms, and the ordinary block's audit $21.4$\,ms against
+        $0.58$\,ms.
+  \item \emph{The write gate reading the reach only as far as each threshold asks.} A payment
+        that stakes its seller reads $0.04$\,ms at $20{,}000$ accounts, against $17.7$\,ms
+        reading the whole reach.
+\end{itemize}
 
-\paragraph{The audit is not the only whole-ledger pass a block pays for.} A block also
-commits to the ledger, and a full build of that commitment re-encodes and re-hashes
-every row. The tree is incremental instead (the state root, below): a leaf's salt binds
-the EPOCH rather than the block, so an unchanged record keeps its leaf hash for an epoch
-and an ordinary block rehashes the rows it wrote and the paths above them. Measured as the
-pair in one sitting on one machine, over the shape a wash farm produces --- one account
-and one in-edge per seat --- the definition's full build against what a block costs
-through the incremental one: $1.1$\,ms against $0.007$\,ms at $1{,}000$ rows, $6.1$
-against $0.009$ at $10{,}000$, $30.6$ against $0.012$ at $50{,}000$, $73.6$ against
-$0.015$ at $100{,}000$. The definition is linear in the ledger and the block is flat in
-it; what the block scales with is the OUT-DEGREE of the accounts it wrote to, because a
-stake row is one leaf per creditor, so writing an edge re-encodes that creditor's own row
-and nothing else.
+A trade past capacity asks no more than the buyer's cut and reads it on a ball. In the third
+sitting, where the cut is the buyer's own stakes, it read $0.57$, $2.24$, $5.18$ and
+$8.50$\,ms against $17.4$, $129$, $1{,}008$ and $3{,}020$\,ms with the whole search proving
+it. Where the cut lies a stake behind them, eight backers each backed at $100$, it read
+$1.22$, $1.80$ and $2.88$\,ms from $100{,}000$ accounts against $71.5$, $451$ and
+$1{,}602$\,ms; at $20{,}000$ it read the whole search's $32$\,ms either way, the walk stopping
+short of the ball that shuts it, and reads $0.28$\,ms on the cover index (the table). Without
+the index it costs a full maximum flow wherever its binding cut lies deeper than every ball the
+walk tries. Behind a satellite of a tenth as many accounts again, with no seed member and hung
+off the ledger by one stake, the whole search read $1.47$\,s at $1.1$ million accounts, two
+builds of the whole network and two searches of about equal parts. On a copy that keeps no
+index the trade reads $2.01$\,s, $4.8$ builds: the index is rebuilt where the whole search
+would be built, answers, and is dropped by the relabel the drawn bridge sets off, a sixteenth
+of a pass. A replica that kept trading behind the bridge would wait one whole build before the
+next rebuild, then three, seven, up to $255$. The reservation of what a trade covers is the whole search's, arc for arc: on a ball
+where one holds that search's routes, on the cover index's routes where none does, and on the
+whole network only where the index is absent or declines.
 
-One full build remains, at the epoch boundary, where every salt changes --- the block
-that already rewrites every member row, decays every stake and sweeps the contract book,
-so it costs nothing the boundary was not paying. What the epoch-bound salt buys is a
-bounded disclosure rather than none: within one epoch an unchanged record keeps its leaf
-hash, so a member holding two of their own proofs from that epoch learns from the sibling
-hashes whether the record adjacent to theirs in identifier order changed between the two
-heights; across epochs nothing links, and a proof is served only to its subject or to a
-validator, who holds the ledger anyway.
+The whole audit reads which ids name a member once, never twice a stake: $3.1$ to $5.5$ times
+faster. The root is flat in the ledger to within the ordered maps' logarithm, and so, on these
+ledgers, is an ordinary block's audit. The epoch boundary is not: about two seconds at a
+million accounts, once a day, most of it the full root.
 
-No working copy is kept per block. The invariant audit is a fail-stop whose depth is the
-log append that happens after the audit: a refused block is not on disk, and the node that
-refused it stops, commits nothing further and answers every read with the height it
-stopped at and why. A copy to roll back to is a second whole-ledger pass per block for the
-window between the refusal and the process exiting --- $0.1$, $1.2$, $17.6$ and
-$19.0$\,ms across the same four sizes in the same sitting --- and what remains linear per
-block is the audit's own structural walks.
+\textbf{The sweep that retires empty rows reads where a row could retire.} It asks first which
+rows are old and empty enough, and only of those whether anything names them, reading their
+stakes off the debtor-side index and none other. Beside a sweep reading every stake, which
+took $1.7$ of the $2.07$\,s the boundary's opening read at a million accounts in a fourth
+sitting (least of five crossings on one state), the opening reads $0.36$\,s. The two sweeps
+leave the same state over random ledgers and over every sweep of the state suites that retire
+rows. The decay writes the parts below the stakes where they change, rebuilding the map only
+where one part in eight moves, and walks the stakes a second time only where it emptied one:
+with a part beside every stake, $84$\,ms against $303$\,ms at a million. The opening reads
+$0.29$\,s there, the decay and the sweep together $4.5$ to $6.6$ times faster from $20{,}000$
+accounts to a million.
 
-The witness is the data and never a flag: the audit compares the present edges and
-supplies against its own snapshot element by element, because a transition that lowered an
-edge is exactly what the audit exists to catch. None of it can change a verdict --- it
-decides only whether a dominated computation runs --- so a validator resuming from a
-snapshot starts cold, does more work, and halts on exactly the states a warm one halts on.
-The order the two are consulted in is load-bearing: asked before the memo, the witness
-runs on every audit and an ordinary block pays for a pass it did not need ($27$\,ms
-against $67$\,ms at $20{,}000$ accounts); asked only where a set is about to cost a real
-query, it is free on exactly those blocks, and what it proves is banked as the entry's
-floor.
+Five more comparisons:
+\begin{itemize}[leftmargin=1.4em]
+  \item At $20{,}000$ accounts and $U = 200$ the full audit computes $201$ cuts in $2.03$\,s,
+        where the commit path reads $0.46$\,ms for a block booking one covered obligation per
+        seed member.
+  \item The full root build reads $60.1$\,ms at $100{,}000$ rows against $0.014$\,ms
+        incremental.
+  \item A query into one of a hundred islands of $10{,}000$ builds its region in $4.0$\,ms
+        against $413$\,ms built whole, and a full cut into it reads $0.2$\,ms where its ball
+        settles it.
+  \item A sale that seats its buyer reads $0.032$, $0.069$, $0.20$ and $0.36$\,ms at
+        $1{,}000$, $5{,}000$, $10{,}000$ and $20{,}000$ accounts, against $0.021$ to
+        $0.043$\,ms for a covered sale to a member the seed already stakes.
+  \item At $100{,}000$ accounts a covered trade reads $0.10$\,ms beside a million rows owed by
+        members it never names, as beside none. An epoch-crossing block where half the
+        accounts hold negative debt, each listing one of the other half, reads $201$\,ms of
+        \texttt{begin\_block} against $105$\,ms holding none, the run-down and the levy adding
+        no capacity query.
+\end{itemize}
+\textbf{The proposer's dry run} was measured apart from the four sittings, in one of its own at
+a load average of three to twelve, least of seven, on the connected shape held as a validator
+holds it: its first block, its first day and a block of $512$ covered trades, each committed.
+The exact copy reads $2.2$, $25.5$, $76.6$ and $261$\,ms at $10{,}000$, $100{,}000$, $300{,}000$
+and a million accounts, about $0.26\,\mu$s an account, and $0.75$\,s the first a process takes at
+a million, which then holds $1.7$\,GB more; its two caches copy in under $0.1$\,ms. With the
+copy, $512$ covered trades read $75$, $75$, $244$ and $876$\,ms, the next day's boundary alone
+$14$, $143$, $471$ and $1{,}620$\,ms, and that boundary carrying the $512$ trades $84$, $186$,
+$630$ and $2{,}149$\,ms. At a million, a batch refused at the boundary costs its proposer round
+$0$: after the first pass, the second run takes a copy, the sweep and the whole audit again,
+about $1.6$\,s more. A block of $512$ trades past capacity among neighbours, each of them a
+billion, reads $3.1$, $12.2$ and $37.6$\,s from $10{,}000$ to $300{,}000$ accounts and $84$ to
+$108$\,s at a million over three repetitions, one such trade there up to $5$ to $8$\,s, with
+the whole search. With the cover index, in a sitting of its own at a load average of three to
+eleven, least of seven, it reads $1.80$, $0.74$, $1.19$ and $3.20$\,s from $10{,}000$ accounts to
+a million, the copy rebuilding the index at its first trade no ball holds: one trade there up
+to $1.1$\,s, the rebuild. Its commit pays as much, and the budget of a second cuts it
+everywhere but at $100{,}000$. No gate regenerates these figures, nor any other here: each is \texttt{just cost}'s,
+quoted with its sitting.
 
-Held at $20{,}000$ accounts and varied in $U$ instead, the \emph{definition's} cost is
-linear in the underwriter count --- $0.35$\,s at $U = 20$, $2.02$\,s at $200$, $3.14$\,s
-at $400$ --- and that linearity is what the witness removes: $4.2\times$ at $U = 10$
-against $94\times$ at $U = 200$ in the table above, because the arm that grows with $U$ is
-the one the commit path does not run. That matters because the underwriter role is open by
-design, and an underwriter seat carrying live insured debt is a stock: four priced writes
-seat it, on a young community inside the free allowance, and only settlement retires it
---- an expired obligation holds its arc indefinitely, and a declaration is floored at the
-flow committed through it (Rem.~\ref{rem:uw-duration}). Three other shapes are available
-and none is taken, because each changes what the ledger means rather than what it
-computes: capping $U$ closes the role, a standing fee for a seat is rent
-(Property~\ref{prop:no-rent}), and moving the audit off the commit path changes what a
-commit guarantees.
+\textbf{The cover index against the whole search} was measured in that sitting too, on the dry
+run's block past capacity: before each trade, the whole search's reading and reservation and
+the index's, on copies of the same maps and each figure held equal, then the trade, which
+takes the index's. At $10{,}000$, $100{,}000$ and a million accounts the whole search reads
+$2.59$, $19.8$ and $72.4$\,s for the block, its slowest trade $42$\,ms, $2.4$\,s and $4.4$\,s;
+the index reads $0.38$, $0.68$ and $1.03$\,s, its slowest $2.6$, $10.8$ and $4.0$\,ms. At
+$10{,}000$ the block spends the town's seed and every release or purchase late in it flips the
+reach of most of the ledger: the index was dropped for its budget eleven times and declined
+$149$ trades, which the whole search answered, and the block's trades still read $1.67$\,s.
+The index is built from nothing in $3.6$\,ms, $54$\,ms and $0.94$\,s and certified whole in
+$0.41$, $5.4$ and $76$\,ms. The certificate on the block's delta, at a million $13{,}909$ stakes
+written and $6{,}880$ levels moved, reads $227$\,ms; a block of $512$ covered trades after it is
+audited, certificate included, in $2.1$, $3.3$ and $5.7$\,ms.
 
-Measured, \texttt{just cost}, on an Intel Core i9-14900HX under
-\texttt{-{}-release} at a one-minute load average of $3.8$, which the harness prints
-beside every figure; the harnesses are \texttt{crates/kernel/tests/cost.rs} and
-\texttt{crates/state/tests/cost.rs}, and the community is $n/100$ founding underwriters
-with eight stakes per account. A wall-clock figure without its generator and its machine
-is not a measurement, and on a loaded box the same harness reads five times higher, which
-is why the table above measures both arms on one state adjacent in time: a ratio taken
-that way survives a box that is not idle, and a difference taken against a figure from
-another run does not.
+What still grows with the ledger is the day, the cover index's rebuild after it, a trade the
+index cannot answer and no ball shuts, and the largest region (\S\ref{sec:oneledger}).
 
-Both costs are bounded by \emph{community} size and never by network size, so a federation
-of any extent costs each community exactly what its own membership costs.
+\subsection{The corridor service}
+\label{sec:corridor-service}
+
+The state verifies evidence and does not fetch it (\S\ref{sec:corridors}). A node's corridor
+service fetches it as a wallet of the node's own, from the chain id and validator URLs its
+operator configured, never from anything the partner serves. Every read carries a fresh nonce
+and goes to every URL; each answer is held to the set the \emph{ledger} records, and
+attestations of identical bytes are pooled, each at its own node's height, to more than a
+third of the recorded power for a page or the partner's row and more than two thirds
+for a set or a unit.
+
+A partner serves its pages only to the validators it records, so the service signs each such
+read with a viewer credential naming the consensus key the ledger names for its node, a key
+that signs nothing off consensus but such a credential. A follower, holding none, is answered
+as by a partner that has not opened its side and runs only the set, unit and rate duties,
+saying so; so is a validator the partner's record does not yet name. A validator that rotated
+its consensus key also attests the views a partner reads under up to four keys its ring still
+holds, since the partner's record names the old key until an update needing more than two
+thirds of it, which a validator holding a third or more could otherwise never pass; it adds no
+trust.
+
+Each open corridor is polled in its own loop, by a client that follows no redirect and gives up
+after three seconds. A loop whose duties panic is started again after a rest that doubles from
+a second to five minutes. The loop has five duties.
+\begin{itemize}[leftmargin=1.4em]
+  \item \emph{Mirror.} Read the window's unhandled numbers in runs, a page from each run's
+        first number, at most thirty-two pages a poll from a cursor that goes round the runs,
+        and judge each unhandled send. One whose refusal is due is refused, a page at a time,
+        at most eight refusals a poll. A routed send is forwarded, at most sixty-four a poll,
+        and retried after a minute where a later block may mend its refusal. Any other opens a
+        pending entry for its beneficiary: at most two hundred and fifty-six a poll, one per
+        number, never offered again once declined, at most a window a corridor outside the
+        pool's bound. The evidence is the page the number was found on where it holds at most
+        eight sends, else a page of its own, so that in a flood an envelope carries its row
+        and not the line.
+  \item \emph{Settle.} Read the partner's handling of the numbers in flight by the page, at
+        most eight pages a poll, and settle a page naming any of them mirrored or refused.
+  \item \emph{Rate.} Record the partner's rate and dial from its row for this ledger, as more
+        than a third attested them: the node's word and not the ledger's.
+  \item \emph{Set.} Submit the partner's set in two cases. When it differs from the record:
+        where more than two thirds attested it past the recorded height and the recorded
+        validators who attested it hold more than a third of it. When it is the record's own:
+        once the record is half its trusting period old, as a confirmation that renews it.
+  \item \emph{Unit.} Submit the partner's unit when more than two thirds attested another past
+        the recorded one, within the band of the recorded one.
+\end{itemize}
+For the set and the unit, an answer at or below the recorded height is set aside first, or a
+lagging strong validator would stand in for the newer answers. A record past its trusting
+period (\S\ref{sec:corridors}) is read again and nothing else is done on it.
+
+The refusal, the settlement, the forward and the two updates arrive unsigned, as cranks do.
+Every duty is idempotent: the ledger is read again under the lock before a submission, one
+envelope is in flight per duty, a refusal is logged with its reason, and the later of the
+validators' identical envelopes are refused once the first commits. An envelope's evidence is
+the smallest prefix of the agreeing attestations, strongest first, that clears the bar, and a
+block counts them with its signatures. A stale crank, or one whose evidence does not verify,
+is refused at the ingress before it spends a token. Its signatures are checked off the lock,
+and each kind is screened: a page crank by its range, a refusal by whether a number on its
+page is due, a forward by whether the page gives its send a route. So is a set update naming
+the recorded set before the record is half its trusting period old, which the ledger would
+take: the partner's attestations are public, and anybody could renew it at every partner
+height for nothing. A crank a block refused is turned away for a minute of blocks after. Each
+kind of crank has a bucket of its own for each partner, so junk does not starve the service.
+
+\paragraph{The views a partner reads.} There are four, attested when asked with a nonce, and
+each is a function of the ledger alone, so every validator serves the same bytes. Two are
+served to the partner's recorded validators in the clear: a page of the line of sends to the
+partner, and a page of how the partner's numbers were handled. Two are anonymous: the unit and
+the validator set. A recorded validator's service signs its reads of these and of the
+partner's row of its corridor, which the partner charges to that key's own budget. The reads
+it makes for an anonymous route search go out unsigned and spend its address's budget alone,
+so a flood of searches cannot starve the confirmation of the set until its record lapses.
+
+A page holds the numbers from the one asked, at most as many as asked, never more than a
+window nor past the next number, cut where the next would pass half of what a transaction
+carries; each costs a page of the reader's read budget. Both pages carry the protocol they
+were served at. A number reads mirrored, refused, pending or lost as the window, its runs and
+the sends in flight record it. A mirrored record ahead of the watermark is kept whatever its
+age, or a number behind a stuck prefix could be mirrored twice. The signature binds the rate a
+mirror pays at, so the service replaces a pending entry when the rate moves. The list of
+corridors is anonymous, by pages of at most two hundred and fifty-six rows or one row by
+partner id. It gives each corridor's watermark, the numbers handled past it, the forwards
+waiting and its dial, and for an open row the partner's rate and dial as this node last saw
+them attested. A corridor row has no address, since it holds no key.
+
+\paragraph{The route.} For a ledger it has no corridor to, a node asks each configured partner,
+at most a hundred and twenty-eight, for its row for that ledger, attested by more than a third
+of its recorded set and kept five minutes, and answers which hold an open corridor there with
+their dial on. The beneficiary's pay code names the hubs that forward to its ledger, so a
+wallet pays straight across, through a partner that forwards to that ledger, or through one
+that forwards to such a hub, showing route and rates as estimates. \textbf{Nothing chooses a
+route but the sender}: a hub carries a payment on the route it names or refuses it.
+
+The sweep never retires a corridor row or the sender of a send in flight, nor prunes a row
+whose send is in flight; it marks lost a send unsettled a retention of calendar days after it
+was made and drops a run of mirrored numbers two retentions after its newest mirror. The audit
+holds the registry, the sends in flight and their rows both ways, and the window's shape on
+the commit path (\S\ref{sec:verification}).
 
 \subsection{The state root}
 
-Every block commits to a salted Merkle root over the ledger, with inclusion proofs for
-any record. The ledger is divided into seven sections --- accounts, obligations,
-proposals, validators, one stake row per account, the replay window bucketed by expiry,
-and one scalar leaf for the rest. A stake row carries, per debtor, the arc's weight beside
-both reservations on it --- what outstanding credit holds and what the seats do --- because
-the two are facts about one arc and a section of their own would rehash a second tree for
-the same writes. Leaves are length-framed in every variable-length component, commit their
-own index, and use distinct leaf, inner and section domain separation; each section
-commits its own leaf COUNT, once, at its root; odd levels promote the last node rather
-than duplicating it.
+Every block commits to a salted Merkle root over the ledger, with inclusion proofs for any
+record, in eight sections: accounts, obligations, proposals, validators, one stake row per
+account, the replay window bucketed by expiry, one scalar leaf for the rest, the record of the
+chain's halts among it, and one leaf per corridor, keyed by its row, so a payment across one
+corridor rehashes that corridor alone and an opening appends a leaf. A stake row carries per
+debtor the arc's weight beside its reservations.
 
-Each of these closes a specific forgery. Unframed concatenation is not injective, so the
-boundary between key and value can be slid and many distinct records share one preimage.
-Uncommitted position lets a valid path be replayed at another index. An uncommitted
-count lets a path be replayed against a tree of another size --- and it must be committed
-somewhere other than the leaf, because which side each sibling sits on is a function of
-the index alone, so a proof for leaf $0$ of a three-leaf section folds byte for byte to
-the root of a four-leaf claim. Shared leaf and inner preimages let an inner node be
-passed off as a leaf. Duplicate-last promotion makes two distinct trees share a root.
-Binding the count at the section root rather than inside every leaf is also what makes
-the tree incremental: a leaf survives its section growing, so seating an account rehashes
-one leaf and its path instead of its whole section.
+Each construction rule closes a forgery. Every variable-length component of a leaf is
+length-framed, or the boundary between key and value could slide. Each leaf commits its
+index, or a valid path could be replayed at another. Each section commits its leaf
+\emph{count} once, at its root and outside the leaf, or a path could be replayed against a
+tree of another size. Leaf, inner and section hashes are domain-separated, or an inner node
+could pass as a leaf. Odd levels promote the last node rather than duplicate it, or two
+distinct trees could share a root.
 
-Leaves are salted from a per-chain secret fixed at genesis, so sibling hashes travelling
-inside somebody else's inclusion proof do not expose preimages --- amounts and identifiers
-occupy a small enough space to brute-force otherwise. The salt binds the record's value
-through its digest and the EPOCH the record is committed in, so a disclosed salt unblinds
-one epoch's value of one record and nothing else, no leaf hash survives an epoch boundary,
-and within an epoch it does, which is the disclosure the cost paragraph states.
-
-The commitment has two implementations held to each other: the definition is a pure
-function of the ledger that rebuilds every leaf; what a validator runs patches the rows a
-block wrote. The two are computed side by side after every transition in the state
-harness and in the population runs of \S\ref{sec:verification}, and a disagreement is a
-failure rather than a slower path --- the discipline the memoised audit is under, except
-that this one decides a consensus value.
+Leaves are salted from a per-chain secret fixed at genesis, so sibling hashes in another's
+inclusion proof expose no brute-forceable preimage. The salt binds the record's value and the
+\emph{epoch} it is committed in; within an epoch an unchanged record keeps its leaf hash, so a
+member holding two of their own proofs learns whether the adjacent record changed between
+them. A proof is served only to its subject or a validator. Two implementations are held to
+each other: the definition rebuilds every leaf, what a validator runs patches the rows a block
+wrote, and a disagreement in the harnesses is a failure.
 
 \subsection{Privacy model}
 
-On the ledger a member is a pseudonymous handle. Charter policy may seal precise amounts
-to the parties and validators, with other members seeing bucketed magnitudes. The
-capacity computation is \emph{public} in structure: any observer holding the ledger
-computes the same capacity a validator does, so the quantity is checkable rather than
-announced. The stake graph is therefore visible in shape even where amounts are sealed,
-and a community that regards its trading topology as sensitive should treat that as a
-known cost.
+On the ledger a member is a pseudonymous handle. Sealing (\S\ref{sec:model}) governs what a
+node \emph{serves}, and holds only against a reader without the ledger, since a block carries
+every transaction in the clear. A validator refuses a peer its configuration does not name
+once it identifies itself, but only after the transport handshake
+(\texttt{crates/node/tests/malachite\_disclosure.rs}), and a peer that completes the handshake
+and withholds its identity is not refused at all. So on every chain, sealed or open, the
+consensus port is reachable by the validator set alone, a rule of the founding ceremony. The
+transport keeps the pinned engine's own limits, two hundred inbound places (four times its
+fifty) and five to an address, so a flood that fills them takes forty addresses. An aggregate
+is sealed like the rows it sums, since an exact total differenced across a block reads a row:
+a sealed chain serves the covered total, each seed member's share and the reserve bucketed,
+and the ceiling's use from that bucket to a whole percent.
+
+In transit the answer to a read the member signed is encrypted to the member's key: X25519 on
+its Ed25519 key, a fresh ephemeral key per answer, HKDF and XChaCha20-Poly1305, bound to
+recipient and chain. An anonymous read is answered in the clear. Sealing hides a body, not the
+fact of a read. The status stays in the clear, and the length says a size class: a JSON body is
+padded with trailing spaces to the next power of two, over a floor of 512 bytes, before it is
+sealed. The floor brings an empty queue, a queue of one draft, a lookup and a dry run to one
+size, and so the weight of a wallet's poll; past it a body says its power of two. The wallet
+pads what it submits the same way. A validator's attestation signs the ciphertext as served;
+the wallet checks it before opening and compares the opened answers across nodes. A submission
+travels sealed to the consensus key of the validator whose node it is posted to, and in the
+clear to a node with no consensus power. What became of a submitted transaction is answered,
+by the hash in the request line, only under the credential of one who signed it or of a
+validator; a hash held by anyone else answers as one never seen, since the code it carries is
+the ledger's own refusal.
+
+Four things remain in the clear: anonymous reads; the credential naming who asks for what, so
+every node a member reads from, and whoever runs its proxy, sees the member's network address
+against its account at every poll; a partner validator's corridor reads; and the gossip
+between validators, each post signed by its sender's consensus key and admitted only from a
+key of the set the ledger names.
+
+Who backs whom is visible to every member and not to an anonymous caller; the amounts follow
+the sealing. So is who stands behind each newcomer's first purchase, the seating graph, and the
+keys a rotation retired, which tell that a guardian rotation completed. A member's guardians
+and a rotation in flight stay its own. A community that regards its trading topology as
+sensitive pays that cost among its members. An anonymous reader still reads every row's
+bucketed debt, balance, sales and levy debt, its validator status and key and the epoch it
+joined, and the network's exact counts. One payment can move the payer's and the payee's
+buckets in the same block, so a watcher who reads the whole roll every block can pair the two,
+the more surely the larger the payment is against the figures it moves. Nothing a holder kept
+is erased: a copy taken by anyone who could reach the port is beyond the log's pruning and the
+ledger's retirement.
 
 \subsection{Workspace}
 
-The economic kernel is a small pure library --- capacity, cascade arithmetic, constants,
-an advisory risk score --- with no I/O, no clock and no state, so every function in it is
-a deterministic map of its arguments. The ledger crate holds the state machine and its
-invariants; the node crate holds consensus, storage and the network surfaces; the client
-is a separate application that signs locally and reads a node over HTTP. Genesis values
-live in the kernel and are cited above through generated macros, with a build gate that
-fails if the two ever disagree.
+The economic kernel is a small pure library --- capacity, constants, the bucketing a sealed
+view rounds with, the advisory score --- with no I/O, clock or state. The ledger crate holds
+the state machine and its invariants, the node crate consensus, storage and the network
+surfaces; the client is a separate application that signs locally. Genesis values live in the
+kernel and reach this paper through generated macros, with a build gate that fails if the two
+disagree.

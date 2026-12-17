@@ -54,7 +54,7 @@ interface OnboardingState {
     tourSeen: boolean;
     economicsSeen: boolean;
     /**
-     * Set by `replayTour()` (Settings → "Replay tour"). Onboarding has
+     * Set by `replayTour()` (Help → "Replay tour"). Onboarding has
      * already completed at that point, so `advance()`'s wizard-sequencing
      * logic would misfire (the other flags are back at their reset values)
      * and walk the user back into the wizard. App.svelte checks this flag
@@ -87,7 +87,7 @@ export const onboardingActive: Readable<boolean> = derived(
     ($s) => $s.step !== 'idle' && $s.step !== 'complete',
 );
 
-/** Is the current `tour` step a Settings replay rather than first-run? */
+/** Is the current `tour` step a replay from Help rather than first-run? */
 export const onboardingIsReplay: Readable<boolean> = derived(store, ($s) => $s.isReplay);
 
 export function beginOnboarding(params: {
@@ -141,6 +141,24 @@ export function resumeActorChoice(): void {
     });
 }
 
+let restoreRequested = false;
+
+/**
+ * Open the identity step on the recovery-phrase path rather than its menu: the
+ * member has just chosen to start this device's vault over from their phrase
+ * (`App.svelte`), so the menu's other answers are not the question. Read once.
+ */
+export function requestRestore(): void {
+    restoreRequested = true;
+}
+
+/** Whether the identity step should open on the restore path; clears it. */
+export function consumeRestoreRequest(): boolean {
+    const r = restoreRequested;
+    restoreRequested = false;
+    return r;
+}
+
 /** A key now exists on this device. The identity step calls this to move on. */
 export function markKeyHeld(): void {
     store.update((s) => ({ ...s, keyHeld: true }));
@@ -170,7 +188,7 @@ export function goToStep(step: OnboardingStep): void {
 }
 
 /**
- * Enter tour-ONLY replay mode (Settings → "Replay tour"). Jumps straight to
+ * Enter tour-ONLY replay mode (Help → "Replay tour"). Jumps straight to
  * `tour` and flags `isReplay` so the tour-completion handler knows to call
  * `completeOnboarding()` rather than `advance()` once Shepherd finishes.
  */

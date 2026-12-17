@@ -27,12 +27,10 @@ use edet_swarm::population::World;
 /// Every letter, named once. A variant added to `Intent` fails to compile in
 /// `letter` below until it is listed here too, so the alphabet and this test
 /// cannot drift apart in silence.
-const ALL: [&str; 23] = [
+const ALL: [&str; 20] = [
     "Lend",
     "Sell",
-    "Settle",
-    "Cure",
-    "Transfer",
+    "Repay",
     "Extend",
     "MarkExpired",
     "Declare",
@@ -40,7 +38,6 @@ const ALL: [&str; 23] = [
     "Propose",
     "Assent",
     "ListBeneficiaries",
-    "ApproveSupporter",
     "ArbAttest",
     "RegisterGuardians",
     "RotateRequest",
@@ -60,9 +57,7 @@ fn letter(i: &Intent) -> &'static str {
     match i {
         Intent::Lend { .. } => "Lend",
         Intent::Sell { .. } => "Sell",
-        Intent::Settle { .. } => "Settle",
-        Intent::Cure { .. } => "Cure",
-        Intent::Transfer { .. } => "Transfer",
+        Intent::Repay { .. } => "Repay",
         Intent::Extend { .. } => "Extend",
         Intent::MarkExpired { .. } => "MarkExpired",
         Intent::Declare { .. } => "Declare",
@@ -70,7 +65,6 @@ fn letter(i: &Intent) -> &'static str {
         Intent::Propose(_) => "Propose",
         Intent::Assent(_) => "Assent",
         Intent::ListBeneficiaries(_) => "ListBeneficiaries",
-        Intent::ApproveSupporter { .. } => "ApproveSupporter",
         Intent::ArbAttest { .. } => "ArbAttest",
         Intent::RegisterGuardians { .. } => "RegisterGuardians",
         Intent::RotateRequest { .. } => "RotateRequest",
@@ -93,7 +87,7 @@ fn letter(i: &Intent) -> &'static str {
 fn scene() -> (Driver, World) {
     let mut st = State::default();
     for i in 0..4 {
-        st.add_underwriter(vec![member_key(i)], 2_500.0).expect("founding underwriter");
+        st.add_seed_member(vec![member_key(i)], 2_500.0).expect("founding seed member");
     }
     for i in 4..8 {
         st.new_account(vec![member_key(i)]);
@@ -101,24 +95,23 @@ fn scene() -> (Driver, World) {
     let mut d = Driver::new(st).audit_mode(Audit::EveryTransition);
     // Standing, earned the one way there is.
     for debtor in 4..8u64 {
-        let cid = d.st.next_contract;
         d.ok(
-            Tx::Accept {
-                debtor: Party::Member(debtor),
-                creditor: Party::Member(0),
+            Tx::Sale {
+                seller: Party::Member(0),
+                buyer: Party::Member(debtor),
                 amount: 500.0,
                 maturity_epochs: 30,
                 arb: None,
             },
             &[member_key(0), member_key(debtor as usize)],
         );
-        d.ok(Tx::Settle { contract: cid, amount: 500.0 }, &[member_key(0), member_key(debtor as usize)]);
+        d.ok(Tx::repayment(debtor, 0, 500.0), &[member_key(0), member_key(debtor as usize)]);
     }
     // One live obligation, for the letters that name a contract.
     d.ok(
-        Tx::Accept {
-            debtor: Party::Member(4),
-            creditor: Party::Member(5),
+        Tx::Sale {
+            seller: Party::Member(5),
+            buyer: Party::Member(4),
             amount: 100.0,
             maturity_epochs: 30,
             arb: Some(ArbTermsWire { arbiters: [6, 7].into(), quorum: 2, window_epochs: 60, award_cap: 100.0 }),
@@ -130,7 +123,10 @@ fn scene() -> (Driver, World) {
         Tx::RegisterGuardians { member: 4, guardians: vec![6, 7], threshold: 2, veto_window_epochs: 30 },
         &[member_key(4)],
     );
-    d.ok(Tx::RotateRequest { member: 4, new_keys: vec![fresh_key(4, 1)] }, &[member_key(6), member_key(7)]);
+    d.ok(
+        Tx::RotateRequest { member: 4, new_keys: vec![fresh_key(4, 1)] },
+        &[member_key(6), member_key(7), fresh_key(4, 1)],
+    );
     // A proposal on the record, for `Assent`.
     d.ok(
         Tx::Propose { author: 0, kind: ProposalKind::ParamChange { key: ParamKey::RiskK, value: 1.25 } },
@@ -184,17 +180,14 @@ fn every_letter_of_the_alphabet_is_composed_into_an_envelope_that_authorises_it(
             },
         ),
         (5, Intent::Sell { seller: AgentRef::Member(5), buyer: AgentRef::Member(6), amount_minor: 1_000, term: 30 }),
-        (4, Intent::Settle { contract: 4, amount_minor: 1_000 }),
-        (4, Intent::Cure { contract: 4, amount_minor: 1_000 }),
-        (4, Intent::Transfer { contract: 4, new_debtor: 6 }),
+        (4, Intent::Repay { contract: 4, amount_minor: 1_000 }),
         (4, Intent::Extend { contract: 4, new_maturity_epoch: 90 }),
         (7, Intent::MarkExpired { contract: 4 }),
-        (0, Intent::Declare { supply_minor: 100_000 }),
+        (0, Intent::Declare { seed_minor: 100_000 }),
         (6, Intent::Exit),
         (0, Intent::Propose(ProposalKind::Suspend { member: 7 })),
         (0, Intent::Assent(0)),
         (5, Intent::ListBeneficiaries(vec![(6, 1.0)])),
-        (6, Intent::ApproveSupporter { supporter: 5, approved: true }),
         (6, Intent::ArbAttest { contract: 4, amount_minor: 500 }),
         (5, Intent::RegisterGuardians { guardians: vec![6, 7], threshold: 2, veto_window_epochs: 30 }),
         // A threshold of the member's OWN guardians, which the adapter has to
@@ -202,7 +195,7 @@ fn every_letter_of_the_alphabet_is_composed_into_an_envelope_that_authorises_it(
         (6, Intent::RotateRequest { member: 4, new_keys: vec![fresh_key(4, 2)] }),
         (4, Intent::RotateVeto),
         (7, Intent::RotateFinalize { member: 4 }),
-        (0, Intent::SetConsensusKey(Some(edet_swarm::keys::consensus_key(0)))),
+        (0, Intent::SetConsensusKey(Some(0))),
         (7, Intent::ForfeitBonds { member: 4 }),
         (5, Intent::Dud),
         (5, Intent::Replayed { emission: 0 }),
@@ -278,15 +271,46 @@ fn a_counterparty_is_asked_and_a_decline_leaves_its_key_off() {
     assert!(!edet_state::authorises(&d.st, &c.tx, &c.signers), "without the ask granted it authorises nothing");
 }
 
-/// **The creditor's signature on a `Transfer` is the one OPTIONAL ask**: the
-/// ledger refuses the uninsured swap without it and takes the insured one
-/// without, so which it needed is the ledger's answer and not the adapter's.
+/// **The conformance scenario's bookkeeping holds in-process**: every step
+/// the scenario writes as a booking books the row its id counts on, and only
+/// the refusals it names are refused. The node conformance test
+/// (`crates/node/tests/malachite_swarm.rs`) compares a node against this same
+/// play, but only an engine run reaches it; a purchase that books nothing —
+/// paid from a balance — shifts every later id, and this is where that shows.
 #[test]
-fn the_creditor_of_a_transfer_is_asked_but_not_required() {
-    let (d, world) = scene();
-    let c = compose(&d.st, &world, 4, &Intent::Transfer { contract: 4, new_debtor: 6 });
-    let creditor = c.asks.iter().find(|a| a.ask.member == 5).expect("the creditor is asked");
-    assert!(!creditor.required, "a declining creditor drops their key rather than killing the intent");
-    let successor = c.asks.iter().find(|a| a.ask.member == 6).expect("the successor is asked");
-    assert!(successor.required, "a debtor swap needs the successor");
+fn the_conformance_scenario_refuses_only_what_it_names() {
+    use edet_swarm::intent::Outcome;
+    let epoch = 20_000;
+    let steps = edet_swarm::scenario::conformance(epoch);
+    let mut st = edet_state::State::default();
+    for i in 0..6 {
+        st.add_seed_member(vec![edet_swarm::keys::member_key(i)], 25_000.0)
+            .expect("seed member");
+    }
+    st.epoch = epoch;
+    let (d, out) = edet_swarm::scenario::play(st, &steps, epoch);
+    // Every row the scenario's ids count on was booked, and only those; the
+    // four purchases paid from a balance each pay a seller's debt down, free,
+    // and so leave no record of their own: each is on the rows it paid.
+    let paid =
+        d.st.contracts
+            .values()
+            .filter(|c| c.owed == edet_state::types::Owed::Paid)
+            .count();
+    assert_eq!((d.st.contracts.len() - paid, paid), (14, 0), "the rows the scenario counts, and no record");
+    let refused: Vec<(usize, String)> = out
+        .iter()
+        .enumerate()
+        .filter_map(|(i, o)| match o {
+            Outcome::Applied => None,
+            Outcome::Refused(c) => Some((i, c.to_string())),
+            other => Some((i, format!("{other:?}"))),
+        })
+        .collect();
+    let expected: Vec<(usize, String)> =
+        [(14, "ET-CTR-002"), (18, "ET-CTR-005"), (19, "ET-CTR-009"), (20, "ET-CTR-001"), (21, "ET-MEM-003")]
+            .into_iter()
+            .map(|(i, c)| (i, c.to_string()))
+            .collect();
+    assert_eq!(refused, expected, "only the named refusals");
 }

@@ -21,11 +21,14 @@ use std::fmt;
 use async_trait::async_trait;
 use ed25519_dalek::{Signer, SigningKey, Verifier, VerifyingKey};
 use malachitebft_core_types::{
-    Context, NilOrVal, Proposal as ProposalTrait, ProposalPart as ProposalPartTrait, Round, SignedExtension,
-    SignedMessage, SigningScheme, Validator as ValidatorTrait, ValidatorSet as ValidatorSetTrait, Value as ValueTrait,
-    Vote as VoteTrait, VoteType, VotingPower,
+    Context, LinearTimeouts, NilOrVal, Proposal as ProposalTrait, ProposalPart as ProposalPartTrait, Round,
+    SignedExtension, SignedMessage, SigningScheme, Validator as ValidatorTrait, ValidatorProof,
+    ValidatorSet as ValidatorSetTrait, Value as ValueTrait, Vote as VoteTrait, VoteExtensionScope, VoteType,
+    VotingPower,
 };
-use malachitebft_signing::{Error as SigningError, SigningProvider, VerificationResult};
+use malachitebft_signing::{
+    Error as SigningError, Signer as ConsensusSigner, VerificationResult, Verifier as ConsensusVerifier,
+};
 use serde::{Deserialize, Serialize};
 
 use edet_state::types::{Key, MemberId};
@@ -62,8 +65,15 @@ impl malachitebft_core_types::Height for EdetHeight {
     const ZERO: Self = Self(0);
     const INITIAL: Self = Self(1);
 
+    /// Saturating, because upstream does this arithmetic on heights a PEER
+    /// names: value sync walks a response's certificates from its
+    /// `start_height`, and computes its end, before checking either against
+    /// what was requested (`sync/src/handle.rs`). A plain `+` panics under
+    /// the release profile's `overflow-checks` at `u64::MAX`, and a panic in
+    /// the sync actor is a node that never syncs again. Saturated, the walk
+    /// finishes and the range check refuses the response.
     fn increment_by(&self, n: u64) -> Self {
-        Self(self.0 + n)
+        Self(self.0.saturating_add(n))
     }
 
     fn decrement_by(&self, n: u64) -> Option<Self> {
@@ -310,27 +320,18 @@ impl ValidatorTrait<EdetContext> for EdetValidator {
     }
 }
 
-/// Built from `edet_state::State` — a power map (typically
-/// `state.validators`, or a past height's from `Replica::validators_at`)
-/// joined against signing keys. The key for each validator is resolved
-/// from an explicit per-height key map first (`Replica::keys_at`), falling
-/// back to `state.members[id].keys.first()` (the member's CURRENT key) only
-/// when that map has no recorded rotation for this id — see `build`'s doc
-/// comment for exactly why that fallback is sound. A member's `keys` is
-/// replaced wholesale on `RotateFinalize` (`apply.rs::rotate_finalize`),
-/// never appended to, so `keys.first()` is always "the" current key at
-/// whatever moment it's read, never a stale one from before a since-applied
-/// rotation.
+/// Built from `edet_state::State`: a power map joined against each validator's
+/// CONSENSUS key as the ledger holds it. A member's economic keys
+/// (`Member::keys`) are never read here: a validator's consensus key is not
+/// its member key (`Tx::SetConsensusKey`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EdetValidatorSet {
     /// Sorted per the `ValidatorSet` trait's documented contract
     /// (`validator_set.rs`): power descending, then address ascending. This
-    /// is the order `EdetContext::select_proposer`'s round-robin indexes
-    /// into, and it coincides with plain ascending `MemberId` order whenever
+    /// is the order `EdetContext::select_proposer` indexes into (round 0 by
+    /// power-sized slot, a later round by position), and it coincides with plain ascending `MemberId` order whenever
     /// every validator has equal power — true of every dev-genesis cluster
-    /// today (`dev_genesis` seeds every founder at power 1) — which is what
-    /// makes the round-robin identical to `NodeCore::proposer`'s in that case
-    ///.
+    /// (`dev_genesis` seats every founder at power 1).
     validators: Vec<EdetValidator>,
 }
 
@@ -350,38 +351,14 @@ impl EdetValidatorSet {
         Self { validators }
     }
 
-    /// No historical key journal to join against — resolves every validator
-    /// from `state.members`' CURRENT key, i.e. exactly `build`'s behaviour
-    /// when its `keys` argument has no entry for a given id. Correct only
-    /// for "the set as of right now"; a caller reconstructing a PAST height
-    /// (`engine_malachite`'s handlers) must go through `build` with
-    /// `Replica::keys_at(height)` instead — this is what `from_state`
-    /// itself does with an empty key map.
+    /// The set `state` names: `state.validators`, each with its current
+    /// consensus key. It is the set that decides the height after the block
+    /// that left `state` (`Replica::live_validator_set`).
     pub fn from_state(state: &State) -> Result<Self, ValidatorSetError> {
-        Self::build(state, &state.validators, &std::collections::BTreeMap::new())
+        Self::build(state, &state.validators)
     }
 
-    /// Joins an explicit power map (typically `Replica::
-    /// validators_at(height)`) against an explicit per-height key map
-    /// (`Replica::keys_at(height)`) instead of always reading `state.members`'
-    /// CURRENT key — this is what lets `engine_malachite`'s
-    /// `ConsensusReady`/`GetValidatorSet`/`Decided` handlers build the set
-    /// that was ACTUALLY live at a past height, keys included, rather than
-    /// silently substituting whatever key that member holds today.
-    ///
-    /// For each id in `validators`, `keys` is consulted FIRST; only when
-    /// `keys` has no entry for that id does this fall back to
-    /// `state.members[id]`'s current key. That fallback is sound, not a
-    /// shortcut: `keys` omitting an id means no block ever recorded that
-    /// member rotating a key while they were a validator at or before this
-    /// height (`Replica::keys_at`'s doc comment spells out why), so their
-    /// current key already equals their key at every such height. Without the journal
-    /// this always read `state.members` unconditionally — the one
-    /// spec-acknowledged gap that let a certificate signed with an OLD key
-    /// fail to verify once that key had since rotated (real the moment key
-    /// rotation is exercised alongside historical certificate verification,
-    /// e.g. during peer sync). Closed now that `keys` carries the actual
-    /// per-height history.
+    /// Joins an explicit power map against the consensus keys `state` holds.
     ///
     /// Used to `filter_map` away any entry whose member lookup or key
     /// parse failed, silently returning a SMALLER set — which silently
@@ -394,7 +371,6 @@ impl EdetValidatorSet {
     pub fn build(
         state: &State,
         validators: &std::collections::BTreeMap<MemberId, u64>,
-        keys: &std::collections::BTreeMap<MemberId, Key>,
     ) -> Result<Self, ValidatorSetError> {
         if validators.is_empty() {
             return Err(ValidatorSetError::Empty);
@@ -403,7 +379,7 @@ impl EdetValidatorSet {
         let mut total: u64 = 0;
         for (&id, &power) in validators {
             // The same ceiling the ledger enforces on a governed power
-            // change (`apply.rs`, `k::MAX_VALIDATOR_POWER`), applied again
+            // change (`edet_state::apply`, `k::MAX_VALIDATOR_POWER`), applied again
             // here because a validator set does not only ever arrive from
             // this node's own ledger — `EdetApp::start` builds one straight
             // out of a genesis file this node did not author. Checking the
@@ -415,25 +391,18 @@ impl EdetValidatorSet {
                 return Err(ValidatorSetError::PowerTooLarge(id));
             }
             total = total.checked_add(power).ok_or(ValidatorSetError::TotalPowerOverflow)?;
-            // The per-height key first; a member's CURRENT key only when
-            // history has nothing recorded for this id (see this method's
-            // doc comment for why that's sound rather than a guess).
-            //
             // The key here is the CONSENSUS key: a validator signs votes with
             // a key that lives on its host, never with the member key that
-            // signs its obligations. A validator
-            // holding none is refused by the ledger in both directions
-            // (`ET-VAL-004`), so this fails CLOSED rather than returning a
-            // smaller set: a shorter set is a lower quorum.
-            let key = match keys.get(&id) {
-                Some(k) => *k,
-                None => state
-                    .members
-                    .get(&id)
-                    .ok_or(ValidatorSetError::MissingMember(id))?
-                    .consensus_key
-                    .ok_or(ValidatorSetError::MissingConsensusKey(id))?,
-            };
+            // signs its obligations. A validator holding none is refused by
+            // the ledger in both directions (`ET-VAL-004`), so this fails
+            // CLOSED rather than returning a smaller set: a shorter set is a
+            // lower quorum.
+            let key = state
+                .members
+                .get(&id)
+                .ok_or(ValidatorSetError::MissingMember(id))?
+                .consensus_key
+                .ok_or(ValidatorSetError::MissingConsensusKey(id))?;
             let public_key = VerifyingKey::from_bytes(&key).map_err(|_| ValidatorSetError::UnparseableKey(id))?;
             built.push(EdetValidator { address: EdetAddress(id), public_key, power });
         }
@@ -447,7 +416,7 @@ impl EdetValidatorSet {
 /// distinguishable causes, each meaningfully different to a caller deciding
 /// what to do next:
 /// - `Empty`: the power map itself had no entries. Should be unreachable
-///   once every validator-removal site in `apply.rs` enforces
+///   once every validator-removal site in `edet_state::apply` enforces
 ///   `MIN_VALIDATORS`, but `build` does not trust that invariant blindly —
 ///   it fails closed rather than assuming.
 /// - `MissingConsensusKey`: it resolves to a member who runs no validator.
@@ -587,24 +556,40 @@ impl SigningScheme for EdetSigningScheme {
     fn encode_signature(signature: &EdetSignature) -> Vec<u8> {
         signature.0.to_vec()
     }
+
+    fn decode_public_key(bytes: &[u8]) -> Result<VerifyingKey, SignatureDecodeError> {
+        let arr: [u8; 32] = bytes
+            .try_into()
+            .map_err(|_| SignatureDecodeError(format!("expected a 32-byte public key, got {}", bytes.len())))?;
+        VerifyingKey::from_bytes(&arr).map_err(|e| SignatureDecodeError(format!("not an Ed25519 public key: {e}")))
+    }
+
+    fn encode_public_key(public_key: &VerifyingKey) -> Vec<u8> {
+        public_key.to_bytes().to_vec()
+    }
 }
 
 /// Per-message-type domain tags, mirroring `crate::block::TX_DOMAIN`'s
 /// role for transactions: a `sha256(domain || ...)` prefix removes any
 /// question of a signed payload of one kind being reinterpreted as another.
-/// `EdetVote`/`EdetProposal`/`EdetProposalPart` share no fields that would
-/// make a cross-type collision easy to construct today, but tagging is a
-/// two-line change that removes the question entirely rather than leaving it
-/// for an auditor to (correctly) refuse to reason about — see this module's
-/// top-level review note. `VOTE_EXTENSION_DOMAIN` covers `Extension = ()`,
-/// never exercised by a real consensus flow (`ExtendVote`/
-/// `VerifyVoteExtension` are no-ops in `engine_malachite.rs`) but still
-/// tagged for the same reason and so every `SigningProvider` method goes
+/// `EdetVote` and `EdetProposal` share no fields that would make a
+/// cross-type collision easy to construct today, but tagging is a two-line
+/// change that removes the question entirely rather than leaving it for an
+/// auditor to (correctly) refuse to reason about. `VOTE_EXTENSION_DOMAIN`
+/// covers `Extension = ()`, never exercised by a real consensus flow
+/// (`ExtendVote`/`VerifyVoteExtension` are no-ops in `engine_malachite::run`)
+/// but still tagged, over its whole scope, so every signing method goes
 /// through the identical scheme.
-const VOTE_DOMAIN: &[u8] = b"edet-vote-v1";
-const PROPOSAL_DOMAIN: &[u8] = b"edet-proposal-v1";
-const PROPOSAL_PART_DOMAIN: &[u8] = b"edet-proposal-part-v1";
-const VOTE_EXTENSION_DOMAIN: &[u8] = b"edet-vote-ext-v1";
+///
+/// The one preimage that is NOT a tagged digest is upstream's
+/// Proof-of-Validator (`sign_validator_proof`), whose bytes the protocol fixes
+/// ("PoV", then the length-prefixed key and peer id). It cannot collide with
+/// anything below: every one of those is a 32-byte SHA-256 digest, and the
+/// proof is only ever signed by a held key that IS the 32-byte key it names,
+/// so its preimage is at least 43 bytes long.
+pub(crate) const VOTE_DOMAIN: &[u8] = b"edet-vote-v1";
+pub(crate) const PROPOSAL_DOMAIN: &[u8] = b"edet-proposal-v1";
+pub(crate) const VOTE_EXTENSION_DOMAIN: &[u8] = b"edet-vote-ext-v2";
 
 /// Digest a signable payload exactly like `crate::block::tx_digest`'s scheme:
 /// SHA-256 over `domain || len(chain_id) as u64 LE || chain_id ||
@@ -629,7 +614,7 @@ fn sign_bytes<T: Serialize>(domain: &[u8], chain_id: &str, value: &T) -> [u8; 32
 
 /// A validator's consensus-message signing key, together with the chain id
 /// every message it signs or verifies is bound to. Holds the private
-/// key in-process; `SigningProvider`'s verify methods take the signer's
+/// key in-process; the `Verifier` methods take the signer's
 /// public key explicitly (from the `ValidatorSet`), so any node can verify
 /// anyone else's messages without holding their key — but every node must
 /// agree on `chain_id`, or two honest validators on the same genesis would
@@ -637,30 +622,314 @@ fn sign_bytes<T: Serialize>(domain: &[u8], chain_id: &str, value: &T) -> [u8; 32
 pub struct EdetSigningProvider {
     signing_key: SigningKey,
     chain_id: String,
+    /// The keys a VALIDATOR holds and the ledger's word on which one counts at
+    /// a height. `None` for a provider that only verifies, or a harness that
+    /// signs with one key for ever.
+    ring: Option<std::sync::Arc<KeyRing>>,
+}
+
+/// The ledger's consensus key for this validator at a consensus height: the
+/// key the set live at that height names for its address, which is exactly
+/// what every peer verifies its votes against. `None` when the set does not
+/// name it (no power, or no set to be had).
+pub type KeyLookup = Box<dyn Fn(u64) -> Option<Key> + Send + Sync>;
+
+/// **Every consensus key this validator holds, and which one the ledger names
+/// at each height.**
+///
+/// A rotation (`Tx::SetConsensusKey`) takes effect at the height after the
+/// block that carried it, while the node is running. A node that signs with the
+/// key it booted with goes on signing with a key the set no longer lists: every
+/// vote it casts is dropped by every peer and by itself (upstream re-verifies
+/// a node's own vote before counting it), and the validator is silent until an
+/// operator restarts it on the new key at the right moment. So each vote and
+/// proposal is signed with whichever held key the set live at ITS height names:
+/// the switch happens at the height the ledger says, on no clock of the
+/// operator's.
+///
+/// The keys are the home's `priv_validator_key.json`, which is also the
+/// transport identity and so never changes under a running node, and a
+/// staged `next_validator_key.json`, read again whenever the ledger names a
+/// key this ring does not hold — an operator stages the new key with
+/// `keygen`, signs the rotation, and restarts nothing.
+///
+/// A key the ledger names and this node does not hold is logged once and
+/// the primary signs anyway: that vote verifies nowhere, which is the same
+/// silence as refusing to sign, without handing upstream an error it would
+/// treat as fatal.
+pub struct KeyRing {
+    own: MemberId,
+    keys: std::sync::Mutex<Vec<SigningKey>>,
+    staged: Option<std::path::PathBuf>,
+    lookup: std::sync::OnceLock<KeyLookup>,
+    warned: std::sync::Mutex<Option<Key>>,
+}
+
+impl KeyRing {
+    pub fn new(own: MemberId, keys: Vec<SigningKey>, staged: Option<std::path::PathBuf>) -> Self {
+        KeyRing {
+            own,
+            keys: std::sync::Mutex::new(keys),
+            staged,
+            lookup: std::sync::OnceLock::new(),
+            warned: std::sync::Mutex::new(None),
+        }
+    }
+
+    /// Wire the ledger in. Set once, after the replica opens and before the
+    /// engine can ask for a signature.
+    pub fn set_lookup(&self, lookup: KeyLookup) {
+        let _ = self.lookup.set(lookup);
+    }
+
+    /// The public halves this ring holds now.
+    pub fn publics(&self) -> Vec<Key> {
+        self.keys
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .map(|k| k.verifying_key().to_bytes())
+            .collect()
+    }
+
+    fn find(&self, wanted: &Key) -> Option<SigningKey> {
+        self.keys
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .find(|k| k.verifying_key().to_bytes() == *wanted)
+            .cloned()
+    }
+
+    /// Read the staged key file, if there is one this ring does not hold yet.
+    /// Held to the same mode rule as the primary: a key another account could
+    /// read is refused, loudly, never used.
+    fn load_staged(&self) {
+        let Some(path) = &self.staged else { return };
+        if !path.exists() {
+            return;
+        }
+        if let Err(e) = crate::engine_node::refuse_permissive_key_file(path) {
+            say!("not loading the staged consensus key: {e}");
+            return;
+        }
+        let parsed = std::fs::read_to_string(path).map_err(|e| e.to_string()).and_then(|raw| {
+            serde_json::from_str::<crate::engine_node::EdetPrivateKeyFile>(&raw).map_err(|e| e.to_string())
+        });
+        match parsed {
+            Ok(file) => {
+                let key = SigningKey::from_bytes(&file.secret);
+                let mut keys = self.keys.lock().unwrap_or_else(|e| e.into_inner());
+                if !keys.iter().any(|k| k.verifying_key() == key.verifying_key()) {
+                    keys.push(key);
+                }
+            }
+            Err(e) => say!("not loading the staged consensus key {}: {e}", path.display()),
+        }
+    }
+
+    /// Sign an answer's digest (`crate::attest`), or a post to a peer's
+    /// `/p2p/*` (`crate::serve::p2p_digest`), with the key the ledger names at
+    /// consensus height `height`, or nothing where it names none this ring
+    /// holds. Never the primary as a fallback, unlike a vote: an attestation
+    /// under a key the set does not list is one no wallet can place, and a
+    /// post under one is refused by every peer.
+    pub fn attest(&self, height: u64, digest: &[u8; 32]) -> Option<(Key, [u8; 64])> {
+        let k = self.key_at(height)?;
+        Some((k.verifying_key().to_bytes(), k.sign(digest).to_bytes()))
+    }
+
+    /// **The same digest signed by every OTHER key this ring holds**
+    /// (`crate::attest::PRIOR_HEADER`): after a rotation, the key it moved
+    /// from, which a partner's record may still name. Empty where the ring
+    /// holds one key, at most `attest::MAX_PRIOR`.
+    pub fn attest_prior(&self, height: u64, digest: &[u8; 32]) -> Vec<(Key, [u8; 64])> {
+        let named = self.key_at(height).map(|k| k.verifying_key().to_bytes());
+        self.keys
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .filter(|k| Some(k.verifying_key().to_bytes()) != named)
+            .take(crate::attest::MAX_PRIOR)
+            .map(|k| (k.verifying_key().to_bytes(), k.sign(digest).to_bytes()))
+            .collect()
+    }
+
+    /// **A viewer credential's bytes signed with the key the ledger names at
+    /// `height`**, for the corridor service's reads of a partner
+    /// (`crate::attest::ReadSigner`); `None` where it names none this ring
+    /// holds, and for any message that is not a credential: a consensus key
+    /// signs digests of 32 bytes for consensus and attestations, and a
+    /// credential's text, opening with its domain tag, is never one of them.
+    pub fn sign_read(&self, height: u64, message: &[u8]) -> Option<(Key, [u8; 64])> {
+        let tag = crate::serve::VIEWER_DOMAIN.as_bytes();
+        if message.len() <= tag.len() || !message.starts_with(tag) || message[tag.len()] != b'\n' {
+            return None;
+        }
+        let k = self.key_at(height)?;
+        Some((k.verifying_key().to_bytes(), k.sign(message).to_bytes()))
+    }
+
+    /// **The key the ledger names at `height`, where this ring holds it**
+    /// (staged or loaded): what this node signs with there, asked without
+    /// signing anything.
+    pub fn key_named(&self, height: u64) -> Option<Key> {
+        self.key_at(height).map(|k| k.verifying_key().to_bytes())
+    }
+
+    /// **Does this ring hold `key`?** The keys it has loaded, and nothing read
+    /// from disk: this answers a credential's claim before its signature is
+    /// checked, for whoever sent it, and a staged key the ledger names is
+    /// loaded by the first attestation under it, which is how a wallet learns
+    /// of the key it binds to.
+    pub fn holds(&self, key: &Key) -> bool {
+        self.keys
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .any(|k| k.verifying_key().to_bytes() == *key)
+    }
+
+    /// The X25519 exchange for a submission sealed to `to`
+    /// (`crate::serve::sealed`): a wallet seals what it submits to the
+    /// consensus key that attested its last attested read from this node, a key
+    /// this ring holds — the primary, or the staged one a rotation names, read
+    /// on a miss like a signature's. The secret never leaves the ring; `None`
+    /// where it holds no such key.
+    pub fn agree(&self, to: &Key, epk: &[u8; 32]) -> Option<[u8; 32]> {
+        let k = self.find(to).or_else(|| {
+            self.load_staged();
+            self.find(to)
+        })?;
+        crate::serve::sealed::agree(&k, epk)
+    }
+
+    /// The key to sign a message at `height` with, or `None` for the primary.
+    fn key_at(&self, height: u64) -> Option<SigningKey> {
+        let wanted = self.lookup.get().and_then(|f| f(height))?;
+        if let Some(k) = self.find(&wanted) {
+            return Some(k);
+        }
+        self.load_staged();
+        if let Some(k) = self.find(&wanted) {
+            say!(
+                "validator {}: signing from height {height} with the staged consensus key {}, which the ledger now \
+                 names",
+                self.own,
+                hex32(&wanted)
+            );
+            return Some(k);
+        }
+        let mut warned = self.warned.lock().unwrap_or_else(|e| e.into_inner());
+        if *warned != Some(wanted) {
+            *warned = Some(wanted);
+            say!(
+                "validator {}: the ledger names consensus key {} at height {height} and this node holds no such key \
+                 — its votes count nowhere until that key is staged as next_validator_key.json",
+                self.own,
+                hex32(&wanted)
+            );
+        }
+        None
+    }
 }
 
 impl EdetSigningProvider {
     pub fn new(signing_key: SigningKey, chain_id: String) -> Self {
-        Self { signing_key, chain_id }
+        Self { signing_key, chain_id, ring: None }
+    }
+
+    /// A validator's signer: `signing_key` is the primary, `ring` decides per
+    /// height.
+    pub fn with_ring(signing_key: SigningKey, chain_id: String, ring: std::sync::Arc<KeyRing>) -> Self {
+        Self { signing_key, chain_id, ring: Some(ring) }
     }
 
     pub fn public_key(&self) -> VerifyingKey {
         self.signing_key.verifying_key()
+    }
+
+    /// The held key whose public half is `public`: the primary, or one the
+    /// ring holds.
+    fn held(&self, public: &[u8]) -> Option<SigningKey> {
+        if self.signing_key.verifying_key().as_bytes().as_slice() == public {
+            return Some(self.signing_key.clone());
+        }
+        let wanted: Key = public.try_into().ok()?;
+        self.ring.as_ref().and_then(|r| r.find(&wanted))
+    }
+
+    /// Sign `digest` with the key the ledger names at `height`.
+    fn sign_at(&self, height: u64, digest: &[u8; 32]) -> EdetSignature {
+        match self.ring.as_ref().and_then(|r| r.key_at(height)) {
+            Some(k) => EdetSignature(k.sign(digest).to_bytes()),
+            None => EdetSignature(self.signing_key.sign(digest).to_bytes()),
+        }
     }
 }
 
 /// Every method is `async` on the trait and synchronous in fact: Ed25519 over
 /// a digest yields nothing, and the `Result` is always `Ok` — this provider
 /// has no failure of its own to report, and a signature that does not verify
-/// is `VerificationResult::Invalid`, never an error.
+/// is `VerificationResult::Invalid`, never an error. A held key never declines,
+/// so a vote and a proposal are always `Some`: upstream's abstention is for a
+/// remote signer that may answer "not this one".
 #[async_trait]
-impl SigningProvider<EdetContext> for EdetSigningProvider {
-    async fn sign_vote(&self, vote: EdetVote) -> Result<SignedMessage<EdetContext, EdetVote>, SigningError> {
+impl ConsensusSigner<EdetContext> for EdetSigningProvider {
+    async fn sign_vote(&self, vote: EdetVote) -> Result<Option<SignedMessage<EdetContext, EdetVote>>, SigningError> {
         let digest = sign_bytes(VOTE_DOMAIN, &self.chain_id, &vote);
-        let signature = EdetSignature(self.signing_key.sign(&digest).to_bytes());
-        Ok(SignedMessage::new(vote, signature))
+        let signature = self.sign_at(vote.height.as_u64(), &digest);
+        Ok(Some(SignedMessage::new(vote, signature)))
     }
 
+    async fn sign_proposal(
+        &self,
+        proposal: EdetProposal,
+    ) -> Result<Option<SignedMessage<EdetContext, EdetProposal>>, SigningError> {
+        let digest = sign_bytes(PROPOSAL_DOMAIN, &self.chain_id, &proposal);
+        let signature = self.sign_at(proposal.height.as_u64(), &digest);
+        Ok(Some(SignedMessage::new(proposal, signature)))
+    }
+
+    async fn sign_vote_extension(
+        &self,
+        scope: VoteExtensionScope<EdetContext>,
+        extension: (),
+    ) -> Result<SignedMessage<EdetContext, ()>, SigningError> {
+        // `Extension = ()`: no vote extensions in scope. Signs its scope so
+        // the trait is satisfiable; never exercised by a real consensus flow
+        // (`ExtendVote`/`VerifyVoteExtension` are no-ops in
+        // `engine_malachite::run`).
+        let digest = sign_bytes(VOTE_EXTENSION_DOMAIN, &self.chain_id, &extension_preimage(&scope, &extension));
+        let signature = self.sign_at(scope.height.as_u64(), &digest);
+        Ok(SignedMessage::new(extension, signature))
+    }
+
+    /// Upstream's Proof-of-Validator: this node's consensus key vouching for
+    /// its transport identity, over the preimage the protocol fixes. Signed by
+    /// the held key that IS `public_key`, never by another: a proof over one
+    /// key signed by a second verifies nowhere.
+    async fn sign_validator_proof(
+        &self,
+        public_key: Vec<u8>,
+        peer_id: Vec<u8>,
+    ) -> Result<ValidatorProof<EdetContext>, SigningError> {
+        let key = self.held(&public_key).ok_or_else(|| {
+            SigningError::from_source(format!(
+                "asked to vouch with a consensus key this node does not hold ({} bytes)",
+                public_key.len()
+            ))
+        })?;
+        let signature = EdetSignature(
+            key.sign(&ValidatorProof::<EdetContext>::signing_bytes(&public_key, &peer_id))
+                .to_bytes(),
+        );
+        Ok(ValidatorProof::new(public_key, peer_id, signature))
+    }
+}
+
+#[async_trait]
+impl ConsensusVerifier<EdetContext> for EdetSigningProvider {
     async fn verify_signed_vote(
         &self,
         vote: &EdetVote,
@@ -672,15 +941,6 @@ impl SigningProvider<EdetContext> for EdetSigningProvider {
             signature,
             public_key,
         )))
-    }
-
-    async fn sign_proposal(
-        &self,
-        proposal: EdetProposal,
-    ) -> Result<SignedMessage<EdetContext, EdetProposal>, SigningError> {
-        let digest = sign_bytes(PROPOSAL_DOMAIN, &self.chain_id, &proposal);
-        let signature = EdetSignature(self.signing_key.sign(&digest).to_bytes());
-        Ok(SignedMessage::new(proposal, signature))
     }
 
     async fn verify_signed_proposal(
@@ -696,50 +956,43 @@ impl SigningProvider<EdetContext> for EdetSigningProvider {
         )))
     }
 
-    async fn sign_proposal_part(
-        &self,
-        proposal_part: EdetProposalPart,
-    ) -> Result<SignedMessage<EdetContext, EdetProposalPart>, SigningError> {
-        let digest = sign_bytes(PROPOSAL_PART_DOMAIN, &self.chain_id, &proposal_part);
-        let signature = EdetSignature(self.signing_key.sign(&digest).to_bytes());
-        Ok(SignedMessage::new(proposal_part, signature))
-    }
-
-    async fn verify_signed_proposal_part(
-        &self,
-        proposal_part: &EdetProposalPart,
-        signature: &EdetSignature,
-        public_key: &VerifyingKey,
-    ) -> Result<VerificationResult, SigningError> {
-        Ok(VerificationResult::from_bool(verify_ed25519(
-            sign_bytes(PROPOSAL_PART_DOMAIN, &self.chain_id, proposal_part),
-            signature,
-            public_key,
-        )))
-    }
-
-    async fn sign_vote_extension(&self, extension: ()) -> Result<SignedMessage<EdetContext, ()>, SigningError> {
-        // `Extension = ()`: no vote extensions in scope. Signs a fixed
-        // payload so the trait is satisfiable; never exercised by a real
-        // consensus flow (`ExtendVote`/`VerifyVoteExtension` are no-ops in
-        // `engine_malachite.rs`).
-        let digest = sign_bytes(VOTE_EXTENSION_DOMAIN, &self.chain_id, &extension);
-        let signature = EdetSignature(self.signing_key.sign(&digest).to_bytes());
-        Ok(SignedMessage::new(extension, signature))
-    }
-
     async fn verify_signed_vote_extension(
         &self,
+        scope: &VoteExtensionScope<EdetContext>,
         extension: &(),
         signature: &EdetSignature,
         public_key: &VerifyingKey,
     ) -> Result<VerificationResult, SigningError> {
         Ok(VerificationResult::from_bool(verify_ed25519(
-            sign_bytes(VOTE_EXTENSION_DOMAIN, &self.chain_id, extension),
+            sign_bytes(VOTE_EXTENSION_DOMAIN, &self.chain_id, &extension_preimage(scope, extension)),
             signature,
             public_key,
         )))
     }
+
+    async fn verify_validator_proof(
+        &self,
+        proof: &ValidatorProof<EdetContext>,
+    ) -> Result<VerificationResult, SigningError> {
+        let valid = EdetSigningScheme::decode_public_key(&proof.public_key)
+            .ok()
+            .and_then(|key| {
+                let sig = ed25519_dalek::Signature::from_slice(&proof.signature.0).ok()?;
+                Some(key.verify(&proof.preimage(), &sig).is_ok())
+            })
+            .unwrap_or(false);
+        Ok(VerificationResult::from_bool(valid))
+    }
+}
+
+/// What a vote extension's signature covers: the precommit it rides on, and
+/// the extension. Every field is fixed-width or length-prefixed by the codec,
+/// so no two scopes encode alike.
+fn extension_preimage(
+    scope: &VoteExtensionScope<EdetContext>,
+    extension: &(),
+) -> (EdetHeight, Round, EdetValueId, EdetAddress, ()) {
+    (scope.height, scope.round, scope.value_id, scope.validator_address, *extension)
 }
 
 fn verify_ed25519(digest: [u8; 32], signature: &EdetSignature, public_key: &VerifyingKey) -> bool {
@@ -752,7 +1005,24 @@ fn verify_ed25519(digest: [u8; 32], signature: &EdetSignature, public_key: &Veri
 // ---------------------------------------------------------------------------
 
 #[derive(Clone, Debug, Default)]
-pub struct EdetContext;
+pub struct EdetContext {
+    /// **Harness-only** (`EDET_WITHHOLD_PRECOMMITS`, refused at boot by a
+    /// release build on a real chain): the validator whose precommits for a
+    /// value are cast as nil instead. Its prevotes stand, so it joins a polka,
+    /// and no precommit of its ever supports a value, which is a validator
+    /// withholding the vote that would commit one (`tests/malachite_byzantine_vote.rs`).
+    /// Asked of the votes this node builds as its own alone: a certificate is
+    /// verified by rebuilding the votes of the validators that signed it, each
+    /// under its own address, and those are never rewritten.
+    withhold_precommits: Option<EdetAddress>,
+}
+
+impl EdetContext {
+    /// This context with `address`'s precommits for a value cast as nil.
+    pub fn withholding_precommits_of(address: EdetAddress) -> Self {
+        EdetContext { withhold_precommits: Some(address) }
+    }
+}
 
 impl Context for EdetContext {
     type Address = EdetAddress;
@@ -765,18 +1035,30 @@ impl Context for EdetContext {
     type Vote = EdetVote;
     type Extension = ();
     type SigningScheme = EdetSigningScheme;
+    type Timeouts = LinearTimeouts;
 
-    /// Power-proportional, stateless round-robin. Walks the
-    /// CometBFT-ordered list (`EdetValidatorSet::new` — power descending,
-    /// then address ascending; every node builds and iterates that same
-    /// order, so every node lands on the same proposer) and picks whichever
-    /// validator's power-weighted "slot" contains `pos`. A validator with
-    /// power 1000 owns 1000 of the `total_voting_power()` slots and so is
-    /// selected roughly 1000x as often as one with power 1 — closing the gap
-    /// the review flagged: quorum was already power-weighted
-    /// (`ThresholdParams`/`verify_commit_certificate`), but proposal rights —
-    /// and therefore censorship resistance and ordering power — were
-    /// one-member-one-turn regardless of power.
+    /// **Round 0 is power-weighted, a later round moves to the next validator.**
+    /// Walks the CometBFT-ordered list (`EdetValidatorSet::new` — power
+    /// descending, then address ascending; every node builds and iterates that
+    /// same order, so every node lands on the same proposer). Round 0 picks
+    /// whichever validator's power-weighted "slot" contains `height % total`: a
+    /// validator with power 1000 owns 1000 of the `total_voting_power()` slots
+    /// and so proposes the first round of roughly 1000x as many heights as one
+    /// with power 1 — quorum is power-weighted
+    /// (`ThresholdParams`/`verify_commit_certificate`), and so are proposal
+    /// rights, and therefore censorship resistance and ordering power. Round
+    /// `r` is the validator `r` places after round 0's in that list, wrapping:
+    /// the NEXT VALIDATOR BY POSITION, never the next slot.
+    ///
+    /// **Why a later round does not walk slots.** The slots of one validator
+    /// are consecutive, and so were the rounds of one height under a rule that
+    /// moved a slot a round: a validator that proposes nothing (stopped, cut
+    /// off, slow) cost as many consecutive failed rounds as its power, each a
+    /// propose timeout and a precommit timeout longer than the last, six
+    /// minutes for twenty-three. Moving by position costs it exactly one round
+    /// a height whatever its power, and names every validator within `count`
+    /// rounds, so a height always reaches a live proposer within as many rounds
+    /// as there are stopped validators in a row of the list.
     ///
     /// This is deliberately NOT CometBFT's incremental-priority algorithm
     /// (`accum += power` every round, highest-priority proposes, then
@@ -789,9 +1071,12 @@ impl Context for EdetContext {
     /// widths even though short-run luck is not smoothed.
     ///
     /// Reduces EXACTLY to `(height + round) % n` when every validator has
-    /// power 1 (every dev-genesis cluster today): `total == n`, and walking
-    /// unit-width slots is equivalent to plain modular indexing — this is
-    /// asserted directly in `select_proposer_matches_dev_harness_rule_when_powers_are_uniform`.
+    /// power 1 (every dev-genesis cluster and every chain of power-1
+    /// validators): `total == n`, round 0 names index `height % n`, and a later
+    /// round the index after it — so such a chain proposes as it did under the
+    /// rule this replaces. This is asserted directly in
+    /// `select_proposer_is_round_robin_when_powers_are_uniform`, which is
+    /// unchanged.
     fn select_proposer<'a>(
         &self,
         validator_set: &'a EdetValidatorSet,
@@ -803,7 +1088,7 @@ impl Context for EdetContext {
 
         let total = validator_set.total_voting_power();
         // Guarded rather than panicking: `total == 0` can only happen if
-        // every validator in the set carries power 0, which `apply.rs`'s
+        // every validator in the set carries power 0, which `edet_state::apply`'s
         // `MIN_VALIDATORS` floor and `ValidatorPower`'s `power > 0` gate are
         // meant to make unreachable in practice — but this function has no
         // way to enforce that invariant itself, and a stateless selector
@@ -812,21 +1097,30 @@ impl Context for EdetContext {
         if total == 0 {
             return validator_set.get_by_index(0).expect("count() > 0 was just asserted above");
         }
-        let mut pos = height.as_u64().wrapping_add(round.as_i64() as u64) % total;
-        for index in 0..validator_set.count() {
+        let count = validator_set.count();
+        // Round 0: the validator whose slot holds `height % total`.
+        let mut pos = height.as_u64() % total;
+        let mut first = None;
+        for index in 0..count {
             let v = validator_set.get_by_index(index).expect("index < count() is always in range");
             if pos < v.power {
-                return v;
+                first = Some(index);
+                break;
             }
             pos -= v.power;
         }
-        // Unreachable: `pos < total` by construction (it's the result of
-        // `% total`) and the loop above subtracts exactly `total` in total
-        // across all validators, so some validator's slot always contains
-        // `pos`. Kept as a defined fallback rather than a `panic!`/`unreachable!`
-        // so a bug here degrades to "always propose the top validator"
-        // instead of aborting the process.
-        validator_set.get_by_index(0).expect("count() > 0 was just asserted above")
+        // `pos < total` by construction (it is the result of `% total`) and the
+        // loop subtracts exactly `total` across all validators, so some
+        // validator's slot always contains `pos`. Kept as a defined fallback
+        // rather than a `panic!`/`unreachable!` so a bug here degrades to
+        // "round 0 is the top validator" instead of aborting the process.
+        let first = first.unwrap_or(0);
+        // Round `r`: `r` validators on, wrapping. `round` is defined, so
+        // non-negative; the remainder keeps the sum far from overflow.
+        let later = (round.as_i64() as u64 % count as u64) as usize;
+        validator_set
+            .get_by_index((first + later) % count)
+            .expect("the index is reduced modulo count()")
     }
 
     fn new_proposal(
@@ -857,6 +1151,7 @@ impl Context for EdetContext {
         value_id: NilOrVal<EdetValueId>,
         address: EdetAddress,
     ) -> EdetVote {
+        let value_id = if self.withhold_precommits == Some(address) { NilOrVal::Nil } else { value_id };
         EdetVote { vote_type: VoteType::Precommit, height, round, value_id, address, extension: None }
     }
 }
@@ -870,18 +1165,18 @@ mod tests {
     use super::*;
     use malachitebft_core_types::ThresholdParam;
 
-    use crate::block::{dev_seed, pubkey_of, Block, SignedTx};
+    use crate::block::{dev_secret, pubkey_of, Block, SignedTx};
 
-    /// Same seeding `serve::dev_genesis` performs (that function lives behind
+    /// Same founding `serve::dev_genesis` performs (that function lives behind
     /// the `serve` feature, which this test binary doesn't enable) — `n`
     /// founders, each a real BIP39-derived key, each a genesis validator at
     /// power 1.
-    fn seeded_state(n: u8) -> State {
+    fn founded_state(n: u8) -> State {
         let mut st = State::default();
         for i in 0..n {
-            let key = pubkey_of(&dev_seed(i));
-            let id = st.add_underwriter(vec![key], 25_000.0).expect("genesis member");
-            st.set_consensus_key(id, crate::block::pubkey_of(&crate::block::dev_consensus_seed(id as u8)))
+            let key = pubkey_of(&dev_secret(i));
+            let id = st.add_seed_member(vec![key], 25_000.0).expect("genesis member");
+            st.set_consensus_key(id, crate::block::pubkey_of(&crate::block::dev_consensus_secret(id as u8)))
                 .expect("consensus key");
             st.set_genesis_validator(id, 1).expect("genesis validator");
         }
@@ -982,8 +1277,8 @@ mod tests {
 
     #[test]
     fn vote_sign_verify_round_trips_and_rejects_tampering() {
-        let seed = dev_seed(0);
-        let signing_key = SigningKey::from_bytes(&seed);
+        let secret = dev_secret(0);
+        let signing_key = SigningKey::from_bytes(&secret);
         let public_key = signing_key.verifying_key();
         let provider = EdetSigningProvider::new(signing_key, crate::block::DEV_CHAIN_ID.to_string());
 
@@ -996,7 +1291,9 @@ mod tests {
             extension: None,
         };
 
-        let signed = futures::executor::block_on(provider.sign_vote(vote.clone())).unwrap();
+        let signed = futures::executor::block_on(provider.sign_vote(vote.clone()))
+            .unwrap()
+            .expect("a held key never declines");
         assert!(futures::executor::block_on(provider.verify_signed_vote(&vote, &signed.signature, &public_key))
             .unwrap()
             .is_valid());
@@ -1020,7 +1317,7 @@ mod tests {
         .is_valid());
 
         // Wrong public key.
-        let other_public = SigningKey::from_bytes(&dev_seed(1)).verifying_key();
+        let other_public = SigningKey::from_bytes(&dev_secret(1)).verifying_key();
         assert!(!futures::executor::block_on(provider.verify_signed_vote(
             &signed.message,
             &signed.signature,
@@ -1032,7 +1329,7 @@ mod tests {
 
     #[test]
     fn proposal_sign_verify_round_trips_and_rejects_tampering() {
-        let signing_key = SigningKey::from_bytes(&dev_seed(2));
+        let signing_key = SigningKey::from_bytes(&dev_secret(2));
         let public_key = signing_key.verifying_key();
         let provider = EdetSigningProvider::new(signing_key, crate::block::DEV_CHAIN_ID.to_string());
 
@@ -1045,7 +1342,9 @@ mod tests {
             address: EdetAddress(2),
         };
 
-        let signed = futures::executor::block_on(provider.sign_proposal(proposal.clone())).unwrap();
+        let signed = futures::executor::block_on(provider.sign_proposal(proposal.clone()))
+            .unwrap()
+            .expect("a held key never declines");
         assert!(futures::executor::block_on(provider.verify_signed_proposal(
             &proposal,
             &signed.signature,
@@ -1071,36 +1370,29 @@ mod tests {
         .is_valid());
     }
 
+    /// The Proof-of-Validator: this node's consensus key vouching for its
+    /// transport identity. It verifies; the same proof over another peer id
+    /// does not; and a node asked to vouch with a key it does not hold
+    /// refuses rather than signing with the one it has.
     #[test]
-    fn proposal_part_sign_verify_round_trips_and_rejects_tampering() {
-        let signing_key = SigningKey::from_bytes(&dev_seed(3));
-        let public_key = signing_key.verifying_key();
+    fn a_validator_proof_binds_the_held_key_to_its_peer_id() {
+        let signing_key = SigningKey::from_bytes(&dev_secret(3));
+        let public = signing_key.verifying_key().to_bytes().to_vec();
         let provider = EdetSigningProvider::new(signing_key, crate::block::DEV_CHAIN_ID.to_string());
 
-        let part = EdetProposalPart::Chunk { seq: 0, bytes: vec![1, 2, 3] };
-        let signed = futures::executor::block_on(provider.sign_proposal_part(part.clone())).unwrap();
-        assert!(futures::executor::block_on(provider.verify_signed_proposal_part(
-            &part,
-            &signed.signature,
-            &public_key
-        ))
-        .unwrap()
-        .is_valid());
-
-        let mut bad_sig = signed.signature;
-        bad_sig.0[0] ^= 0xFF;
-        assert!(!futures::executor::block_on(provider.verify_signed_proposal_part(&part, &bad_sig, &public_key))
+        let proof =
+            futures::executor::block_on(provider.sign_validator_proof(public.clone(), vec![1, 2, 3])).expect("signs");
+        assert!(futures::executor::block_on(provider.verify_validator_proof(&proof))
             .unwrap()
             .is_valid());
 
-        let tampered = EdetProposalPart::Chunk { seq: 0, bytes: vec![1, 2, 4] };
-        assert!(!futures::executor::block_on(provider.verify_signed_proposal_part(
-            &tampered,
-            &signed.signature,
-            &public_key
-        ))
-        .unwrap()
-        .is_valid());
+        let moved = ValidatorProof::<EdetContext>::new(public, vec![1, 2, 4], proof.signature);
+        assert!(!futures::executor::block_on(provider.verify_validator_proof(&moved))
+            .unwrap()
+            .is_valid());
+
+        let stranger = SigningKey::from_bytes(&dev_secret(4)).verifying_key().to_bytes().to_vec();
+        assert!(futures::executor::block_on(provider.sign_validator_proof(stranger, vec![1, 2, 3])).is_err());
     }
 
     // --- domain separation -----------------------------------------
@@ -1109,10 +1401,10 @@ mod tests {
     /// the same key material, the same message, different networks.
     #[test]
     fn a_vote_signature_does_not_verify_under_a_different_chain_id() {
-        let signing_key = SigningKey::from_bytes(&dev_seed(4));
+        let signing_key = SigningKey::from_bytes(&dev_secret(4));
         let public_key = signing_key.verifying_key();
         let provider_a = EdetSigningProvider::new(signing_key, "chain-a".to_string());
-        let signing_key_b = SigningKey::from_bytes(&dev_seed(4));
+        let signing_key_b = SigningKey::from_bytes(&dev_secret(4));
         let provider_b = EdetSigningProvider::new(signing_key_b, "chain-b".to_string());
 
         let vote = EdetVote {
@@ -1123,7 +1415,9 @@ mod tests {
             address: EdetAddress(0),
             extension: None,
         };
-        let signed = futures::executor::block_on(provider_a.sign_vote(vote.clone())).unwrap();
+        let signed = futures::executor::block_on(provider_a.sign_vote(vote.clone()))
+            .unwrap()
+            .expect("a held key never declines");
         assert!(
             futures::executor::block_on(provider_a.verify_signed_vote(&vote, &signed.signature, &public_key))
                 .unwrap()
@@ -1143,7 +1437,7 @@ mod tests {
     /// removes any cross-type reinterpretation question.
     #[test]
     fn a_vote_signature_does_not_verify_as_a_proposal_signature() {
-        let signing_key = SigningKey::from_bytes(&dev_seed(5));
+        let signing_key = SigningKey::from_bytes(&dev_secret(5));
         let public_key = signing_key.verifying_key();
         let provider = EdetSigningProvider::new(signing_key, crate::block::DEV_CHAIN_ID.to_string());
 
@@ -1155,7 +1449,9 @@ mod tests {
             address: EdetAddress(1),
             extension: None,
         };
-        let signed_vote = futures::executor::block_on(provider.sign_vote(vote)).unwrap();
+        let signed_vote = futures::executor::block_on(provider.sign_vote(vote))
+            .unwrap()
+            .expect("a held key never declines");
 
         let value = EdetValue::from_block(sample_block(2)).unwrap();
         let proposal = EdetProposal {
@@ -1189,11 +1485,11 @@ mod tests {
     #[test]
     fn select_proposer_is_round_robin_when_powers_are_uniform() {
         let n = 5u8;
-        let state = seeded_state(n);
-        let vset = EdetValidatorSet::from_state(&state).expect("seeded genesis state always builds");
+        let state = founded_state(n);
+        let vset = EdetValidatorSet::from_state(&state).expect("a founded genesis state always builds");
         assert_eq!(vset.count(), n as usize);
 
-        let ctx = EdetContext;
+        let ctx = EdetContext::default();
         for height in 1..=20u64 {
             for round in 0..=4u32 {
                 let expected = round_robin(height, round as u64, n as u64);
@@ -1207,14 +1503,138 @@ mod tests {
         }
     }
 
+    /// A validator set holding `powers`, validator `i` at address `i`, so that
+    /// the canonical order (power descending, then address ascending) is the
+    /// order the powers are given in when they descend.
+    fn set_of(powers: &[u64]) -> EdetValidatorSet {
+        let key = ed25519_dalek::VerifyingKey::from_bytes(&pubkey_of(&dev_secret(0))).expect("dev key parses");
+        EdetValidatorSet::new(
+            powers
+                .iter()
+                .enumerate()
+                .map(|(i, &power)| EdetValidator { address: EdetAddress(i as u64), public_key: key, power })
+                .collect(),
+        )
+    }
+
+    /// The power sets the rule is held to: the unequal seven, a uniform four of
+    /// a hundred, and one validator at the ceiling beside small ones.
+    fn rule_sets() -> Vec<Vec<u64>> {
+        vec![
+            vec![30, 20, 15, 12, 10, 8, 5],
+            vec![100; 4],
+            vec![edet_kernel::constants::MAX_VALIDATOR_POWER, 3, 2, 1],
+            vec![7, 7, 3],
+            vec![1, 1, 1, 1, 1],
+        ]
+    }
+
+    /// The index in canonical order of the validator `select_proposer` names.
+    fn proposer_index(vset: &EdetValidatorSet, height: u64, round: u32) -> usize {
+        let named = EdetContext::default().select_proposer(vset, EdetHeight::new(height), Round::new(round));
+        (0..vset.count())
+            .find(|&i| vset.get_by_index(i).expect("in range").address == named.address)
+            .expect("the proposer is a member of the set")
+    }
+
+    /// **A later round moves to the next validator by position, never to the
+    /// next slot**, so a validator that proposes nothing costs ONE round a
+    /// height whatever its power. Over the unequal seven, a uniform four, a
+    /// set with a validator at the ceiling, and heights that include the
+    /// largest the counter holds: the rounds of one height name `count`
+    /// distinct validators, round `r + 1` is the validator after round `r`'s
+    /// in canonical order, and every validator is named within `count` rounds.
+    ///
+    /// Mutation that bites: the slot rule (`(height + round) % total` walked
+    /// through the power-sized slots). A validator of power 30 is then named
+    /// for thirty rounds running, and the first assertion names the round it
+    /// repeats in.
+    #[test]
+    fn a_later_round_names_the_next_validator_by_position_whatever_its_power() {
+        let heights = (0..130u64).chain([1_000_003, u64::MAX - 7, u64::MAX]);
+        for powers in rule_sets() {
+            let vset = set_of(&powers);
+            let n = vset.count();
+            for height in heights.clone() {
+                let named: Vec<usize> = (0..n as u32).map(|r| proposer_index(&vset, height, r)).collect();
+                let distinct: std::collections::BTreeSet<usize> = named.iter().copied().collect();
+                assert_eq!(distinct.len(), n, "powers {powers:?} height {height}: rounds 0..{n} name {named:?}");
+                for (r, window) in named.windows(2).enumerate() {
+                    assert_eq!(
+                        window[1],
+                        (window[0] + 1) % n,
+                        "powers {powers:?} height {height}: round {} follows round {r}'s validator by position",
+                        r + 1
+                    );
+                }
+                // The rotation is the validators' own: round `n` is round 0's again.
+                assert_eq!(proposer_index(&vset, height, n as u32), named[0]);
+            }
+        }
+    }
+
+    /// **Round 0 is the weighted layout**: over a full cycle of `total`
+    /// consecutive heights, from any start, each validator proposes exactly as
+    /// many first rounds as its power, in one unbroken run.
+    ///
+    /// Mutation that bites: weigh round 0 by count (`height % count`), and the
+    /// validator of power 30 proposes a seventh of the heights.
+    #[test]
+    fn round_zero_names_each_validator_as_many_heights_as_its_power_over_a_cycle() {
+        for powers in rule_sets() {
+            let vset = set_of(&powers);
+            let total: u64 = powers.iter().sum();
+            for start in [0u64, 1, 77, 123_456_789] {
+                let mut counts = vec![0u64; vset.count()];
+                let mut runs = 0usize;
+                let mut previous = None;
+                for height in start..start + total {
+                    let who = proposer_index(&vset, height, 0);
+                    counts[who] += 1;
+                    if previous != Some(who) {
+                        runs += 1;
+                    }
+                    previous = Some(who);
+                }
+                let by_power: Vec<u64> = (0..vset.count())
+                    .map(|i| vset.get_by_index(i).expect("in range").power)
+                    .collect();
+                assert_eq!(counts, by_power, "powers {powers:?} from height {start}");
+                // One run each, but for the one that straddles the cycle's ends.
+                assert!(runs <= vset.count() + 1, "powers {powers:?} from {start}: {runs} runs");
+            }
+        }
+    }
+
     #[test]
     fn select_proposer_is_deterministic() {
-        let state = seeded_state(4);
-        let vset = EdetValidatorSet::from_state(&state).expect("seeded genesis state always builds");
-        let ctx = EdetContext;
+        let state = founded_state(4);
+        let vset = EdetValidatorSet::from_state(&state).expect("a founded genesis state always builds");
+        let ctx = EdetContext::default();
         let a = ctx.select_proposer(&vset, EdetHeight::new(10), Round::new(2));
         let b = ctx.select_proposer(&vset, EdetHeight::new(10), Round::new(2));
         assert_eq!(a.address, b.address);
+    }
+
+    /// **A harness-only context casts its validator's precommits for a value
+    /// as nil, and rewrites nothing else.** The votes of the others, rebuilt
+    /// to check a certificate, are as they were signed; its prevote stands;
+    /// an honest context rewrites nothing.
+    ///
+    /// Mutation that bites: drop the address test from `new_precommit` (the
+    /// others' precommits are cast nil too, and every certificate it checks
+    /// fails); drop the rewrite (its precommit for a value stands).
+    #[test]
+    fn a_context_withholding_precommits_casts_its_own_for_a_value_nil_and_nobody_elses() {
+        let (me, other) = (EdetAddress(2), EdetAddress(1));
+        let (height, round) = (EdetHeight::new(1), Round::new(0));
+        let value = NilOrVal::Val(EdetValueId([5; 32]));
+        let ctx = EdetContext::withholding_precommits_of(me);
+        assert_eq!(ctx.new_precommit(height, round, value, me).value_id, NilOrVal::Nil, "its own, for a value");
+        assert_eq!(ctx.new_precommit(height, round, value, other).value_id, value, "another's is rebuilt as signed");
+        assert_eq!(ctx.new_precommit(height, round, NilOrVal::Nil, me).value_id, NilOrVal::Nil, "nil stays nil");
+        assert_eq!(ctx.new_prevote(height, round, value, me).value_id, value, "its prevote stands");
+        assert_eq!(EdetContext::default().new_precommit(height, round, value, me).value_id, value, "an honest one");
     }
 
     // --- the paper's quorum IS Malachite's threshold -------------------
@@ -1232,7 +1652,7 @@ mod tests {
         // in this crate computes that at runtime any more: certificates are
         // verified by Malachite's default `ThresholdParams`
         // (`ThresholdParam::TWO_F_PLUS_ONE`, used by
-        // `SigningProviderExt::verify_commit_certificate`). If the two ever
+        // `VerifierExt::verify_commit_certificate`). If the two ever
         // disagreed, every claim edet makes about what a quorum means would
         // be about a threshold the engine does not enforce.
         let quorum = ThresholdParam::TWO_F_PLUS_ONE;
@@ -1254,12 +1674,12 @@ mod tests {
         }
     }
 
-    // --- from_state matches dev_genesis's 5 seeded validators ----------
+    // --- from_state matches dev_genesis's 5 founding validators --------
 
     #[test]
-    fn validator_set_from_state_matches_dev_genesis_seeding() {
-        let state = seeded_state(5);
-        let vset = EdetValidatorSet::from_state(&state).expect("seeded genesis state always builds");
+    fn validator_set_from_state_matches_dev_genesis_founding() {
+        let state = founded_state(5);
+        let vset = EdetValidatorSet::from_state(&state).expect("a founded genesis state always builds");
 
         assert_eq!(vset.count(), 5);
         assert_eq!(vset.total_voting_power(), 5);
@@ -1267,34 +1687,13 @@ mod tests {
         for i in 0..5u64 {
             // The CONSENSUS key: a validator signs votes with a key that lives
             // on its host, never with the member key that signs its obligations.
-            let expected_key = pubkey_of(&crate::block::dev_consensus_seed(i as u8));
+            let expected_key = pubkey_of(&crate::block::dev_consensus_secret(i as u8));
             let v = vset
                 .get_by_address(&EdetAddress(i))
                 .unwrap_or_else(|| panic!("missing validator {i}"));
             assert_eq!(v.power, 1);
             assert_eq!(v.public_key.to_bytes(), expected_key);
         }
-    }
-
-    /// `build` must honor an explicit (e.g. historical) power map
-    /// instead of always reading `state.validators` — this is exactly what
-    /// lets `engine_malachite` reconstruct the validator set live at a past
-    /// height (`Replica::validators_at`) rather than the present one.
-    #[test]
-    fn build_uses_the_given_power_map_not_current_state_validators() {
-        let state = seeded_state(5);
-        // A historical set: only validators 0 and 1 were live (e.g. before
-        // validators 2-4 were ever registered).
-        let historical: std::collections::BTreeMap<MemberId, u64> = [(0u64, 1u64), (1u64, 1u64)].into_iter().collect();
-
-        let vset = EdetValidatorSet::build(&state, &historical, &std::collections::BTreeMap::new())
-            .expect("both historical members are real and keyed");
-        assert_eq!(vset.count(), 2, "must reflect the passed-in map, not state.validators' full 5");
-        assert!(vset.get_by_address(&EdetAddress(2)).is_none(), "validator 2 was not live in the historical map");
-        assert_eq!(
-            vset.get_by_address(&EdetAddress(0)).unwrap().public_key.to_bytes(),
-            pubkey_of(&crate::block::dev_consensus_seed(0))
-        );
     }
 
     // --- the voting-power sum is a u64 and quorum is a fraction of it --
@@ -1306,11 +1705,11 @@ mod tests {
     /// by a rounding error. `build` refuses it instead of returning a set.
     #[test]
     fn build_refuses_a_validator_set_whose_total_power_would_overflow_a_u64() {
-        let state = seeded_state(2);
+        let state = founded_state(2);
         let overflowing: std::collections::BTreeMap<MemberId, u64> =
             [(0u64, u64::MAX), (1u64, 1u64)].into_iter().collect();
-        let err = EdetValidatorSet::build(&state, &overflowing, &std::collections::BTreeMap::new())
-            .expect_err("a set whose total wraps must never be built");
+        let err =
+            EdetValidatorSet::build(&state, &overflowing).expect_err("a set whose total wraps must never be built");
         // Caught at the per-validator ceiling first, which is the tighter of
         // the two gates — either refusal is correct, neither may construct.
         assert!(
@@ -1325,13 +1724,13 @@ mod tests {
     /// would be held to.
     #[test]
     fn build_refuses_a_validator_powered_above_the_ledgers_own_ceiling() {
-        let state = seeded_state(2);
+        let state = founded_state(2);
         let too_big: std::collections::BTreeMap<MemberId, u64> =
             [(0u64, edet_kernel::constants::MAX_VALIDATOR_POWER + 1), (1u64, 1)]
                 .into_iter()
                 .collect();
         assert_eq!(
-            EdetValidatorSet::build(&state, &too_big, &std::collections::BTreeMap::new()).expect_err("must refuse"),
+            EdetValidatorSet::build(&state, &too_big).expect_err("must refuse"),
             ValidatorSetError::PowerTooLarge(0)
         );
 
@@ -1341,7 +1740,7 @@ mod tests {
             [(0u64, edet_kernel::constants::MAX_VALIDATOR_POWER), (1u64, 1)]
                 .into_iter()
                 .collect();
-        let vset = EdetValidatorSet::build(&state, &at_bound, &std::collections::BTreeMap::new()).expect("builds");
+        let vset = EdetValidatorSet::build(&state, &at_bound).expect("builds");
         assert_eq!(vset.total_voting_power(), edet_kernel::constants::MAX_VALIDATOR_POWER + 1);
     }
 
@@ -1352,7 +1751,7 @@ mod tests {
     /// validator would satisfy every threshold computed against it.
     #[test]
     fn total_voting_power_saturates_rather_than_wrapping() {
-        let key = ed25519_dalek::VerifyingKey::from_bytes(&pubkey_of(&dev_seed(0))).expect("dev key parses");
+        let key = ed25519_dalek::VerifyingKey::from_bytes(&pubkey_of(&dev_secret(0))).expect("dev key parses");
         let vset = EdetValidatorSet::new(vec![
             EdetValidator { address: EdetAddress(0), public_key: key, power: u64::MAX },
             EdetValidator { address: EdetAddress(1), public_key: key, power: 5 },
@@ -1368,5 +1767,124 @@ mod tests {
         assert_eq!(sig, decoded);
 
         assert!(EdetSigningScheme::decode_signature(&[0u8; 10]).is_err());
+    }
+    /// **No domain tag in the tree is a prefix of another.** A tag opens (all
+    /// but the decline's, which closes) the bytes it separates, so one that is
+    /// a prefix of another lets a message of the longer kind read as the
+    /// shorter. Every tag any key of this tree signs under or hashes with is
+    /// listed here, upstream's `PoV` beside ours, and a second test reads the
+    /// source for a tag that is not.
+    ///
+    /// Mutation that bites: give any tag a prefix of another's text (a
+    /// `b"edet-vote"` for `VOTE_DOMAIN`, or `b"edet-p2p"` for `P2P_DOMAIN`);
+    /// the pair is named.
+    #[test]
+    fn domain_tags_are_prefix_free() {
+        let tags: [(&str, &[u8]); 20] = [
+            ("transaction", crate::block::TX_DOMAIN),
+            ("vote", VOTE_DOMAIN),
+            ("proposal", PROPOSAL_DOMAIN),
+            ("vote extension", VOTE_EXTENSION_DOMAIN),
+            ("attestation", crate::attest::ATTEST_DOMAIN),
+            ("validator set", crate::attest::VALSET_DOMAIN),
+            ("recovery", crate::attest::RECOVERY_DOMAIN),
+            ("consensus key", edet_state::possession::CONSENSUS_KEY_DOMAIN),
+            ("p2p", crate::serve::p2p::P2P_DOMAIN),
+            ("sealed", crate::serve::sealed::SEALED_DOMAIN),
+            ("viewer", crate::serve::VIEWER_DOMAIN.as_bytes()),
+            ("invitation", edet_view::pending::INVITE_DOMAIN.as_bytes()),
+            ("decline", edet_view::pending::DECLINE_DOMAIN),
+            ("address", edet_state::state::ADDRESS_DOMAIN),
+            ("leaf salt", edet_state::root::SALT_DOMAIN),
+            ("leaf", edet_state::root::LEAF_DOMAIN),
+            ("section", edet_state::root::SECTION_DOMAIN),
+            ("empty section", edet_state::root::EMPTY_DOMAIN),
+            ("dev consensus key", crate::block::DEV_CONSENSUS_DOMAIN),
+            // Upstream's Proof-of-Validator (`sign_validator_proof`): the
+            // protocol fixes it.
+            ("proof of validator", b"PoV"),
+        ];
+        for (i, (a_name, a)) in tags.iter().enumerate() {
+            for (b_name, b) in &tags[i + 1..] {
+                assert!(
+                    !a.starts_with(b) && !b.starts_with(a),
+                    "the {a_name} tag {:?} and the {b_name} tag {:?} are prefix-related",
+                    String::from_utf8_lossy(a),
+                    String::from_utf8_lossy(b)
+                );
+            }
+        }
+    }
+
+    /// **A tag nobody listed is found.** Every `edet-…-vN` string in the Rust
+    /// source is either in `domain_tags_are_prefix_free`'s list or named here
+    /// as no tag, so a new domain cannot be added without joining the check
+    /// above.
+    ///
+    /// Mutation that bites: add a new tag constant (a byte string of `edet-`,
+    /// a name and a version) anywhere under `crates/*/src`; this names it.
+    #[test]
+    fn every_domain_tag_in_the_source_is_in_the_prefix_check() {
+        let known: [&str; 18] = [
+            "edet-tx-v1",
+            "edet-vote-v1",
+            "edet-proposal-v1",
+            "edet-vote-ext-v2",
+            "edet-attest-v1",
+            "edet-valset-v1",
+            "edet-recovery-v1",
+            "edet-consensus-key-v1",
+            "edet-p2p-v1",
+            "edet-sealed-v1",
+            "edet-view-v5",
+            "edet-invite-v1",
+            "edet-addr-v4",
+            "edet-leaf-salt-v4",
+            "edet-leaf-v3",
+            "edet-section-v1",
+            "edet-empty-section-v1",
+            "edet-dev-consensus-v1",
+        ];
+        // A published value, never a preimage tag: the dev chain's root salt
+        // (`State::DEV_ROOT_SALT`), which `edet-leaf-salt-v4` then hashes.
+        let no_tag = ["edet-dev-root-salt-v1"];
+        let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let mut files = vec![];
+        let mut dirs: Vec<std::path::PathBuf> = std::fs::read_dir(&crates)
+            .expect("the crates directory")
+            .map(|e| e.expect("an entry").path().join("src"))
+            .filter(|p| p.is_dir())
+            .collect();
+        while let Some(dir) = dirs.pop() {
+            for entry in std::fs::read_dir(&dir).expect("a source directory") {
+                let path = entry.expect("an entry").path();
+                if path.is_dir() {
+                    dirs.push(path);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    files.push(path);
+                }
+            }
+        }
+        assert!(files.len() > 40, "the scan found the tree: {}", files.len());
+        let mut unlisted = std::collections::BTreeSet::new();
+        for file in files {
+            let text = std::fs::read_to_string(&file).expect("a source file");
+            let mut rest = text.as_str();
+            while let Some(at) = rest.find("edet-") {
+                let tail = &rest[at..];
+                let len = tail
+                    .find(|c: char| !(c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'))
+                    .unwrap_or(tail.len());
+                let word = tail[..len].trim_end_matches('-');
+                let versioned = word
+                    .rsplit_once("-v")
+                    .is_some_and(|(_, n)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+                if versioned && !known.contains(&word) && !no_tag.contains(&word) {
+                    unlisted.insert(format!("{word} ({})", file.display()));
+                }
+                rest = &tail[len.max(5)..];
+            }
+        }
+        assert!(unlisted.is_empty(), "a domain tag is in the source and not in the prefix check: {unlisted:?}");
     }
 }

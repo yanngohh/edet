@@ -2,8 +2,8 @@
  * Client-side identity cryptography.
  *
  * The identity keypair is Ed25519, derived from a 12-word BIP39 recovery
- * phrase: seed = first 32 bytes of the BIP39 seed. The phrase is shown once
- * at creation and NEVER stored; the derived seed lives in the device keyring
+ * phrase: secret = first 32 bytes of the BIP39 seed. The phrase is shown once
+ * at creation and NEVER stored; the derived secret lives in the device keyring
  * (see lib/actors.ts). Whoever holds the phrase can re-derive the key and
  * restore the identity on any device.
  *
@@ -63,14 +63,14 @@ export function normalizePhrase(phrase: string): string {
     return phrase.trim().toLowerCase().split(/\s+/).join(' ');
 }
 
-/** The Ed25519 seed for a phrase: first 32 bytes of the BIP39 seed. */
-export function seedFromPhrase(phrase: string): Uint8Array {
+/** The Ed25519 secret for a phrase: first 32 bytes of the BIP39 seed. */
+export function secretFromPhrase(phrase: string): Uint8Array {
     return mnemonicToSeedSync(normalizePhrase(phrase)).slice(0, 32);
 }
 
 // -------------------------------------------------------------- keypairs ----
 
-/** A fresh random Ed25519 seed (browser CSPRNG). */
+/** A fresh random Ed25519 secret (browser CSPRNG). */
 export function randomSeed(): Uint8Array {
     const buf = new Uint8Array(32);
     crypto.getRandomValues(buf);
@@ -96,14 +96,14 @@ export function randomNonce(): number[] {
     return Array.from(buf);
 }
 
-/** Public key (32 bytes) for a seed, as the number[] the API layer speaks. */
-export function derivePublicKey(seed: Uint8Array): number[] {
-    return Array.from(ed.getPublicKey(seed));
+/** Public key (32 bytes) for a secret, as the number[] the API layer speaks. */
+export function derivePublicKey(secret: Uint8Array): number[] {
+    return Array.from(ed.getPublicKey(secret));
 }
 
 /** Sign a 32-byte digest; returns the 64-byte signature as number[]. */
-export function signDigest(digest: Uint8Array, seed: Uint8Array): number[] {
-    return Array.from(ed.sign(digest, seed));
+export function signDigest(digest: Uint8Array, secret: Uint8Array): number[] {
+    return Array.from(ed.sign(digest, secret));
 }
 
 /** Verify (used by tests to prove the sign path). */

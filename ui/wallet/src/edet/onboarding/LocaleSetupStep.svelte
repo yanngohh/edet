@@ -66,15 +66,15 @@
   <div class="setting-item">
     <span class="setting-label">{$_('settings.dateFormat', { default: 'Date format' })}</span>
     <List class="format-list">
-      <Item on:click={() => updateSetting('dateFormat', 'iso')} selected={$localizationSettings.dateFormat === 'iso'}>
+      <Item onclick={() => updateSetting('dateFormat', 'iso')} selected={$localizationSettings.dateFormat === 'iso'}>
         <Graphic class="material-icons">{$localizationSettings.dateFormat === 'iso' ? 'radio_button_checked' : 'radio_button_unchecked'}</Graphic>
         <Text>{$_('settings.dateFormatISO', { default: 'ISO 8601 (YYYY-MM-DD)' })}</Text>
       </Item>
-      <Item on:click={() => updateSetting('dateFormat', 'us')} selected={$localizationSettings.dateFormat === 'us'}>
+      <Item onclick={() => updateSetting('dateFormat', 'us')} selected={$localizationSettings.dateFormat === 'us'}>
         <Graphic class="material-icons">{$localizationSettings.dateFormat === 'us' ? 'radio_button_checked' : 'radio_button_unchecked'}</Graphic>
         <Text>{$_('settings.dateFormatUS', { default: 'US Format (MM/DD/YYYY)' })}</Text>
       </Item>
-      <Item on:click={() => updateSetting('dateFormat', 'eu')} selected={$localizationSettings.dateFormat === 'eu'}>
+      <Item onclick={() => updateSetting('dateFormat', 'eu')} selected={$localizationSettings.dateFormat === 'eu'}>
         <Graphic class="material-icons">{$localizationSettings.dateFormat === 'eu' ? 'radio_button_checked' : 'radio_button_unchecked'}</Graphic>
         <Text>{$_('settings.dateFormatEU', { default: 'European Format (DD/MM/YYYY)' })}</Text>
       </Item>
@@ -84,11 +84,11 @@
   <div class="setting-item">
     <span class="setting-label">{$_('settings.timeFormat', { default: 'Time format' })}</span>
     <List class="format-list">
-      <Item on:click={() => updateSetting('timeFormat', '24h')} selected={$localizationSettings.timeFormat === '24h'}>
+      <Item onclick={() => updateSetting('timeFormat', '24h')} selected={$localizationSettings.timeFormat === '24h'}>
         <Graphic class="material-icons">{$localizationSettings.timeFormat === '24h' ? 'radio_button_checked' : 'radio_button_unchecked'}</Graphic>
         <Text>{$_('settings.timeFormat24h', { default: '24-hour' })}</Text>
       </Item>
-      <Item on:click={() => updateSetting('timeFormat', '12h')} selected={$localizationSettings.timeFormat === '12h'}>
+      <Item onclick={() => updateSetting('timeFormat', '12h')} selected={$localizationSettings.timeFormat === '12h'}>
         <Graphic class="material-icons">{$localizationSettings.timeFormat === '12h' ? 'radio_button_checked' : 'radio_button_unchecked'}</Graphic>
         <Text>{$_('settings.timeFormat12h', { default: '12-hour' })}</Text>
       </Item>
@@ -107,11 +107,11 @@
   <div class="setting-item">
     <span class="setting-label">{$_('settings.numberFormat', { default: 'Number format' })}</span>
     <List class="format-list">
-      <Item on:click={() => updateSetting('numberFormat', 'dot-comma')} selected={$localizationSettings.numberFormat === 'dot-comma'}>
+      <Item onclick={() => updateSetting('numberFormat', 'dot-comma')} selected={$localizationSettings.numberFormat === 'dot-comma'}>
         <Graphic class="material-icons">{$localizationSettings.numberFormat === 'dot-comma' ? 'radio_button_checked' : 'radio_button_unchecked'}</Graphic>
         <Text>{$_('settings.numberFormatDotComma', { default: 'Dot decimal, comma thousands' })}</Text>
       </Item>
-      <Item on:click={() => updateSetting('numberFormat', 'comma-dot')} selected={$localizationSettings.numberFormat === 'comma-dot'}>
+      <Item onclick={() => updateSetting('numberFormat', 'comma-dot')} selected={$localizationSettings.numberFormat === 'comma-dot'}>
         <Graphic class="material-icons">{$localizationSettings.numberFormat === 'comma-dot' ? 'radio_button_checked' : 'radio_button_unchecked'}</Graphic>
         <Text>{$_('settings.numberFormatCommaDot', { default: 'Comma decimal, dot thousands' })}</Text>
       </Item>
@@ -123,8 +123,8 @@
     <span class="preview-value">{dateTimePreview} · {numberPreview}</span>
   </div>
 
-  <div class="actions-row end">
-    <Button variant="raised" on:click={onContinue}>
+  <div class="button-stack">
+    <Button variant="raised" onclick={onContinue}>
       <Label>{$_('onboarding.localeSetup.continue', { default: 'Continue' })}</Label>
     </Button>
   </div>
@@ -206,12 +206,5 @@
     font-family: monospace;
     font-weight: 600;
     color: var(--mdc-theme-primary);
-  }
-  .actions-row {
-    display: flex;
-    gap: 12px;
-  }
-  .actions-row.end {
-    justify-content: flex-end;
   }
 </style>

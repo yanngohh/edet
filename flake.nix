@@ -19,8 +19,10 @@
         };
 
         # Pinned Rust toolchain. >=1.87 is required (int is_multiple_of).
+        # The aarch64 target is `just arm-pins`' (with `qemu-user` below).
         rust = pkgs.rust-bin.stable."1.90.0".default.override {
           extensions = [ "rust-src" "rustfmt" "clippy" "rust-analyzer" ];
+          targets = [ "aarch64-unknown-linux-musl" ];
         };
 
         # Native deps the workspace + the M3 engine (protobuf) will want.
@@ -42,21 +44,15 @@
         # Matched to the tauri 2.11.4 android template (AGP 8.11, gradle
         # 8.14.3, JDK 21): the app compiles against SDK 36, the committed
         # edet-keystore plugin module against 34.
-        # The emulator and one x86_64 system image are included because
-        # `just android-keystore-test` is the only thing that RUNS Android
-        # custody: a Keystore key and a file under `noBackupFilesDir` exist on
-        # a device or an emulator and nowhere else, so without an image that
-        # path is reasoning rather than a gate. `google_apis` rather than the
-        # bare AOSP image because the Play-services-flavoured one is what a
-        # handset runs.
+        # No emulator and no system image: the instrumented custody test runs
+        # on a handset (`just android-custody-device`) and on GitHub's image
+        # (`.github/workflows/android-custody.yaml`).
         androidComposition = androidPkgs.androidenv.composeAndroidPackages {
           platformVersions = [ "34" "36" ];
           buildToolsVersions = [ "34.0.0" "35.0.0" ];
           includeNDK = true;
-          includeEmulator = true;
-          includeSystemImages = true;
-          systemImageTypes = [ "google_apis" ];
-          abiVersions = [ "x86_64" ];
+          includeEmulator = false;
+          includeSystemImages = false;
         };
         androidSdkRoot = "${androidComposition.androidsdk}/libexec/android-sdk";
 
@@ -85,7 +81,9 @@
         # does not run at all rather than running and reporting.
         devShells.default = pkgs.mkShell {
           inherit buildInputs nativeBuildInputs;
-          packages = [ rust python pkgs.cargo-audit pkgs.cargo-nextest ];
+          # `qemu-user` runs `just arm-pins`' aarch64 test binaries, for the
+          # same reason: without it the gate fails rather than skips.
+          packages = [ rust python pkgs.cargo-audit pkgs.cargo-nextest pkgs.qemu-user ];
           env.PROTOC = "${pkgs.protobuf}/bin/protoc";
           shellHook = ''
             echo "edet dev shell — rust $(rustc --version | cut -d' ' -f2), $(python3 --version)"
@@ -125,7 +123,11 @@
 
         # `nix develop .#android` — the tauri shell plus the Android SDK/NDK
         # and a Gradle-compatible JDK, for `cargo tauri android init/build`
-        # against a real device (see README, "What is left").
+        # against a real device (see README, "What is left"). Gradle itself
+        # (`gradle_8`, the major line of the 8.14.3 the app's wrapper and the
+        # custody workflow pin) is for `src-tauri/android-custody`, which has
+        # no wrapper of its own: `just android-background-check` compiles from
+        # there on a checkout that has never generated the app project.
         devShells.android = pkgs.mkShell {
           buildInputs = with pkgs; [
             openssl
@@ -141,7 +143,7 @@
             cargo-tauri
             nodejs_24
           ];
-          packages = [ rustAndroid androidComposition.androidsdk androidPkgs.jdk21 ];
+          packages = [ rustAndroid androidComposition.androidsdk androidPkgs.jdk21 androidPkgs.gradle_8 ];
           env = {
             PROTOC = "${pkgs.protobuf}/bin/protoc";
             JAVA_HOME = "${androidPkgs.jdk21.home}";

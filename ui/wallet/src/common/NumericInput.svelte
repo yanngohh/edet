@@ -8,6 +8,7 @@
      * `min` floors both typing (on blur) and stepping.
      */
     import { createEventDispatcher } from 'svelte';
+    import { createBubbler } from 'svelte/legacy';
     import Textfield from "@smui/textfield";
     import { cleanNumberInput, parseNumber, formatNumber } from "./functions";
 
@@ -24,6 +25,7 @@
     export let decimals: number = 2;
 
     const dispatch = createEventDispatcher();
+    const bubble = createBubbler();
 
     let timeoutId: any;
     let intervalId: any;
@@ -109,8 +111,8 @@
                {invalid}
                {disabled}
                bind:value={value}
-               on:blur={onBlur}
-               on:input>
+               onblur={onBlur}
+               oninput={bubble('input')}>
     </Textfield>
 
     <div class="stepper-controls" class:disabled>

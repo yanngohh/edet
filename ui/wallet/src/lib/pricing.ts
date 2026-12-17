@@ -18,27 +18,34 @@
  *   * a **per-counterparty offset** in [−0.5, +0.5] on the resulting score:
  *     what this member knows about that member and the ledger does not.
  *
- * No per-underwriter weighting, deliberately. A wallet cannot see the shares
+ * No per-seed-member weighting, deliberately. A wallet cannot see the shares
  * behind a capacity figure — `capacity` is a max-flow and what it discloses is
- * its value, not its routes — so a dial for "I trust this underwriter less"
+ * its value, not its routes — so a dial for "I trust this seed member less"
  * would be a control over a quantity the client does not hold.
  *
- * **It can only ever narrow what is automated.** `autosign` classifies the
- * subjective score, and every guard it already applies stays: the debtor side
- * is never signed, `maxAmount` still holds, a cold start is still held for a
- * human, and the dry run still has to pass. A rule that made a request MORE
- * acceptable than the ledger's own score still meets all of those.
+ * **It can widen what is automated, so writing it asks a fresh proof**
+ * (`guarded.ts::savePolicy`, `savePricing`): a lower K or a negative offset
+ * lowers a score and moves a request from held into signed. `autosign`
+ * classifies the subjective score, and every guard it already applies stays:
+ * the debtor side is never signed, `maxAmount` still holds, a cold start is
+ * still held for a human, and the dry run still has to pass.
  *
- * Device-only, like the acceptance policy and for the same reason: it is
- * policy rather than ledger state, nobody else can read or enforce it, and it
- * is not part of the encrypted identity backup, which carries only what cannot
- * be recreated.
+ * Kept on this device, like the acceptance policy and for the same reason: it
+ * is policy rather than ledger state, nobody else can read or enforce it, and
+ * it is not part of the encrypted identity backup, which carries only what
+ * cannot be recreated. **And the acting identity's, as the rule is**: it moves
+ * the score the rule classifies, so it is part of the same consent, filed
+ * under the member number, the public key this device acts with for it and
+ * the chain it declares (`filing.ts`), one price per identity. One with
+ * nothing filed under it, and an actor this device cannot attribute, reads
+ * `DEFAULT_PRICING`, the ledger's own score; nothing is written for the
+ * latter.
  */
 
-import { writable } from 'svelte/store';
+import { get, writable } from 'svelte/store';
 
-import { lsGet, lsSet } from '../common/safeStorage';
 import type { ParamsView } from './api';
+import { actingFiling, filedUnder, filingNow, fileUnder, type Filing } from './filing';
 import { memberRisk, riskK, vBase, type RiskInputs } from './risk';
 
 const KEY = 'edet-subjective-pricing';
@@ -50,7 +57,7 @@ export interface SubjectivePricing {
     /**
      * The member's own K, or `null` to use the governed one. Never zero or
      * negative: K is a scale, and a scale of nothing makes every account with
-     * any capacity at all read as fully confident.
+     * any backing at all read as fully confident.
      */
     personalK: number | null;
     /** Per-counterparty offset on the score, by member id, in [−0.5, +0.5]. */
@@ -76,23 +83,24 @@ export function normalizePricing(p: Partial<SubjectivePricing> | null | undefine
     return { personalK, adjustments };
 }
 
-function load(): SubjectivePricing {
-    const raw = lsGet(KEY);
-    if (!raw) return { ...DEFAULT_PRICING, adjustments: {} };
-    try {
-        return normalizePricing(JSON.parse(raw));
-    } catch {
-        return { ...DEFAULT_PRICING, adjustments: {} };
-    }
+function load(filing: Filing | null): SubjectivePricing {
+    const filed = filedUnder(KEY, filing);
+    return filed === undefined ? { ...DEFAULT_PRICING, adjustments: {} } : normalizePricing(filed as Partial<SubjectivePricing>);
 }
 
-export const subjectivePricing = writable<SubjectivePricing>(load());
+/** The acting identity's price: it follows the actor, the secrets this
+ *  device holds and the chain it declares (`filing.ts::actingFiling`). */
+export const subjectivePricing = writable<SubjectivePricing>({ ...DEFAULT_PRICING, adjustments: {} }, (set) =>
+    actingFiling().subscribe((filing) => set(load(filing))),
+);
 
-subjectivePricing.subscribe((p) => lsSet(KEY, JSON.stringify(p)));
-
-/** Persist a new rule (normalized). */
+/** Persist a new rule (normalized) for the acting identity. With no identity
+ *  to file it under, nothing is written and the price stays the ledger's. */
 export function setPricing(p: Partial<SubjectivePricing>): SubjectivePricing {
+    const filing = filingNow();
+    if (filing === null) return get(subjectivePricing);
     const next = normalizePricing(p);
+    fileUnder(KEY, filing, next);
     subjectivePricing.set(next);
     return next;
 }
@@ -102,13 +110,18 @@ export function resetPricing(): SubjectivePricing {
     return setPricing(DEFAULT_PRICING);
 }
 
+/** `current` with one counterparty's offset set (or cleared, with 0). */
+export function withOffset(current: SubjectivePricing, member: number, offset: number): SubjectivePricing {
+    return normalizePricing({ ...current, adjustments: { ...current.adjustments, [member]: offset } });
+}
+
 /** Set (or clear, with 0) one counterparty's offset. */
 export function priceCounterparty(
     current: SubjectivePricing,
     member: number,
     offset: number,
 ): SubjectivePricing {
-    return setPricing({ ...current, adjustments: { ...current.adjustments, [member]: offset } });
+    return setPricing(withOffset(current, member, offset));
 }
 
 /** Has the member said anything at all? What the UI shows both scores for. */
@@ -123,7 +136,10 @@ export function hasRule(p: SubjectivePricing, member?: number): boolean {
  * **With no rule, this is the kernel's score exactly** — not an
  * approximation of it, and not a second implementation: it calls the same
  * `memberRisk` with the same governed K, so a wallet that has said nothing
- * decides on what the ledger says and nothing else.
+ * decides on what the ledger says and nothing else. It reads the row's
+ * BACKING like the kernel's score does (`RiskInputs`), and a caller holding a
+ * row that is rounded for this viewer passes it through
+ * `risk.ts::conservativeInputs` first.
  */
 export function subjectiveRisk(
     member: number,

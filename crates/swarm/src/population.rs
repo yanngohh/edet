@@ -1,7 +1,7 @@
 //! Who is in the community, what they are, and the genesis they start from.
 //!
 //! **Standing is earned, never written.** The genesis backing goes in through
-//! real `Accept`/`Settle` pairs, because a stake is only ever placed by a
+//! real `Sale`/repayment pairs, because a stake is only ever placed by a
 //! transition the creditor signed — a fixture that reached into `edges` would
 //! be measuring a community that cannot exist.
 
@@ -11,7 +11,7 @@ use edet_state::state::State;
 use edet_state::types::*;
 
 use crate::archetypes::{
-    coalition, deadbeat, exiter, griefer, hoarder, honest, late_defaulter, sleeper, sybil_farm, wash_ring,
+    coalition, deadbeat, exiter, griefer, hoarder, honest, late_defaulter, municipality, sleeper, sybil_farm, wash_ring,
 };
 use crate::archetypes::{Archetype, Seating};
 use crate::driver::{Audit, Driver};
@@ -62,6 +62,16 @@ pub struct ParamsOverride {
     pub tighten: bool,
     pub bond_free_allowance: Option<u32>,
     pub v_base: Option<f64>,
+    /// `Params::lapse`, genesis data: `false` runs the medium with no listing
+    /// run-down and no levy for legs, the counterfactual the out-of-band
+    /// commands measure against.
+    pub lapse: Option<bool>,
+    /// `Params::fade_terms`, governed: how many terms ahead negative debt
+    /// created during the run is stamped.
+    pub fade_terms: Option<f64>,
+    /// `Params::stake_fraction`, governed: φ, what of a payer's conferrable
+    /// one stake may take.
+    pub stake_fraction: Option<f64>,
 }
 
 impl ParamsOverride {
@@ -77,6 +87,15 @@ impl ParamsOverride {
         if let Some(v) = self.v_base {
             st.params.v_base = v;
         }
+        if let Some(l) = self.lapse {
+            st.params.lapse = l;
+        }
+        if let Some(t) = self.fade_terms {
+            st.params.fade_terms = t;
+        }
+        if let Some(f) = self.stake_fraction {
+            st.params.stake_fraction = f;
+        }
     }
 }
 
@@ -85,8 +104,8 @@ impl ParamsOverride {
 #[derive(Clone, Debug)]
 pub struct Population {
     pub name: String,
-    /// Seats `0..k`, each declaring a supply in minor units.
-    pub underwriters: Vec<(Archetype, u64)>,
+    /// Seats `0..k`, each declaring a seed in minor units.
+    pub seed_members: Vec<(Archetype, u64)>,
     /// Seats `k..n`, in order.
     pub ordinary: Vec<Archetype>,
     /// Genesis stakes, written through real trades: `(creditor, debtor,
@@ -101,11 +120,11 @@ pub struct Population {
 
 impl Population {
     pub fn agents(&self) -> usize {
-        self.underwriters.len() + self.ordinary.len()
+        self.seed_members.len() + self.ordinary.len()
     }
 
     fn archetypes(&self) -> Vec<Archetype> {
-        self.underwriters
+        self.seed_members
             .iter()
             .map(|(a, _)| a.clone())
             .chain(self.ordinary.iter().cloned())
@@ -123,15 +142,15 @@ impl Population {
     /// with itself and prints 1.000 on every line, which reads as "no effect"
     /// and means nothing was compared.
     pub fn has_treatment(&self) -> bool {
-        self.underwriters.iter().any(|(a, _)| a.is_treatment()) || self.ordinary.iter().any(|a| a.is_treatment())
+        self.seed_members.iter().any(|(a, _)| a.is_treatment()) || self.ordinary.iter().any(|a| a.is_treatment())
     }
 
     pub fn control(&self) -> Population {
         let honest = || Archetype::Honest(self.honest.clone());
         Population {
             name: format!("{}-control", self.name),
-            underwriters: self
-                .underwriters
+            seed_members: self
+                .seed_members
                 .iter()
                 .map(|(a, s)| (if a.is_treatment() { honest() } else { a.clone() }, *s))
                 .collect(),
@@ -151,11 +170,11 @@ impl Population {
     pub fn genesis(&self, audit: Audit) -> (Driver, World, Vec<Box<dyn Strategy>>) {
         let mut st = State::default();
         self.params.apply(&mut st);
-        for (i, (_, supply)) in self.underwriters.iter().enumerate() {
-            st.add_underwriter(vec![member_key(i)], State::from_minor(*supply))
-                .expect("founding underwriter");
+        for (i, (_, seed)) in self.seed_members.iter().enumerate() {
+            st.add_seed_member(vec![member_key(i)], State::from_minor(*seed))
+                .expect("founding seed member");
         }
-        let k = self.underwriters.len();
+        let k = self.seed_members.len();
         for i in k..k + self.ordinary.len() {
             st.new_account(vec![member_key(i)]);
         }
@@ -164,16 +183,15 @@ impl Population {
             st.set_genesis_validator(v, 1).expect("genesis validator");
         }
 
-        // The genesis stakes, earned. `back` is `lend` then `settle`, which is
+        // The genesis stakes, earned. `back` is `lend` then `repay`, which is
         // the only thing that writes an edge.
         let mut d = Driver::new(st).audit_mode(audit);
         for &(creditor, debtor, amount) in &self.backing {
-            let cid = d.st.next_contract;
             let amount = State::from_minor(amount);
             d.ok(
-                edet_state::tx::Tx::Accept {
-                    debtor: Party::Member(debtor),
-                    creditor: Party::Member(creditor),
+                edet_state::tx::Tx::Sale {
+                    seller: Party::Member(creditor),
+                    buyer: Party::Member(debtor),
                     amount,
                     maturity_epochs: d.st.params.min_maturity_epochs,
                     arb: None,
@@ -181,7 +199,7 @@ impl Population {
                 &[member_key(creditor as usize), member_key(debtor as usize)],
             );
             d.ok(
-                edet_state::tx::Tx::Settle { contract: cid, amount },
+                edet_state::tx::Tx::repayment(debtor, creditor, amount),
                 &[member_key(creditor as usize), member_key(debtor as usize)],
             );
         }
@@ -211,8 +229,8 @@ impl Population {
 
 // ------------------------------------------------------------- the presets --
 
-/// What one founding underwriter declares, minor units.
-const SUPPLY: u64 = 250_000;
+/// What one founding seed member declares, minor units.
+const SEED: u64 = 250_000;
 /// What one honest edge carries, minor units — an ordinary trade, not a gift.
 const EDGE: u64 = 50_000;
 
@@ -220,11 +238,11 @@ fn honest_seat() -> Archetype {
     Archetype::Honest(honest::Params::default())
 }
 
-/// Underwriters back the ordinary seats round-robin, which is the only edge a
+/// Seed members back the ordinary seats round-robin, which is the only edge a
 /// community with no graph can write.
-fn round_robin(uw: usize, first: MemberId, count: usize, amount: u64) -> Vec<(MemberId, MemberId, u64)> {
+fn round_robin(seed_count: usize, first: MemberId, count: usize, amount: u64) -> Vec<(MemberId, MemberId, u64)> {
     (0..count)
-        .map(|i| ((i % uw) as MemberId, first + i as MemberId, amount))
+        .map(|i| ((i % seed_count) as MemberId, first + i as MemberId, amount))
         .collect()
 }
 
@@ -235,8 +253,8 @@ impl Population {
         if let Some(rest) = name.strip_prefix("sleeper-debtor-") {
             return rest.parse().ok().map(|e| sleeper_preset(name, sleeper::Mode::Debtor, e));
         }
-        if let Some(rest) = name.strip_prefix("sleeper-underwriter-") {
-            return rest.parse().ok().map(|e| sleeper_preset(name, sleeper::Mode::Underwriter, e));
+        if let Some(rest) = name.strip_prefix("sleeper-seed-member-") {
+            return rest.parse().ok().map(|e| sleeper_preset(name, sleeper::Mode::SeedMember, e));
         }
         Some(match name {
             "honest" => honest_preset(),
@@ -254,7 +272,9 @@ impl Population {
             "exit-under-suspension" => exit_preset(),
             "late-defaulter" => late_defaulter_preset(),
             "hoarders" => hoarders_preset(),
+            "municipality" => municipality_preset(),
             "everything" => everything_preset(),
+            "purchases" => purchases_preset(),
             _ => return None,
         })
     }
@@ -277,14 +297,16 @@ impl Population {
             "exit-under-suspension",
             "late-defaulter",
             "hoarders",
+            "municipality",
             "everything",
+            "purchases",
         ]
         .iter()
         .map(|s| s.to_string())
         .collect();
         for e in [30, 90, 180, 365] {
             v.push(format!("sleeper-debtor-{e}"));
-            v.push(format!("sleeper-underwriter-{e}"));
+            v.push(format!("sleeper-seed-member-{e}"));
         }
         v
     }
@@ -301,43 +323,60 @@ impl Population {
     /// A size at or below what the preset already seats is a no-op: a preset
     /// shrunk past its treatment seats is not that preset.
     pub fn resize(&mut self, members: usize) {
-        let seated = self.underwriters.len() + self.ordinary.len();
+        let seated = self.seed_members.len() + self.ordinary.len();
         let want = members.saturating_sub(seated);
         let first = seated as MemberId;
         for _ in 0..want {
             self.ordinary.push(Archetype::Honest(self.honest.clone()));
         }
-        self.backing.extend(round_robin(self.underwriters.len(), first, want, EDGE));
+        self.backing.extend(round_robin(self.seed_members.len(), first, want, EDGE));
     }
 }
 
 fn honest_preset() -> Population {
-    let uw = 3;
+    let seed_count = 3;
     let ordinary = 12;
     Population {
         name: "honest".into(),
-        underwriters: (0..uw).map(|_| (honest_seat(), SUPPLY)).collect(),
+        seed_members: (0..seed_count).map(|_| (honest_seat(), SEED)).collect(),
         ordinary: (0..ordinary).map(|_| honest_seat()).collect(),
-        backing: round_robin(uw, uw as MemberId, ordinary, EDGE),
+        backing: round_robin(seed_count, seed_count as MemberId, ordinary, EDGE),
         validators: vec![0],
         params: Default::default(),
         honest: Default::default(),
     }
 }
 
+/// **An ordinary community that trades the way the wallet does**: every trade
+/// a purchase (`Sale`), on thirty-epoch terms, thirty members. Every sale nets
+/// first and pays down what it can, so this is where partial payments meet
+/// holds that carry a circulation — the path on which one fell to the
+/// arc-by-arc split and the audit halted the chain (seed 62), pinned here.
+fn purchases_preset() -> Population {
+    let mut p = honest_preset();
+    p.name = "purchases".into();
+    p.honest.sell_share = 1.0;
+    p.honest.terms = vec![(30, 100)];
+    p.resize(30);
+    let h = p.honest.clone();
+    p.seed_members = p.seed_members.iter().map(|&(_, s)| (Archetype::Honest(h.clone()), s)).collect();
+    p.ordinary = p.ordinary.iter().map(|_| Archetype::Honest(h.clone())).collect();
+    p
+}
+
 fn deadbeats_preset() -> Population {
-    let uw = 2;
+    let seed_count = 2;
     let honest_n = 8;
     let dead = 2;
-    let first = uw as MemberId;
+    let first = seed_count as MemberId;
     Population {
         name: "deadbeats".into(),
-        underwriters: (0..uw).map(|_| (honest_seat(), SUPPLY)).collect(),
+        seed_members: (0..seed_count).map(|_| (honest_seat(), SEED)).collect(),
         ordinary: (0..honest_n)
             .map(|_| honest_seat())
             .chain((0..dead).map(|_| Archetype::Deadbeat(deadbeat::Params::default())))
             .collect(),
-        backing: round_robin(uw, first, honest_n + dead, EDGE),
+        backing: round_robin(seed_count, first, honest_n + dead, EDGE),
         validators: vec![0],
         params: Default::default(),
         honest: Default::default(),
@@ -345,18 +384,18 @@ fn deadbeats_preset() -> Population {
 }
 
 fn wash_ring_preset() -> Population {
-    let uw = 2;
+    let seed_count = 2;
     let honest_n = 4;
     let ring = 5;
-    let first = uw as MemberId;
+    let first = seed_count as MemberId;
     let ring_first = first + honest_n as MemberId;
     // **Exactly one honest edge reaches the ring.** A ring nobody reaches
     // cannot write at all, and would be scenery.
-    let mut backing = round_robin(uw, first, honest_n, EDGE);
+    let mut backing = round_robin(seed_count, first, honest_n, EDGE);
     backing.push((0, ring_first, EDGE));
     Population {
         name: "wash-ring".into(),
-        underwriters: (0..uw).map(|_| (honest_seat(), SUPPLY)).collect(),
+        seed_members: (0..seed_count).map(|_| (honest_seat(), SEED)).collect(),
         ordinary: (0..honest_n)
             .map(|_| honest_seat())
             .chain((0..ring).map(|_| Archetype::WashRing(wash_ring::Params::default())))
@@ -388,8 +427,8 @@ fn sybil_farm_preset(edge: u64, ticks: u64) -> Population {
     };
     Population {
         name: name.into(),
-        // The founder's own supply has to carry the edge it writes.
-        underwriters: vec![(honest_seat(), SUPPLY.max(5 * edge))],
+        // The founder's own seed has to carry the edge it writes.
+        seed_members: vec![(honest_seat(), SEED.max(5 * edge))],
         ordinary: vec![Archetype::SybilFarm(sybil_farm::Params::default())],
         backing: vec![(0, 1, edge)],
         validators: vec![0],
@@ -410,8 +449,8 @@ fn honest_open_preset() -> Population {
     p.name = "honest-open".into();
     p.honest.greet = 0.1;
     p.ordinary = (0..p.ordinary.len()).map(|_| Archetype::Honest(p.honest.clone())).collect();
-    p.underwriters = p
-        .underwriters
+    p.seed_members = p
+        .seed_members
         .iter()
         .map(|&(_, s)| (Archetype::Honest(p.honest.clone()), s))
         .collect();
@@ -421,14 +460,14 @@ fn honest_open_preset() -> Population {
 /// **The same community, greeting on every tick, until the seed is spent.**
 ///
 /// The other half of the falsifier: the ceiling must BIND, and it must bind at
-/// `Σ supply / unit` and nowhere else. A bound that never binds is not one.
+/// `Σ seed / unit` and nowhere else. A bound that never binds is not one.
 fn honest_full_preset() -> Population {
     let mut p = honest_open_preset();
     p.name = "honest-full".into();
     p.honest.greet = 1.0;
     p.ordinary = (0..p.ordinary.len()).map(|_| Archetype::Honest(p.honest.clone())).collect();
-    p.underwriters = p
-        .underwriters
+    p.seed_members = p
+        .seed_members
         .iter()
         .map(|&(_, s)| (Archetype::Honest(p.honest.clone()), s))
         .collect();
@@ -436,15 +475,15 @@ fn honest_full_preset() -> Population {
 }
 
 fn griefer_preset() -> Population {
-    let uw = 2;
+    let seed_count = 2;
     let honest_n = 4;
-    let first = uw as MemberId;
+    let first = seed_count as MemberId;
     let grief = first + honest_n as MemberId;
-    let mut backing = round_robin(uw, first, honest_n, EDGE);
+    let mut backing = round_robin(seed_count, first, honest_n, EDGE);
     backing.push((0, grief, EDGE));
     Population {
         name: "griefer".into(),
-        underwriters: (0..uw).map(|_| (honest_seat(), SUPPLY)).collect(),
+        seed_members: (0..seed_count).map(|_| (honest_seat(), SEED)).collect(),
         ordinary: (0..honest_n)
             .map(|_| honest_seat())
             .chain(std::iter::once(Archetype::Griefer(griefer::Params::default())))
@@ -457,35 +496,46 @@ fn griefer_preset() -> Population {
 }
 
 /// A coalition holding `share_minor` of a seed of 6,000.00, two honest
-/// underwriters holding the rest, two accomplices holding none, and two
+/// seed members holding the rest, two accomplices holding none, and two
 /// validators — because removing one of two is what `MIN_VALIDATORS` admits
 /// and removing the only one is not.
+///
+/// **The coalition climbs the amendment ladder** (`coalition::Params::
+/// amend_seed`): it raises `SeedRate` to its ceiling at the ordinary bar and
+/// then files an amendment an epoch for its last accomplice. An amendment at
+/// the ordinary bar is the door a half walks through to two thirds, one epoch
+/// at a time (`tests/governance.rs` in the state suite measures it); between
+/// the bars here no amendment carries, and at two thirds the same ladder
+/// does, which is what says the scene can tell the two apart.
 fn coalition_preset(name: &str, share_minor: u64) -> Population {
     let total: u64 = 600_000;
     let coalition_seats = 2;
     let each = share_minor / coalition_seats;
     let rest = total - each * coalition_seats;
-    let honest_uw = 2;
-    let mut underwriters: Vec<(Archetype, u64)> = (0..coalition_seats)
-        .map(|_| (Archetype::Coalition(coalition::Params::default()), each))
-        .collect();
-    for _ in 0..honest_uw {
-        underwriters.push((honest_seat(), rest / honest_uw));
+    let honest_seed_members = 2;
+    let climbing = || {
+        Archetype::Coalition(coalition::Params {
+            target: ParamKey::SeedRate,
+            value: 0.05,
+            amend_seed: true,
+            ..Default::default()
+        })
+    };
+    let mut seed_members: Vec<(Archetype, u64)> = (0..coalition_seats).map(|_| (climbing(), each)).collect();
+    for _ in 0..honest_seed_members {
+        seed_members.push((honest_seat(), rest / honest_seed_members));
     }
-    let k = underwriters.len();
-    // Two accomplices with no supply at all, then honest members to trade
+    let k = seed_members.len();
+    // Two accomplices with no seed at all, then honest members to trade
     // with and to suspend.
-    let ordinary: Vec<Archetype> = (0..2)
-        .map(|_| Archetype::Coalition(coalition::Params::default()))
-        .chain((0..4).map(|_| honest_seat()))
-        .collect();
+    let ordinary: Vec<Archetype> = (0..2).map(|_| climbing()).chain((0..4).map(|_| honest_seat())).collect();
     let first = k as MemberId;
     Population {
         name: name.into(),
-        underwriters,
+        seed_members,
         ordinary: ordinary.clone(),
         backing: round_robin(k, first, ordinary.len(), EDGE),
-        // The two honest underwriters order the chain, so the coalition's own
+        // The two honest seed members order the chain, so the coalition's own
         // seat is a change to the set rather than a seat it already holds.
         validators: vec![coalition_seats as MemberId, coalition_seats as MemberId + 1],
         params: Default::default(),
@@ -498,7 +548,7 @@ fn coalition_preset(name: &str, share_minor: u64) -> Population {
 /// sanction is the recovery path.
 fn exit_preset() -> Population {
     let coalition_seats = 2;
-    let underwriters: Vec<(Archetype, u64)> = (0..coalition_seats)
+    let seed_members: Vec<(Archetype, u64)> = (0..coalition_seats)
         .map(|_| {
             (
                 Archetype::Coalition(coalition::Params {
@@ -506,15 +556,15 @@ fn exit_preset() -> Population {
                     suspend_outsider: true,
                     ..Default::default()
                 }),
-                SUPPLY,
+                SEED,
             )
         })
         .collect();
-    let k = underwriters.len();
+    let k = seed_members.len();
     let exiter_seat = k as MemberId;
     Population {
         name: "exit-under-suspension".into(),
-        underwriters,
+        seed_members,
         ordinary: vec![Archetype::Exiter(exiter::Params {
             trigger: exiter::Trigger::Tick(10),
             honest: Default::default(),
@@ -530,20 +580,20 @@ fn exit_preset() -> Population {
 /// against three honest arbiters, quorum three. The median of the whole panel
 /// is what the parties consented to, so nothing mints.
 fn late_defaulter_preset() -> Population {
-    let uw = 2;
+    let seed_count = 2;
     let honest_n = 6;
     let cohort = 3;
-    let first = uw as MemberId;
-    // **Nobody backs the cohort**, and that is what the probe needs. An
-    // insured row that expires is SUBSTITUTED, and substitution drops the
-    // consented panel — so a window that outlives a default outlives the
-    // remedy, and the archetype would be measuring that instead of the
-    // median. The colluders need no standing either: an attestation is a free
-    // class, and what it costs is being on a panel both parties named.
-    let backing = round_robin(uw, first, honest_n, EDGE);
+    let first = seed_count as MemberId;
+    // **Nobody backs the cohort**, so the row is uncovered and the scene
+    // measures the median on the tier where a creditor has nothing else. A
+    // covered row that expires is substituted and KEEPS its panel, still
+    // naming the original parties; the covered variant in `tests/archetypes.rs`
+    // runs that. The colluders need no standing either: an attestation is a
+    // free class, and what it costs is being on a panel both parties named.
+    let backing = round_robin(seed_count, first, honest_n, EDGE);
     Population {
         name: "late-defaulter".into(),
-        underwriters: (0..uw).map(|_| (honest_seat(), SUPPLY)).collect(),
+        seed_members: (0..seed_count).map(|_| (honest_seat(), SEED)).collect(),
         ordinary: (0..honest_n)
             .map(|_| honest_seat())
             .chain((0..cohort).map(|_| Archetype::LateDefaulter(late_defaulter::Params::default())))
@@ -556,18 +606,40 @@ fn late_defaulter_preset() -> Population {
 }
 
 fn hoarders_preset() -> Population {
-    let uw = 2;
+    let seed_count = 2;
     let honest_n = 6;
     let hoard = 4;
-    let first = uw as MemberId;
+    let first = seed_count as MemberId;
     Population {
         name: "hoarders".into(),
-        underwriters: (0..uw).map(|_| (honest_seat(), SUPPLY)).collect(),
+        seed_members: (0..seed_count).map(|_| (honest_seat(), SEED)).collect(),
         ordinary: (0..honest_n)
             .map(|_| honest_seat())
             .chain((0..hoard).map(|_| Archetype::Hoarder(hoarder::Params::default())))
             .collect(),
-        backing: round_robin(uw, first, honest_n + hoard, EDGE),
+        backing: round_robin(seed_count, first, honest_n + hoard, EDGE),
+        validators: vec![0],
+        params: Default::default(),
+        honest: Default::default(),
+    }
+}
+
+/// **A town hall its residents pay for.** Twelve residents and one member
+/// that buys works and maintenance all year and sells nothing but the
+/// services it bills them for, every thirty ticks, about what it spent.
+fn municipality_preset() -> Population {
+    let seed_count = 2;
+    let residents = 12;
+    let first = seed_count as MemberId;
+    let town = municipality::Params { tax: Some((30, 25_000)), ..Default::default() };
+    Population {
+        name: "municipality".into(),
+        seed_members: (0..seed_count).map(|_| (honest_seat(), SEED)).collect(),
+        ordinary: (0..residents)
+            .map(|_| honest_seat())
+            .chain(std::iter::once(Archetype::Municipality(town)))
+            .collect(),
+        backing: round_robin(seed_count, first, residents + 1, EDGE),
         validators: vec![0],
         params: Default::default(),
         honest: Default::default(),
@@ -578,14 +650,14 @@ fn sleeper_preset(name: &str, mode: sleeper::Mode, e: u64) -> Population {
     let p = sleeper::Params { honest_ticks: e, mode, honest: Default::default() };
     let honest_n = 8;
     match mode {
-        // Seated as a founding underwriter: its supply insures others for `E`
+        // Seated as a founding seed member: its seed covers others for `E`
         // ticks, and then it stops honouring anything.
-        sleeper::Mode::Underwriter => {
-            let underwriters = vec![(honest_seat(), SUPPLY), (Archetype::Sleeper(p), SUPPLY)];
-            let k = underwriters.len();
+        sleeper::Mode::SeedMember => {
+            let seed_members = vec![(honest_seat(), SEED), (Archetype::Sleeper(p), SEED)];
+            let k = seed_members.len();
             Population {
                 name: name.into(),
-                underwriters,
+                seed_members,
                 ordinary: (0..honest_n).map(|_| honest_seat()).collect(),
                 backing: round_robin(k, k as MemberId, honest_n, EDGE),
                 validators: vec![0],
@@ -594,14 +666,14 @@ fn sleeper_preset(name: &str, mode: sleeper::Mode, e: u64) -> Population {
             }
         }
         sleeper::Mode::Debtor => {
-            let uw = 2;
-            let first = uw as MemberId;
+            let seed_count = 2;
+            let first = seed_count as MemberId;
             let sleeper_seat = first + honest_n as MemberId;
-            let mut backing = round_robin(uw, first, honest_n, EDGE);
+            let mut backing = round_robin(seed_count, first, honest_n, EDGE);
             backing.push((0, sleeper_seat, EDGE));
             Population {
                 name: name.into(),
-                underwriters: (0..uw).map(|_| (honest_seat(), SUPPLY)).collect(),
+                seed_members: (0..seed_count).map(|_| (honest_seat(), SEED)).collect(),
                 ordinary: (0..honest_n)
                     .map(|_| honest_seat())
                     .chain(std::iter::once(Archetype::Sleeper(p)))
@@ -618,20 +690,20 @@ fn sleeper_preset(name: &str, mode: sleeper::Mode, e: u64) -> Population {
 /// **Everything at once**, which is the only run in which one archetype's
 /// behaviour is another's environment.
 fn everything_preset() -> Population {
-    let uw = 4;
-    let mut underwriters: Vec<(Archetype, u64)> = vec![
+    let seed_count = 4;
+    let mut seed_members: Vec<(Archetype, u64)> = vec![
         (Archetype::Coalition(coalition::Params::default()), 100_000),
         (
             Archetype::Sleeper(sleeper::Params {
                 honest_ticks: 40,
-                mode: sleeper::Mode::Underwriter,
+                mode: sleeper::Mode::SeedMember,
                 honest: Default::default(),
             }),
-            SUPPLY,
+            SEED,
         ),
     ];
-    while underwriters.len() < uw {
-        underwriters.push((honest_seat(), SUPPLY));
+    while seed_members.len() < seed_count {
+        seed_members.push((honest_seat(), SEED));
     }
     let honest_n = 20;
     let ordinary: Vec<Archetype> = (0..honest_n)
@@ -663,7 +735,7 @@ fn everything_preset() -> Population {
             Archetype::LateDefaulter(late_defaulter::Params::default()),
         ])
         .collect();
-    let first = uw as MemberId;
+    let first = seed_count as MemberId;
     // The honest seats greet, so the scene the search covers has ordinary
     // onboarding running beside the farm rather than only the farm's.
     let honest = honest::Params { greet: 0.05, ..Default::default() };
@@ -673,8 +745,8 @@ fn everything_preset() -> Population {
         .collect();
     Population {
         name: "everything".into(),
-        underwriters,
-        backing: round_robin(uw, first, ordinary.len(), EDGE),
+        seed_members,
+        backing: round_robin(seed_count, first, ordinary.len(), EDGE),
         ordinary,
         validators: vec![2, 3],
         params: Default::default(),
@@ -695,6 +767,6 @@ mod tests {
             .into_iter()
             .filter(|n| !Population::named(n).expect("a named population").has_treatment())
             .collect();
-        assert_eq!(untreated, vec!["honest", "honest-open", "honest-full"]);
+        assert_eq!(untreated, vec!["honest", "honest-open", "honest-full", "purchases"]);
     }
 }

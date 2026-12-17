@@ -36,7 +36,18 @@ android {
     compileSdk = 36
     namespace = "org.edet.client"
     defaultConfig {
-        manifestPlaceholders["usesCleartextTraffic"] = "false"
+        // edet: "true" in every build, because a node is reached over plain
+        // HTTP in every build (README, "The client API is plain HTTP"). The
+        // template's "false" here with "true" for `debug` alone makes a
+        // release APK that installs, opens, and gets
+        // `ERR_CLEARTEXT_NOT_PERMITTED` from every `http://` node. On API 24
+        // and above (`minSdk`) the flag is ignored anyway once a network
+        // security config is present, and the one that permits cleartext is
+        // `edet-keystore`'s (`edet_network_security_config.xml`, in the
+        // library manifest AGP merges, since the app manifest that reads this
+        // placeholder is regenerated); this keeps the two from saying
+        // opposite things.
+        manifestPlaceholders["usesCleartextTraffic"] = "true"
         applicationId = "org.edet.client"
         minSdk = 24
         targetSdk = 36
@@ -55,7 +66,6 @@ android {
     }
     buildTypes {
         getByName("debug") {
-            manifestPlaceholders["usesCleartextTraffic"] = "true"
             isDebuggable = true
             isJniDebuggable = true
             isMinifyEnabled = false
@@ -69,6 +79,11 @@ android {
             if (edetSigningReady) {
                 signingConfig = signingConfigs.getByName("release")
             }
+            // edet: stated, not inherited. A debuggable build opens the app's
+            // private directory to `adb shell run-as` — the vault ciphertext,
+            // its passphrase verifier, the acceptance policy and the wrapped
+            // device-key blob — so the build a member installs is never one.
+            isDebuggable = false
             isMinifyEnabled = true
             proguardFiles(
                 *fileTree(".") { include("**/*.pro") }

@@ -1,5 +1,5 @@
 {
-  "version": "0.7.1",
+  "version": "0.8.1",
   "units": "minor",
   "cases": [
     {
@@ -9,7 +9,7 @@
       "edges": [],
       "reserved": [],
       "committed": [],
-      "underwriters": [
+      "seed_members": [
         [
           0,
           250000
@@ -38,12 +38,12 @@
       "targets": [
         42
       ],
-      "own_supply": false,
+      "own_seed": false,
       "capacity": 0
     },
     {
       "name": "backed newcomer",
-      "why": "one hop from an underwriter",
+      "why": "one hop from a seed member",
       "n": 60,
       "edges": [
         [
@@ -70,7 +70,7 @@
       ],
       "reserved": [],
       "committed": [],
-      "underwriters": [
+      "seed_members": [
         [
           0,
           250000
@@ -99,7 +99,7 @@
       "targets": [
         10
       ],
-      "own_supply": false,
+      "own_seed": false,
       "capacity": 250000
     },
     {
@@ -131,7 +131,7 @@
       ],
       "reserved": [],
       "committed": [],
-      "underwriters": [
+      "seed_members": [
         [
           0,
           250000
@@ -160,12 +160,12 @@
       "targets": [
         12
       ],
-      "own_supply": false,
+      "own_seed": false,
       "capacity": 250000
     },
     {
       "name": "the chain as a set",
-      "why": "simultaneous use is one supply",
+      "why": "simultaneous use is one seed",
       "n": 60,
       "edges": [
         [
@@ -192,7 +192,7 @@
       ],
       "reserved": [],
       "committed": [],
-      "underwriters": [
+      "seed_members": [
         [
           0,
           250000
@@ -223,7 +223,7 @@
         11,
         12
       ],
-      "own_supply": false,
+      "own_seed": false,
       "capacity": 250000
     },
     {
@@ -248,7 +248,7 @@
       ],
       "reserved": [],
       "committed": [],
-      "underwriters": [
+      "seed_members": [
         [
           0,
           250000
@@ -278,12 +278,12 @@
         40,
         41
       ],
-      "own_supply": false,
+      "own_seed": false,
       "capacity": 0
     },
     {
-      "name": "one supply, 2 debtors",
-      "why": "the supply arc is shared",
+      "name": "one seed, 2 debtors",
+      "why": "the seed arc is shared",
       "n": 4,
       "edges": [
         [
@@ -303,7 +303,7 @@
       ],
       "reserved": [],
       "committed": [],
-      "underwriters": [
+      "seed_members": [
         [
           0,
           250000
@@ -313,11 +313,11 @@
         1,
         2
       ],
-      "own_supply": false,
+      "own_seed": false,
       "capacity": 250000
     },
     {
-      "name": "one supply, 2 debtors, singleton",
+      "name": "one seed, 2 debtors, singleton",
       "why": "a per-account check passes here",
       "n": 4,
       "edges": [
@@ -338,7 +338,7 @@
       ],
       "reserved": [],
       "committed": [],
-      "underwriters": [
+      "seed_members": [
         [
           0,
           250000
@@ -347,12 +347,12 @@
       "targets": [
         1
       ],
-      "own_supply": false,
+      "own_seed": false,
       "capacity": 250000
     },
     {
-      "name": "one supply, 5 debtors",
-      "why": "the supply arc is shared",
+      "name": "one seed, 5 debtors",
+      "why": "the seed arc is shared",
       "n": 7,
       "edges": [
         [
@@ -393,7 +393,7 @@
       ],
       "reserved": [],
       "committed": [],
-      "underwriters": [
+      "seed_members": [
         [
           0,
           250000
@@ -406,11 +406,11 @@
         4,
         5
       ],
-      "own_supply": false,
+      "own_seed": false,
       "capacity": 250000
     },
     {
-      "name": "one supply, 5 debtors, singleton",
+      "name": "one seed, 5 debtors, singleton",
       "why": "a per-account check passes here",
       "n": 7,
       "edges": [
@@ -452,7 +452,7 @@
       ],
       "reserved": [],
       "committed": [],
-      "underwriters": [
+      "seed_members": [
         [
           0,
           250000
@@ -461,12 +461,12 @@
       "targets": [
         1
       ],
-      "own_supply": false,
+      "own_seed": false,
       "capacity": 250000
     },
     {
-      "name": "one supply, 20 debtors",
-      "why": "the supply arc is shared",
+      "name": "one seed, 20 debtors",
+      "why": "the seed arc is shared",
       "n": 22,
       "edges": [
         [
@@ -612,7 +612,7 @@
       ],
       "reserved": [],
       "committed": [],
-      "underwriters": [
+      "seed_members": [
         [
           0,
           250000
@@ -640,11 +640,11 @@
         19,
         20
       ],
-      "own_supply": false,
+      "own_seed": false,
       "capacity": 250000
     },
     {
-      "name": "one supply, 20 debtors, singleton",
+      "name": "one seed, 20 debtors, singleton",
       "why": "a per-account check passes here",
       "n": 22,
       "edges": [
@@ -791,7 +791,7 @@
       ],
       "reserved": [],
       "committed": [],
-      "underwriters": [
+      "seed_members": [
         [
           0,
           250000
@@ -800,12 +800,12 @@
       "targets": [
         1
       ],
-      "own_supply": false,
+      "own_seed": false,
       "capacity": 250000
     },
     {
-      "name": "self-underwriting coalition",
-      "why": "supply comes only from outside the set",
+      "name": "self-seeding coalition",
+      "why": "seed comes only from outside the set",
       "n": 80,
       "edges": [
         [
@@ -832,7 +832,7 @@
       ],
       "reserved": [],
       "committed": [],
-      "underwriters": [
+      "seed_members": [
         [
           0,
           250000
@@ -870,7 +870,7 @@
         50,
         60
       ],
-      "own_supply": false,
+      "own_seed": false,
       "capacity": 250000
     },
     {
@@ -901,7 +901,7 @@
           200000
         ]
       ],
-      "underwriters": [
+      "seed_members": [
         [
           0,
           250000
@@ -930,7 +930,7 @@
       "targets": [
         10
       ],
-      "own_supply": false,
+      "own_seed": false,
       "capacity": 50000
     },
     {
@@ -961,7 +961,7 @@
           250000
         ]
       ],
-      "underwriters": [
+      "seed_members": [
         [
           0,
           250000
@@ -990,11 +990,11 @@
       "targets": [
         10
       ],
-      "own_supply": false,
+      "own_seed": false,
       "capacity": 0
     },
     {
-      "name": "supply at its floor",
+      "name": "seed at its floor",
       "why": "a legal withdrawal holds the bound",
       "n": 60,
       "edges": [
@@ -1021,7 +1021,7 @@
           200000
         ]
       ],
-      "underwriters": [
+      "seed_members": [
         [
           0,
           200000
@@ -1030,17 +1030,17 @@
       "targets": [
         10
       ],
-      "own_supply": false,
+      "own_seed": false,
       "capacity": 0
     },
     {
       "name": "a founder with no in-stakes",
-      "why": "supply and nothing backing them",
+      "why": "seed and nothing backing them",
       "n": 20,
       "edges": [],
       "reserved": [],
       "committed": [],
-      "underwriters": [
+      "seed_members": [
         [
           0,
           250000
@@ -1053,7 +1053,7 @@
       "targets": [
         0
       ],
-      "own_supply": false,
+      "own_seed": false,
       "capacity": 0
     },
     {
@@ -1068,7 +1068,7 @@
           200000
         ]
       ],
-      "underwriters": [
+      "seed_members": [
         [
           0,
           250000
@@ -1081,7 +1081,7 @@
       "targets": [
         0
       ],
-      "own_supply": false,
+      "own_seed": false,
       "capacity": 0
     },
     {
@@ -1099,7 +1099,7 @@
       ],
       "reserved": [],
       "committed": [],
-      "underwriters": [
+      "seed_members": [
         [
           0,
           250000
@@ -1112,12 +1112,12 @@
       "targets": [
         0
       ],
-      "own_supply": false,
+      "own_seed": false,
       "capacity": 250000
     },
     {
-      "name": "a self-underwriting coalition, write layer",
-      "why": "own supply is one member's, not the set's",
+      "name": "a self-seeding coalition, write layer",
+      "why": "own seed is one member's, not the set's",
       "n": 80,
       "edges": [
         [
@@ -1144,7 +1144,7 @@
       ],
       "reserved": [],
       "committed": [],
-      "underwriters": [
+      "seed_members": [
         [
           0,
           250000
@@ -1182,17 +1182,17 @@
         50,
         60
       ],
-      "own_supply": false,
+      "own_seed": false,
       "capacity": 250000
     },
     {
       "name": "a founder with no in-stakes",
-      "why": "supply and nothing backing them",
+      "why": "seed and nothing backing them",
       "n": 20,
       "edges": [],
       "reserved": [],
       "committed": [],
-      "underwriters": [
+      "seed_members": [
         [
           0,
           250000
@@ -1205,7 +1205,7 @@
       "targets": [
         0
       ],
-      "own_supply": true,
+      "own_seed": true,
       "capacity": 250000
     },
     {
@@ -1220,7 +1220,7 @@
           200000
         ]
       ],
-      "underwriters": [
+      "seed_members": [
         [
           0,
           250000
@@ -1233,7 +1233,7 @@
       "targets": [
         0
       ],
-      "own_supply": true,
+      "own_seed": true,
       "capacity": 50000
     },
     {
@@ -1251,7 +1251,7 @@
       ],
       "reserved": [],
       "committed": [],
-      "underwriters": [
+      "seed_members": [
         [
           0,
           250000
@@ -1264,12 +1264,12 @@
       "targets": [
         0
       ],
-      "own_supply": true,
+      "own_seed": true,
       "capacity": 500000
     },
     {
-      "name": "a self-underwriting coalition, write layer",
-      "why": "own supply is one member's, not the set's",
+      "name": "a self-seeding coalition, write layer",
+      "why": "own seed is one member's, not the set's",
       "n": 80,
       "edges": [
         [
@@ -1296,7 +1296,7 @@
       ],
       "reserved": [],
       "committed": [],
-      "underwriters": [
+      "seed_members": [
         [
           0,
           250000
@@ -1334,7 +1334,7 @@
         50,
         60
       ],
-      "own_supply": true,
+      "own_seed": true,
       "capacity": 750000
     }
   ]

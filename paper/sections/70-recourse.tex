@@ -1,239 +1,222 @@
 \section{Recourse}
 \label{sec:recourse}
 
-What happens when an obligation fails depends on whether the community stood behind it.
-An insured obligation is settled by \emph{substitution}: the underwriters whose supply
-carried it become the creditor's debtors, and the defaulter's debt moves to them. Beside
-it sit two optional instruments, an arbitration panel the parties consented to in advance
-and the forfeiture of a member's operation bonds for abusing the write surface. An
-uninsured obligation has no recourse machinery at all (\S\ref{sec:no-pool}). None of it
-creates money.
+The part of a default owed to the community is settled by \emph{substitution}. Beside it sit
+consented arbitration and the forfeiture of operation bonds. An IOU has no recourse machinery
+at all (\S\ref{sec:no-pool}). Only an award creates negative debt, on the cover of the seller
+who owes it.
 
-\subsection{Substitution: what an underwriter actually pays}
+\subsection{Substitution: what a seed member actually pays}
 \label{sec:substitution}
 
-Corollary~\ref{cor:uw-bound} bounds an underwriter's loss; this section settles it. With
-no external redemption there is no asset to hand over, so one constraint shapes the answer:
+In a closed system the only way anyone can pay is to become a debtor: ``you lose $x$'' can only
+mean ``you now owe $x$ of goods and services.'' A default is settled in two movements, both on
+the part owed to the community only; the negative debt the seller was paid stays held.
 
-\begin{quote}
-In a closed system, the only way anyone can pay is to become a debtor. ``You lose $x$''
-can only mean ``you now owe $x$ of goods and services.''
-\end{quote}
+The first movement is \emph{substitution}. The seed members whose seed carried the debt step
+in, split by exactly what each one's seed arc carried. Each pays its share from its own
+negative debt, oldest first, and owes the community the rest as a \emph{leg} falling due
+$\kConstLegTerms$ minimum terms later, which keeps Invariant~\ref{inv:negdebt}; a share its
+negative debt pays whole is a leg paid as it is written. Which seed
+members absorb the loss is decided at the booking: the sweep that marks the default pins a
+pooled claim (Definition~\ref{def:reservation}) on the seed arcs its admitting search drew, as
+far as they still reach the defaulter, and those are the nearest along the routes that carried
+it (Remark~\ref{rem:nearest}). A later request that reroutes the pool moves onto a peer at most
+what decay took from the booked arc while it carried nothing. A leg is the seed member's own
+debt, paid by what it sells. The seed member has $\kConstLegTerms$ terms to pay it from its
+sales before any balance is touched; if it is unpaid then, the levy lends it, a slice a
+boundary over the term after it falls due (\S\ref{sec:lapse}).
 
-A default on an insured obligation is one event with two movements. In
-\emph{substitution}, the creditor's claim lands on the underwriters, split by exactly what
-each one's supply arc carried --- a lookup, since the obligation records which arcs it
-drew and how much on each (\S\ref{sec:standing}) --- and each underwriter becomes an
-ordinary debtor of the creditor, discharging the way anyone discharges anything. In
-\emph{subrogation}, the defaulter's debt runs to the underwriters instead of to the
-creditor, so a defaulter who cures repays the underwriter, and the creditor, already
-whole, is not paid twice.
+The second movement is \emph{subrogation}. The defaulter's debt now runs to the seed members.
+Each one's claim is its \emph{piece}, and it keeps the slice of the hold its arc carried until
+the defaulter pays it. What the defaulter later pays on a piece pays that piece's leg before
+any other debt of the seed member's. What the leg is paid, by whoever pays it, is lifted from
+the seed (Remark~\ref{rem:seed-exposure}).
+
+The IOU part stays the seller's own claim. Since a payment in negative debt comes off the
+covered part first, a default leaves the seller what it sold past capacity, less what it was
+repaid in kind. A newcomer's first purchase, covered by the member that invited it or by the
+member that bought from it (\S\ref{sec:standing}), substitutes that member alone. It holds the
+piece and owes the leg like a seed member, and the seed arcs the piece stands on are lifted as
+that leg is paid, as a seed member's are.
 
 \begin{property}[Consent through declaration]
-\label{prop:uw-consent}
+\label{prop:seed-consent}
 Every discharge is authorised by the party who loses if it is wrong. Here that party is
-the underwriter, who authorised it by declaring a supply: a declaration is not a number
+the seed member, who authorised it by declaring a seed: a declaration is not a number
 but a signed, standing consent to inherit the debts of those the community's stakes
 reach through the declarer, up to the declared amount.
 \end{property}
 
-The claim keeps the flow it held, with three consequences. The defaulter's standing stays
-consumed, so paying a loss does not restore the member who caused it. The underwriter's
-supply stays drawn until the defaulter repays them, so unpaid absorbed losses throttle
-the declaration and \S\ref{sec:standing}'s withdrawal floor stops them walking out from
-under it. And the reservation totals do not move: the pieces partition the original
-reservation arc by arc.
+A default does not give back the defaulter's standing: it stays consumed. The pieces keep the
+flow the default held until the defaulter pays them, and the reservation totals move only as it
+does. What the hold carries past what its leg still owes no longer stands against the seed
+(Remark~\ref{rem:seed-exposure}). So what clears is the seed member's room, never the
+defaulter's standing and never the claim. A later payment on the piece reaches the seed member
+as a receipt, paying its leg first and then its other debts. What the levy lent is not a
+payment: the leg's receipts pay the lent part back first, to the reserve, which hands it back
+to the holders, and the room clears as the leg's outstanding falls. The seed covers new credit
+only beyond what its member owes, piece and leg netted once (Definition~\ref{def:capacity}).
+While the leg stands, the piece is cured in kind (two signatures, no delivery) only above it,
+for what the seed member paid itself. The leg is \emph{uncovered}: covered, it would draw on
+what others put behind that seed member, the contagion \S\ref{sec:stability} refuses.
 
-A consented panel stays with the claim. Its terms record the parties and the amount they
-were consented for, so the change of creditor does not reach them: the award is still the
-buyer's remedy against the seller for non-delivery, minted between them, bounded by the
-original amount, and never against an underwriter who was never asked. Dropping the panel
-with the party would close the remedy in the one case arbitration exists for, a buyer who
-withholds payment for non-delivery and defaults.
+The room a default holds on the seed is the seed member's exposure, not a resource and not a
+sanction. It covers nothing new, and nothing is repaid out of it: the holders are repaid only
+by what the seed member sells and what the defaulter pays on the piece (\S\ref{sec:lapse}).
+Hence a community sizes its seed in seed members its members buy from
+(\S\ref{sec:seedsizing}). A seed member that sells nothing pays no leg, holds its room and owes
+the holders, and its vote moves once its levy debt has stood unpaid
+$\kConstLevyFranchiseTerms$ terms past its date (\S\ref{sec:governance}).
 
-The substituted leg is \emph{uninsured}. Insuring it would draw on what others have put
-behind that underwriter --- the loss walking one hop further out, the path contagion
-\S\ref{sec:stability} refuses. If the underwriter defaults on it too, the creditor bears
-the loss, visibly and attributably; without an external asset the system cannot do better
-and must not pretend to. What substitution buys is that a supply declared by somebody who
-cannot honour it fails in public.
+\begin{remark}[A declaration caps exposure at a moment]
+\label{rem:seed-exposure}
+The room a default holds on the seed clears \emph{as the leg it answers for is paid}, by
+whoever pays it. Three payments do so: the seed member's own receipts, the defaulter's payment
+on the piece, and the negative debt the seed member spends at substitution, which pays its
+share at once and clears that much room at once. The hold itself stays until the defaulter
+pays. What the hold carries past what the leg still owes is lifted from the seed, for new
+cover, for the withdrawal floor and in the audit's bounds. So the defaulter's standing, and
+whatever was staked through it, is not handed back for a coalition to draw again.
 
-\begin{remark}[An underwriter's loss is bounded; their time is not]
-\label{rem:uw-duration}
-Committed flow is released by the defaulter repaying and by nothing else --- not by the
-underwriter satisfying the creditor, and not by time. An underwriter who has honoured a
-substituted obligation in full therefore stays floored at the committed flow, unable to
-withdraw the supply, exit the role or put a date on either, for as long as the defaulter
-declines to cure. That is the throttle: releasing on a timer would let an underwriter
-absorb a loss, wait, and insure the same amount over again. What is bounded is the
-\emph{amount} (Corollary~\ref{cor:uw-bound}); the duration of a default is the defaulter's.
-\emph{Extend} produces the same lock with no default at all, on the signatures of the
-debtor and creditor alone --- but only within the \emph{insured horizon} of the claim's
-acceptance, $\kConstInsuredHorizonEpochs$ epochs at genesis and governed
-(\S\ref{sec:governance}): an acceptance or an extension past it books or leaves the claim
-uninsured, the flow returns, and an underwriter's exposure in time on a performing claim is
-bounded by a horizon the electorate --- the underwriters --- set in advance. The horizon
-is measured from the acceptance, which a transfer and a routed successor inherit, never
-from now, so no chain of extensions rolls it; keeping a claim insured longer is settling
-and re-accepting it against the current cut.
+Nothing else clears the room: not time, and not the levy lending the leg, which is no payment.
+A release on a timer would let a seed member absorb a loss, wait, and cover the same amount
+over again. A release by the levy would let a fresh key draw the seed each term and leave the
+holders the loss. What clears the room is a delivery.
+
+So a declaration caps a seed member's exposure at a moment, not over its life. The seed member
+ends its exposure by lowering its declaration to zero and waiting for its live legs to clear.
+A seed member defaulting through its own key extracts nothing net: what its key takes, the seed
+member delivers to pay the leg, round after round, and one that does not deliver stays held at
+the leg and draws nothing more (\texttt{tests/\allowbreak loss.rs}). The \emph{amount} at any
+moment is bounded (Corollary~\ref{cor:seed-bound}). A debt that is not in default holds seed
+room no later than its own due date. The covered part of a purchase, owed to the community, can
+never be extended. A purchase is covered only if it falls due within the \emph{cover horizon},
+$\kConstCoverHorizonEpochs$ epochs at genesis and governed (\S\ref{sec:governance}); one due
+later is booked whole as an IOU, which no seed stands behind. By its due date a covered debt is
+paid, freeing the room, or in default, and then the room clears only as above.
 \end{remark}
 
 \subsection{Consented arbitration}
 
-Parties may attach arbitration terms at acceptance: a panel of named arbiters, a quorum,
-a window and an award ceiling, pinned there and immutable --- a channel cannot be opened,
-widened or repointed afterwards by either party. Arbiters within the window each attest an
-amount; at quorum the award is the \emph{median} of the attestations, minted once as an
-ordinary obligation from the original \textbf{creditor} to the original \textbf{debtor},
-the buyer's remedy for non-delivery: an obligation records that the debtor received value
-and owes for it, and the dispute an award settles is whether the creditor delivered it.
-The award is bounded three ways, all consented at acceptance --- the median, the agreed
-ceiling, and the original amount.
-
-The remedy is available in \emph{any} state of the original obligation, settled included,
-and after substitution, when the row has become an underwriter's claim
-(\S\ref{sec:substitution}): a buyer who has paid in full and received nothing is the case
-it exists for, and gating it on the obligation still being open would close the channel
-the moment it falls due.
+Parties may attach arbitration terms to a purchase: named arbiters, a quorum, a window counted
+from the purchase, and an award ceiling. The terms are pinned there and immutable. Arbiters
+within the window each attest an amount. At its close, if at least the quorum attested, the
+epoch sweep mints the award: the \emph{median} of every attestation received, paid once by the
+original \textbf{seller} to the original \textbf{buyer} as the buyer's remedy for non-delivery.
+It is minted at the close and not at the quorum, since minted at the quorum the panel would be
+a race won by whoever signs first. The award is paid as a purchase is, the seller buying back
+(\S\ref{sec:sale}): from its negative debt, then on its cover, then as an IOU to the buyer, in
+one row booked before anything is paid. It is bounded by the median, the agreed ceiling and the
+original amount. It is available in \emph{any} state of the original obligation, settled
+included, and after substitution: its terms record the original parties and amount, so the
+award is never against a seed member who was never asked.
 
 \begin{property}[Median capture resistance]
 \label{prop:median}
-With a quorum of $q$ arbiters, an award is moved only by a coalition holding more than
-$\lfloor q/2 \rfloor$ panel seats. A minority, however extreme its attestations, cannot
-move the median.
+An award is moved only by a coalition holding more than half of the attestations the
+window received, and so, with a quorum of $q$, only by one holding more than
+$\lfloor q/2 \rfloor$ panel seats. A minority of the attestations, however extreme, cannot
+move the median; a minority of the \emph{panel} can, when the rest do not attest --- two
+colluders and one honest arbiter on a panel of sixteen with a quorum of three mint the
+ceiling --- and nothing can compel an attestation, so the panel and the quorum are what both
+parties consent to.
 \end{property}
 
-\begin{property}[An award is bounded and uninsured]
+The client proposes a majority of the panel as the quorum and shows both parties
+$\lfloor q/2 \rfloor + 1$ beside the terms; requiring every arbiter would let any one of them
+block the award by silence.
+
+\begin{property}[An award is bounded and covered as a purchase is]
 \label{prop:additive}
-An award is minted at most once per contract, never exceeds the original amount or the
-agreed ceiling, and is \textbf{uninsured}: it reserves no flow, draws on no underwriter,
-and substitutes nothing if it is never honoured --- it is worth exactly what
-\S\ref{sec:medium} says any uninsured claim is worth. What it costs the loser is their
-\emph{write} channel, since an operation bond is measured against headroom net of what the
-member owes (Property~\ref{prop:write-floor}), and it nets against any future trade the
-loser does with the winner, the ordinary way anything is paid in a mutual-credit
-community.
+An award is minted at most once per purchase, never exceeds the original amount or the
+agreed ceiling, and is covered no further than the seller's residual capacity, read as any
+cover is and only for a seller who may originate. A seller and a buyer in collusion with
+their panel therefore take no more than the seller buying from the buyer on cover would:
+the seller's own cut. What capacity does not cover is \textbf{uncovered}, worth exactly what
+any IOU is worth; it costs the loser their \emph{write} channel, since an operation bond is
+measured against headroom net of what the member owes (Property~\ref{prop:write-floor}).
 \end{property}
 
-An award is therefore worth less here than in a court. The alternative would draw on the
-community's underwriters to satisfy a private dispute between two members: capacity
-bounds what the community underwrites, and nobody underwrote the quarrel. The panel size
-is capped at $\kConstNArb$, and arbiters may not be either party.
+A panel has at most $\kConstNArb$ arbiters, neither party among them.
 
 \subsection{Netting rings of defaults}
 \label{sec:netting}
 
-A sale nets before it creates: whatever the seller already owes the buyer extinguishes
-first (\S\ref{sec:sale}, step 1). That is a cycle of length two, and nothing in the
-argument depends on the length: in a ring of $A$ owing $B$ owing $C$ owing $A$, netting
-the smallest of the three relieves each party of exactly as much debt as claim.
+A purchase nets a cycle of length two before it pays (\S\ref{sec:sale}). In a ring of $A$
+owing $B$ owing $C$ owing $A$, netting the smallest of the three relieves each party of exactly
+as much debt as claim. The epoch sweep nets such rings with no signature, and only where every
+hop is in \emph{default}, so nobody is paid early or loses time value. Some hops are left out:
+a row carrying an arbitration panel belongs to the panel, a hop whose debtor or creditor is not
+active is left to its parties, and a debt to the community, with no creditor to be the next
+hop, is in no ring. Each hop is paid in kind and stakes nobody (Definition~\ref{def:payer}). A
+subrogated claim on a ring is \emph{cured} only above the leg its holder still owes for it.
 
-The epoch sweep does it with no signature, because every hop is in \emph{default}: every
-party is already due, so nobody is paid early, nobody loses time value, and each is
-relieved of a debt they did not pay against a claim they could not collect. Netting a live
-obligation would hand its creditor an early payment they never agreed to take, so the
-default condition is a rule rather than a heuristic, and a claim under an open arbitration
-window belongs to the panel rather than to the sweep.
+The sweep is zero-priced and permissionless, and it is bounded: $\kConstNettingMaxRing$ hops to
+a ring, $\kConstNettingMaxRingsPerEpoch$ rings and $\kConstNettingMaxVisitsPerEpoch$ hop
+examinations to a sweep. Each ring netted closes at least one hop, destroying its own
+precondition. The search keeps its cost low in two ways. It takes one hop to a pair of members,
+the lowest row, and only the hops on a cycle of members, so a book with no cycle in it costs
+one pass and parallel rows branch nothing. And a walk follows a hop only where the shortest way
+back to its start keeps the ring within the bound, so a component with no short ring costs each
+start its way back and its first hop. When its examinations are spent the sweep stops. It keeps
+no cursor and searches its starts in an order the epoch draws afresh, so a ring one sweep did
+not reach is reached at a later one.
 
-Each hop is an ordinary discharge and earns standing accordingly, capped as always by what
-the creditor may confer: the debtor gave up a claim of their own worth exactly what they
-were relieved of. Where a hop was insured, netting \emph{cures} it and the reservation
-follows the debt down, which a default does not do on its own.
-
-Substitution breaks a ring of insured defaults, and that is not a defect: an insured claim
-moves onto the underwriters at default (\S\ref{sec:substitution}), so its creditor becomes
-an underwriter and the cycle is a cycle no longer. What the sweep finds is therefore mostly
-rings of \emph{uninsured} defaults, where nothing else was going to help: no underwriter
-stands behind them and the creditors bear them alone.
-
-Zero-priced and permissionless, it is bounded like every other crank: at most
-$\kConstNettingMaxRing$ hops to a ring and $\kConstNettingMaxRingsPerEpoch$ rings to a
-sweep. Every ring netted closes at least one hop and so destroys its own precondition, so a
-sweep cannot find the same ring twice, and what is not reached this epoch is reached the
-next.
-
-\subsection{The uninsured tier, and why there is no pool}
+\subsection{The uncovered tier, and why there is no pool}
 \label{sec:no-pool}
 
-The layer that suggests itself is a funded loss pool: members take a covenant --- a
-per-event contribution cap, a committed balance and a ceiling on total commitment --- and a
-creditor covered by it claims against a defaulted \emph{uninsured} obligation.
-Assumption~\ref{ass:free-signatures} rules it out.
+A funded loss pool, in which members covenant amounts against which a creditor claims for a
+defaulted IOU, is ruled out by Assumption~\ref{ass:free-signatures}. A commitment that
+reserves no flow is only a signature: a member holding $1.0$ of standing pledges $10^9$, the
+pledge is displayed to every creditor as coverage, and it is never honoured. A cap checked once
+does not help, since it is borrowed away before any claim arrives. The only funded pledge is
+flow \emph{reserved} against the claim at risk, bounded by the cut and subrogated when it
+fails, and that is the covered tier. A pool funded from inside re-labels the seed instead of
+adding to it (\S\ref{sec:security}).
 
-A covenant is funded by nothing the ledger can hold. A commitment reserves no flow and is
-checked only against a ceiling the member declares for themselves, so it is a signature in
-exactly the sense the assumption means: measured, a member holding $1.0$ of standing
-pledges $10^9$, is displayed to every creditor as coverage, and mints $399.9998$ of a $400$
-claim while an honest member's $500$ mints nothing --- an uninsured obligation the pledger
-never honours. Capping the pledge does not repair it: a cap is checked once and not
-maintained, so a member may pledge at their ceiling and then borrow the same capacity away
-before any claim arrives. The only way to make a pledge funded is to \emph{reserve} flow,
-which is the insured tier --- reserving against the claim actually at risk, at the moment
-it is taken, bounded by the cut, subrogated when it fails. A pool cannot be made sound
-without becoming substitution, and the measurement in \S\ref{sec:security} is the same
-fact from the other side: a mutual pool funded from inside re-labels the seed instead of
-adding to it.
-
-\begin{remark}[The uninsured tier is borne alone, and that is what earns standing]
-\label{rem:uninsured-alone}
-A creditor who lends beyond a debtor's capacity bears the loss --- \S\ref{sec:medium}'s
-asymmetry, unqualified. Settlement is the only way the stake graph grows
-(Remark~\ref{rem:only-settlement}), so a creditor's own risk on a first trade is what
-confers standing on a stranger. Socialising it would make standing manufacturable: a
-ring covenanting for one another could trade inside itself, default, and extract every
-honest pledge for the price of restitution it never honours.
+\begin{remark}[The uncovered tier is borne alone, and that is what earns standing]
+\label{rem:uncovered-alone}
+A seller who sells on an IOU beyond a buyer's capacity bears the loss, unqualified. Payment
+is the only way the stake graph grows (Remark~\ref{rem:only-settlement}), so a seller's own
+risk on a first IOU is what lets a stranger trade at all, and its payment writes the
+stranger's first stake. Socialising it would make standing manufacturable: a ring
+covenanting for one another could trade inside itself, default, and extract every honest
+pledge for the price of restitution it never honours.
 \end{remark}
 
-Mutual aid needs no transition. A member who chooses to carry a neighbour's loss issues the
-injured creditor an obligation, or nets it against their own trade, at the moment the loss
-is real --- funded when it is used, targeted at the loss that happened, and signed by
-somebody with the capacity to mean it. What the pool added was a number the ledger could
-not keep.
+Mutual aid needs no new transition: a member who chooses to carry a neighbour's loss buys
+from the injured holder, or lists the neighbour for a share of its proceeds
+(\S\ref{sec:support}).
 
 \subsection{Operation bonds}
 
-Writes are feeless: no gas, no fee token, no revenue to anyone
-(Property~\ref{prop:no-rent}). Spam is priced instead by \emph{bonds}: a transition beyond
-a member's free allowance of $\kConstBondFreeAllowance$ per epoch encumbers headroom equal
-to the bond unit $\kConstBondUnitFraction \cdot \vbase$, which returns after
-$\kConstBondReleaseEpochs$ epoch unless forfeited. The headroom it is measured against is
-not the declared supply but what the community's external seed reaches the member for
-(Property~\ref{prop:write-floor}).
-
-A bond is reserved headroom, never a balance: nothing in it is owed to anyone and every
-entry returns on schedule. Only sustained exhaustion --- being denied by the gate in
-$\kConstBondForfeitEpochs$ consecutive epochs without returning under the ceiling --- makes
-bonds forfeitable, and a forfeited bond is recorded against the member rather than paid to
-anyone.
+Writes are feeless (Property~\ref{prop:no-rent}), and so is cover. Spam is priced by
+\emph{bonds}. A transition beyond a member's free allowance of $\kConstBondFreeAllowance$ per
+epoch encumbers one bond unit of headroom, $\kConstBondUnitFraction \cdot \vbase$, returned
+after $\kConstBondReleaseEpochs$ epoch unless forfeited. Headroom is read on the external
+seed's reach and the negative debt the member holds (Property~\ref{prop:write-floor}). A bond
+is reserved headroom, never a holding owed to anyone. Only sustained exhaustion makes bonds
+forfeitable: denial by the gate at least once in each of $\kConstBondForfeitEpochs$
+consecutive epochs.
 
 \begin{property}[A forfeiture is a reservation that never returns]
 \label{prop:forfeit}
-Forfeiture removes the encumbered headroom permanently: the amount is recorded against the
+Forfeiture removes the encumbered headroom permanently, the amount recorded against the
 member and subtracted from their bond headroom from then on. Nothing is minted, nobody is
-owed it, and no position anywhere improves, so the sanction is enforceable by arithmetic
-and still collects no rent (Property~\ref{prop:no-rent}). The way back is the model's own:
-a member whose standing grows beyond what was taken has a write channel again.
+owed it and no position anywhere improves, so the sanction is enforceable by arithmetic and
+still collects no rent (Property~\ref{prop:no-rent}). The way back is the model's own: a
+member whose standing grows beyond what was taken has a write channel again.
 \end{property}
 
-Two exemptions keep the sanction from being absorbing. The free allowance still applies,
-and the recovery path --- discharge, cure, transfer, exit, and reducing a supply --- is
-priced at zero, so a member who has lost its headroom can still pay what it owes, provided
-somebody can sign for the payee. A discharge needs the creditor's signature, and a creditor
-who has lost their keys or stopped answering would otherwise make their debtor a permanent
-defaulter --- an uninsured default substitutes nothing, and an open default holds the
-allowance and the exit. So a threshold of the creditor's \emph{guardians} may sign a
-discharge in the creditor's stead: they already hold the power to rotate the creditor's key
-and sign as them, so this adds no trust the creditor had not placed. A creditor who
-registered no guardians and answers nothing leaves a debt nobody can discharge, a fact
-about that creditor the wallet states when a counterparty has none. The same exemption
-keeps the \emph{governance} sanction from being absorbing: a suspended account's headroom
-is zero by status rather than by exhaustion, and a suspended underwriter may still lower
-what they stand behind. A refusal for want of a budget that was never charged is reported
-as its own condition, because the remedies differ --- one waits for a bond to release and
-the other cannot --- and because the exhaustion refusal is the evidence the forfeiture
-crank counts, which must not accumulate against a member for asking.
-
-The allowance is not what carries a newcomer: it goes only to accounts with something to
-lose (Property~\ref{prop:write-floor}), or $N$ free keys would carry $N$ allowances. What
-carries a newcomer is the counterparty, whose bonded first trade seats the row and holds a
-seat on their reach for its life (Remark~\ref{rem:friction}, Property~\ref{prop:seat}).
+The sanction is not absorbing. The free allowance still applies, and the recovery path is
+priced at zero: a payment down, a repayment in kind, exit, and reducing a seed by a
+$\kConstMaxInstallments$th of the declaration or more, or onto the committed floor (a
+declaration of zero, which leaves the role, is always a step). The same zero price keeps a
+suspended member, whose headroom is zero by status, able to be paid and to lower its seed by
+that step (\S\ref{sec:governance}). A refusal for want of a budget never charged is reported
+as its own condition. The exhaustion refusal is the evidence the forfeiture crank counts, and
+it must not accumulate against a member for asking. A newcomer is not carried by the
+allowance, which goes only to accounts with something to lose. It is carried by the
+counterparty whose bonded first trade seats the row (Remark~\ref{rem:friction},
+Property~\ref{prop:seat}).

@@ -10,25 +10,38 @@
 //! `τ` and a governor brake `g` reads inputs no node serves, so every request
 //! scores `NaN` and the wallet holds everything — fail-safe, and still broken.
 //!
-//! What it reads instead:
+//! What it reads instead, where `B` is the member's BACKING — the capacity
+//! they can still draw plus the covered credit they carry that the seed still
+//! stands behind (`State::backing`):
 //!
 //! ```text
-//! confidence = Cap / (Cap + K·V_base)      how much the community has said
-//! headroom   = max(0, (Cap − Debt) / Cap)  how much of that is unspoken for
+//! confidence = B / (B + K·V_base)        how much the community has said
+//! headroom   = max(0, (B − Debt) / B)    how much of that is unspoken for
 //! λ          = ½ + ½·min(1, D_out / D_in)  a pure accumulator is discounted
 //! R          = 1 − confidence · headroom · λ
 //! ```
 //!
-//! Capacity carries what `τ` was reaching for and carries it better, because
-//! it is a cut rather than a fixed point: it cannot be raised by minting
-//! identities or by trading with oneself. The brake needs no successor — it
-//! was a community-wide throttle on a model that no longer has one, and a cut
-//! is its own ceiling.
+//! **Backing, never the residual capacity.** A bound on outstanding credit is
+//! stated against what the community stands behind a member altogether
+//! (§Standing, "which one a sentence means"): the residual has the member's own
+//! covered debt subtracted already, so scoring `(Cap − Debt)/Cap` on it took
+//! that debt off twice — measured, a member who had drawn 40% of their covered
+//! capacity scored 0.87 and was declined automatically, and at half they scored
+//! 1.00, where the same member read on their backing scores 0.71 and 0.76.
 //!
-//! An open default needs no term of its own either, and this is the part worth
-//! noticing. A default does not release the flow it committed, so a defaulter's
-//! capacity STAYS consumed by the debt they did not pay — `Cap − Debt` closes
-//! toward zero on its own, and the score follows without being told.
+//! Backing carries what `τ` was reaching for and carries it better, because
+//! it is a cut rather than a fixed point: it cannot be raised by minting
+//! identities or by trading with oneself.
+//!
+//! An open default has no term of its own. A default does not release the
+//! flow it committed, and the debt stands: the defaulted piece counts in the
+//! debt, and in backing only while the seed still stands behind it, until a
+//! payment on its leg lifts it. So a defaulter's `B − Debt` is its capacity
+//! less its uncovered debts and less what a paid leg lifted: the score is 1.00
+//! for a defaulter with no standing beyond the arcs its default holds, and
+//! below it only where its capacity elsewhere exceeds those, beside which the
+//! wallet reads the open default itself (`autosign.ts`: no covered lane, no
+//! cold start).
 
 /// Confidence: what the community has actually put behind this account, on a
 /// scale set by `K·V_base` rather than by a bare constant.
@@ -38,25 +51,28 @@
 /// not, since it would silently re-price every score the first time `rescale`
 /// ran.
 ///
-/// Zero capacity gives zero confidence, so a fresh key scores maximum risk.
+/// Zero backing gives zero confidence, so a fresh key scores maximum risk.
 /// That is correct and must not be read as an accusation: it says the
 /// community has said nothing about this account, which is exactly the
 /// cold-start case a client should HOLD for a human rather than auto-decline.
-pub fn confidence(capacity: f64, k: f64, v_base: f64) -> f64 {
+pub fn confidence(backing: f64, k: f64, v_base: f64) -> f64 {
     let scale = (k * v_base).max(0.0);
-    if capacity <= 0.0 {
+    if backing <= 0.0 {
         return 0.0;
     }
-    if capacity + scale <= 0.0 {
+    if backing + scale <= 0.0 {
         return 0.0;
     }
-    (capacity / (capacity + scale)).clamp(0.0, 1.0)
+    (backing / (backing + scale)).clamp(0.0, 1.0)
 }
 
-/// Free headroom as a fraction: `max(0, (cap − debt)/cap)`, zero when cap is.
-pub fn headroom(cap: f64, debt: f64) -> f64 {
-    if cap > 0.0 {
-        ((cap - debt) / cap).clamp(0.0, 1.0)
+/// Free headroom as a fraction: `max(0, (backing − debt)/backing)`, zero when
+/// backing is. Backing, not the residual capacity: the residual already has the
+/// member's covered debt taken off, and taking `debt` off it again counts that
+/// debt twice.
+pub fn headroom(backing: f64, debt: f64) -> f64 {
+    if backing > 0.0 {
+        ((backing - debt) / backing).clamp(0.0, 1.0)
     } else {
         0.0
     }
@@ -77,9 +93,10 @@ pub fn risk_score(confidence: f64, headroom: f64, lambda: f64) -> f64 {
     (1.0 - confidence.clamp(0.0, 1.0) * headroom.clamp(0.0, 1.0) * lambda.clamp(0.0, 1.0)).clamp(0.0, 1.0)
 }
 
-/// The whole score for one member, from the figures a view serves.
-pub fn member_risk(capacity: f64, debt: f64, d_in: f64, d_out: f64, k: f64, v_base: f64) -> f64 {
-    risk_score(confidence(capacity, k, v_base), headroom(capacity, debt), lambda_b(d_in, d_out))
+/// The whole score for one member, from the figures a view serves: `backing`
+/// is the served `backing` (`State::backing`), never the residual `capacity`.
+pub fn member_risk(backing: f64, debt: f64, d_in: f64, d_out: f64, k: f64, v_base: f64) -> f64 {
+    risk_score(confidence(backing, k, v_base), headroom(backing, debt), lambda_b(d_in, d_out))
 }
 
 #[cfg(test)]
@@ -108,7 +125,7 @@ mod tests {
         assert!(r < 0.05, "r = {r}");
     }
 
-    /// Capacity is what confidence reads, so being backed MORE lowers risk —
+    /// Backing is what confidence reads, so being backed MORE lowers risk —
     /// carried by a cut, which cannot be manufactured.
     #[test]
     fn more_backing_lowers_risk() {
@@ -118,8 +135,9 @@ mod tests {
         assert!(ample < modest, "{ample} vs {modest}");
     }
 
-    /// A default does not release the flow it committed, so a defaulter's
-    /// capacity stays consumed and the score follows with no term of its own.
+    /// A default does not release the flow it committed and the debt stands,
+    /// so a defaulter's headroom closes and the score follows with no term of
+    /// its own.
     #[test]
     fn an_unreleased_default_raises_risk_without_a_term_for_it() {
         let clear = member_risk(2_500.0, 0.0, 0.0, 0.0, RISK_K, BASE_CAPACITY);

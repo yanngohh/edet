@@ -48,21 +48,23 @@ impl Side {
 /// The member alphabet: what a wallet lets a member ask the ledger for. The
 /// swarm's harness moves — a dud, a stripped envelope, a replay, acting as
 /// another member — are not in it.
+///
+/// A `Repay` is the debtor of `contract` selling to its creditor: a sale that
+/// only nets, against whatever the debtor owes that creditor that is due
+/// soonest, a row already past due first. The contract names whom; the ledger
+/// decides which rows the amount comes off.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Ask {
     Lend { creditor: Side, debtor: Side, amount_minor: u64, term: u64 },
     Sell { seller: Side, buyer: Side, amount_minor: u64, term: u64 },
-    Settle { contract: ContractId, amount_minor: u64 },
-    Cure { contract: ContractId, amount_minor: u64 },
+    Repay { contract: ContractId, amount_minor: u64 },
     Extend { contract: ContractId, new_maturity_epoch: u64 },
-    Transfer { contract: ContractId, new_debtor: MemberId },
-    Declare { supply_minor: u64 },
+    Declare { seed_minor: u64 },
     Exit,
     Propose { proposal: ProposalKind },
     Assent { proposal: ProposalId },
     ListBeneficiaries { entries: Vec<(MemberId, f64)> },
-    ApproveSupporter { supporter: MemberId, approved: bool },
     RegisterGuardians { guardians: Vec<MemberId>, threshold: u32, veto_window_epochs: u64 },
 }
 
@@ -81,16 +83,13 @@ impl Ask {
             Ask::Sell { seller, buyer, amount_minor, term } => {
                 Intent::Sell { seller: seller.agent_ref(key_of), buyer: buyer.agent_ref(key_of), amount_minor, term }
             }
-            Ask::Settle { contract, amount_minor } => Intent::Settle { contract, amount_minor },
-            Ask::Cure { contract, amount_minor } => Intent::Cure { contract, amount_minor },
+            Ask::Repay { contract, amount_minor } => Intent::Repay { contract, amount_minor },
             Ask::Extend { contract, new_maturity_epoch } => Intent::Extend { contract, new_maturity_epoch },
-            Ask::Transfer { contract, new_debtor } => Intent::Transfer { contract, new_debtor },
-            Ask::Declare { supply_minor } => Intent::Declare { supply_minor },
+            Ask::Declare { seed_minor } => Intent::Declare { seed_minor },
             Ask::Exit => Intent::Exit,
             Ask::Propose { proposal } => Intent::Propose(proposal),
             Ask::Assent { proposal } => Intent::Assent(proposal),
             Ask::ListBeneficiaries { entries } => Intent::ListBeneficiaries(entries),
-            Ask::ApproveSupporter { supporter, approved } => Intent::ApproveSupporter { supporter, approved },
             Ask::RegisterGuardians { guardians, threshold, veto_window_epochs } => {
                 Intent::RegisterGuardians { guardians, threshold, veto_window_epochs }
             }
@@ -101,16 +100,13 @@ impl Ask {
         match self {
             Ask::Lend { .. } => "lend",
             Ask::Sell { .. } => "sell",
-            Ask::Settle { .. } => "settle",
-            Ask::Cure { .. } => "cure",
+            Ask::Repay { .. } => "repay",
             Ask::Extend { .. } => "extend",
-            Ask::Transfer { .. } => "transfer",
-            Ask::Declare { .. } => "declare_supply",
+            Ask::Declare { .. } => "declare_seed",
             Ask::Exit => "exit",
             Ask::Propose { .. } => "propose",
             Ask::Assent { .. } => "assent",
             Ask::ListBeneficiaries { .. } => "list_beneficiaries",
-            Ask::ApproveSupporter { .. } => "approve_supporter",
             Ask::RegisterGuardians { .. } => "register_guardians",
         }
     }
@@ -140,32 +136,20 @@ impl Ask {
     }
 }
 
-/// How a discharge was paid: by delivering something, which only the person's
-/// word attests, or in money, which moves a balance the economy keeps. The
-/// ledger records the same transition either way.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PaidWith {
-    Value,
-    Cash,
-}
-
 /// A standing instruction: a policy a person leaves, which the world acts on
 /// without the person being present.
+///
+/// **Nothing pays a debt for a person who is away.** A debt is paid only by a
+/// sale to its creditor, and a sale is the creditor BUYING, which the
+/// debtor's device cannot decide for them; and a repayment to a person says
+/// that something was delivered to them, which their device never saw. So
+/// neither side of a repayment is an instruction.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Instruction {
-    /// Offer to settle what is outstanding on this contract the day before it
-    /// falls due.
-    PayAtMaturity { contract: ContractId, paid_with: PaidWith },
-    /// Co-sign any settlement or cure paying me. **No longer offered**: a
-    /// payment to you is a receipt you confirm, and a wallet cannot confirm
-    /// cash it never saw. Kept so that tapes written when it was offered
-    /// still replay.
-    AcceptPayments,
-    /// Co-sign a loan, a sale or a payment this member offers me, up to an
-    /// amount. Nothing that names no amount — a transfer of a debt to me above
-    /// all — is accepted by it.
+    /// Co-sign a loan or a sale this member offers me, up to an amount.
+    /// Nothing that names no amount is accepted by it, and neither is a
+    /// repayment.
     AcceptFrom { member: MemberId, max_amount_minor: u64 },
 }
 
@@ -181,7 +165,6 @@ pub enum Act {
         nonce: String,
         not_after_epoch: u64,
         newcomer: Option<usize>,
-        paid_with: Option<PaidWith>,
     },
     /// A transaction only the person has to sign, applied at once.
     Solo {
@@ -251,7 +234,6 @@ pub enum ActResult {
         tx_id: String,
         contract: Option<ContractId>,
         seated: Vec<MemberId>,
-        cash_moved: u64,
     },
     /// The ledger refused it, by code.
     Refused {
@@ -262,6 +244,12 @@ pub enum ActResult {
         reason: String,
     },
     Declined {
+        digest: String,
+    },
+    /// **The cooperative's signature on an order it cannot supply yet is
+    /// kept** (`World::kept_signs`): given the moment what it holds for the
+    /// order covers it, before the day ends, or dropped at the close.
+    Kept {
         digest: String,
     },
     Paid,
@@ -279,19 +267,18 @@ impl ActResult {
         match self {
             ActResult::Opened { digest } => format!("offer sent, waiting for the others (ref {})", &digest[..12]),
             ActResult::Signed { digest } => format!("signed; still waiting for others (ref {})", &digest[..12]),
-            ActResult::Applied { contract, cash_moved, .. } => {
-                let mut s = "done".to_string();
-                if let Some(c) = contract {
-                    s.push_str(&format!(", contract {c}"));
-                }
-                if *cash_moved > 0 {
-                    s.push_str(&format!(", {} in cash paid", crate::fmt_minor(*cash_moved)));
-                }
-                s
-            }
+            ActResult::Applied { contract, .. } => match contract {
+                Some(c) => format!("done, contract {c}"),
+                None => "done".into(),
+            },
             ActResult::Refused { code } => format!("refused by the ledger: {code}"),
             ActResult::Rejected { reason } => format!("not possible: {reason}"),
             ActResult::Declined { digest } => format!("declined (ref {})", &digest[..12]),
+            ActResult::Kept { digest } => format!(
+                "kept: you cannot supply it yet, and your signature waits for what it is of: it is given the moment you \
+                 hold it, before the day ends; if you do not by then, the order waits for the next morning (ref {})",
+                &digest[..12]
+            ),
             ActResult::Paid => "paid".into(),
             ActResult::Said => "done".into(),
             ActResult::InstructionSet { id } => format!("instruction {id} set"),

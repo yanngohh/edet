@@ -1,14 +1,15 @@
 // edet: the Tauri command boundary over `AcceptanceService`.
 //
 // The same shape as `KeystorePlugin`: everything real is in a class that takes
-// a plain `Context` and no Tauri types, and this file is the adapter. Five
+// a plain `Context` and no Tauri types, and this file is the adapter. Six
 // commands, called from `src-tauri/src/android_background.rs`:
 //
 //   arm(title, body)      start the foreground service with localized text
 //   disarm()              stop it
-//   batteryOptimised()    is edet still subject to Doze?
+//   batteryOptimised()    is edet still under battery optimisation?
 //   openBatterySettings() the OS screen where the exemption is granted
 //   systemInsets()        how much of the screen the system bars are using
+//   secureWindow(on)      a secret is on screen, or no longer is
 //
 // None of them signs anything. This module is what the PLATFORM does to the
 // page — keeps it running, sleeps it, and covers its edges — which is why the
@@ -22,6 +23,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import android.view.WindowManager
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import app.tauri.annotation.Command
@@ -37,8 +39,37 @@ class ArmArgs {
     lateinit var body: String
 }
 
+@InvokeArg
+class SecureArgs {
+    var on: Boolean = true
+}
+
 @TauriPlugin
 class BackgroundPlugin(private val activity: Activity) : Plugin(activity) {
+
+    /**
+     * **A secret is on screen, or no longer is** (`MainActivity`'s third
+     * edit). On: the window is `FLAG_SECURE` at once. Off: cleared, unless
+     * the app is away, where `onPause` raised it and the next resume clears
+     * it. A rejection leaves the flag as it was, which is secure.
+     */
+    @Command
+    fun secureWindow(invoke: Invoke) {
+        try {
+            val args = invoke.parseArgs(SecureArgs::class.java)
+            BackgroundMode.secureScreen = args.on
+            activity.runOnUiThread {
+                if (args.on) {
+                    activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                } else if (BackgroundMode.pausedAtMs == 0L) {
+                    activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                }
+            }
+            invoke.resolve()
+        } catch (e: Exception) {
+            invoke.reject(e.message ?: "could not set the window's secure flag")
+        }
+    }
 
     @Command
     fun arm(invoke: Invoke) {

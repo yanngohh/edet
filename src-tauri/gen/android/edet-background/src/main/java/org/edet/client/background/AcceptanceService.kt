@@ -2,7 +2,7 @@
 // inside it — alive while the member is elsewhere.
 //
 // **It cannot sign, and it holds no state that could.** The acceptance rule is
-// JavaScript in the WebView (`ui/wallet/src/lib/autosign.ts`), signing with the seed
+// JavaScript in the WebView (`ui/wallet/src/lib/autosign.ts`), signing with the secret
 // that lives in that page; this class is a process priority and a permanent
 // notification, nothing more. Two Android facts make it necessary:
 //
@@ -15,13 +15,15 @@
 // killing the process would have no WebView behind it, so its notification
 // would claim a rule that is not running. Reopening the app re-arms.
 //
-// Doze is not fought. An unplugged, stationary device with the screen off has
-// its network suspended for every app outside the battery-optimisation
-// allowlist, foreground service or not; the app acquires no wake lock and asks
-// for no exemption — `BackgroundPlugin.openBatterySettings` takes the member to
-// the OS screen where granting one is theirs to do. (`WAKE_LOCK` is in the
-// merged manifest, declared by `tauri-plugin-notification` for the scheduled
-// notifications this client does not use. Nothing here takes one.)
+// Doze is not fought. It does not cut this process's network (a handset left
+// unplugged and still in deep idle, outside the battery-optimisation
+// allowlist, announced every request), but the device sleeps between wake-ups
+// and the page's poll comes late. The app acquires no wake lock and asks for
+// no exemption — `BackgroundPlugin.openBatterySettings` takes the member to the
+// OS screen where granting one is theirs to do. (The merged manifest declares
+// no `WAKE_LOCK`: `tauri-plugin-notification`'s, for the scheduled
+// notifications this client does not use, is removed in this module's own
+// manifest, and nothing here takes one.)
 
 package org.edet.client.background
 
@@ -35,7 +37,10 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.view.View
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.graphics.drawable.toBitmap
@@ -53,6 +58,39 @@ object BackgroundMode {
     @JvmStatic
     var armed: Boolean = false
         internal set
+
+    /** The page, published by `MainActivity`; the service never owns it. */
+    @Volatile
+    @JvmStatic
+    var webView: android.webkit.WebView? = null
+
+    /**
+     * Whether the page has a secret on screen (a recovery phrase, a backup),
+     * so the window stays `FLAG_SECURE` (`BackgroundPlugin.secureWindow`).
+     * True until the page first says otherwise: a page that never reaches
+     * the command leaves the window as secure as it was.
+     */
+    @Volatile
+    @JvmStatic
+    var secureScreen: Boolean = true
+
+    /** `elapsedRealtime` of the last `onPause`, or 0 while the app is in front. */
+    @Volatile
+    @JvmStatic
+    var pausedAtMs: Long = 0L
+
+    /**
+     * Tell the page whether anybody is looking at the screen. The page's own
+     * visibility cannot say, because the service keeps it "visible" on purpose
+     * while the app is away (see `AcceptanceService`).
+     */
+    @JvmStatic
+    fun publishAway(away: Boolean) {
+        webView?.evaluateJavascript(
+            "window.__edetAway=$away;window.dispatchEvent(new Event('edet-away'))",
+            null,
+        )
+    }
 }
 
 class AcceptanceService : Service() {
@@ -62,6 +100,7 @@ class AcceptanceService : Service() {
         private const val NOTIFICATION_ID = 4201
         /** `icon.svg`'s ground, so the tinted silhouette reads as edet's. */
         private const val ACCENT = 0xFF7B1FA2.toInt()
+        private const val TICK_MS = 10_000L
         const val EXTRA_TITLE = "title"
         const val EXTRA_BODY = "body"
 
@@ -94,6 +133,39 @@ class AcceptanceService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    // --- keep the hidden page working ----------------------------------------
+    //
+    // **Chromium suspends the timers of a page it believes is hidden**, and the
+    // acceptance rule is timers and fetches. Measured with the screen off on a
+    // handset that was on charge: the wallet's poll slowed to about every 33 s
+    // and stopped for good within about three minutes, while the renderer was
+    // alive (a native `evaluateJavascript` was answered in milliseconds), not
+    // frozen by the system and not short of priority. Telling the WebView its
+    // window is visible again brings the timers back, and keeps them: the
+    // same page then polled to the end of the run. `resumeTimers()` and
+    // `onResume()` did nothing.
+    //
+    // The page is not visible, and the wallet must not believe it is (it
+    // shows a notification only to someone who is away), so the same tick
+    // publishes `window.__edetAway` for it to read instead of the page's
+    // visibility (`lib/background.ts::isAway`). The tick runs on the main
+    // looper, which the system wakes about every half minute with the screen
+    // off; nothing here holds a wake lock.
+    private val handler = Handler(Looper.getMainLooper())
+    private val ticker = object : Runnable {
+        override fun run() {
+            keepPageRunning()
+            handler.postDelayed(this, TICK_MS)
+        }
+    }
+
+    private fun keepPageRunning() {
+        val wv = BackgroundMode.webView
+        if (wv == null || BackgroundMode.pausedAtMs == 0L) return
+        wv.dispatchWindowVisibilityChanged(View.VISIBLE)
+        BackgroundMode.publishAway(true)
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val title = intent?.getStringExtra(EXTRA_TITLE) ?: "edet"
         val body = intent?.getStringExtra(EXTRA_BODY) ?: ""
@@ -110,6 +182,8 @@ class AcceptanceService : Service() {
             startForeground(NOTIFICATION_ID, notification)
         }
         BackgroundMode.armed = true
+        handler.removeCallbacks(ticker)
+        handler.postDelayed(ticker, TICK_MS)
         return START_NOT_STICKY
     }
 
@@ -119,6 +193,11 @@ class AcceptanceService : Service() {
         // `MainActivity` would go on re-resuming a WebView on behalf of a
         // service that is gone.
         BackgroundMode.armed = false
+        handler.removeCallbacks(ticker)
+        // Give the WebView back the truth: the window is not visible.
+        if (BackgroundMode.webView != null && BackgroundMode.pausedAtMs != 0L) {
+            BackgroundMode.webView?.dispatchWindowVisibilityChanged(View.GONE)
+        }
         super.onDestroy()
     }
 

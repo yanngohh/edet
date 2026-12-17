@@ -13,18 +13,29 @@
      * actually seat them. An ADDRESS is never treated this way: it is a hash
      * of a key, so it cannot be signed with, and a stray one would silently
      * become an unsignable transaction.
+     *
+     * **The party is a vouched figure** (`confirmed`): an address resolves to a
+     * member only on what validators holding more than a third of the power
+     * attested, never on the reading node's word (`lib/resolve.ts::Lookup`),
+     * and a "nobody" seats a newcomer only when confirmed the same way. A code
+     * that carries the seller's key names them by that key where this device
+     * cannot ask.
      */
     import { _ } from 'svelte-i18n';
     import { createEventDispatcher } from 'svelte';
     import Textfield from '@smui/textfield';
-    import IconButton from '@smui/icon-button';
-
     import QrScanner from './QrScanner.svelte';
+    import ScanIconButton from './ScanIconButton.svelte';
     import MemberChip from './MemberChip.svelte';
+    import AnchorOffer from './AnchorOffer.svelte';
     import { classifyAddressInput, resolveCounterparty } from '../lib/resolve';
-    import { parsePayInput, type Invite } from '../lib/invite';
+    import { parsePayInput, payeeKeyHex, payKeyMatchesAddress, type Invite, type PayInput } from '../lib/invite';
     import { hexToBytes } from '../lib/crypto';
     import * as api from '../lib/api';
+    import { get } from 'svelte/store';
+    import { customChainId, customValidatorSet, networkId } from '../lib/node';
+    import { declaredChainId, declaredSetAnchor } from '../lib/networks';
+    import { offerAnchor, takeOfferedAnchor, type AnchorReplaces } from '../lib/vouch';
 
     /** Resolved member id (null until a valid, known address is entered). */
     export let value: number | null = null;
@@ -34,6 +45,13 @@
      * keep reading `value` and ignore this.
      */
     export let party: api.Party | null = null;
+    /**
+     * Whether `party` is a figure the validators (or the code's own key, which
+     * the address derives from) named, rather than a reading node's word alone.
+     * False while nothing is resolved. A screen that signs for the party
+     * refuses and disables its button on false.
+     */
+    export let confirmed = false;
     export let label: string = '';
     /** Member ids this input refuses (e.g. yourself). */
     export let exclude: number[] = [];
@@ -53,6 +71,17 @@
      * uses it; everyone else reads `value` and ignores this.
      */
     export let invite: Invite | null = null;
+    /**
+     * A "pay me" QR minted on ANOTHER chain than the one this device signs for,
+     * as parsed, or null. Its address means nothing to this ledger, so it is not
+     * looked up here: the screen decides what to do with it (pay through a
+     * corridor when this ledger has one open to that chain, `lib/corridor.ts`).
+     * Only for the screens that can: the others read it as an unknown address.
+     */
+    export let foreign: PayInput | null = null;
+    /** Whether this screen routes such a code (`foreign`). Off, a code from
+     *  another chain is an address this ledger does not know, as it always was. */
+    export let acceptForeign = false;
 
     /**
      * Emitted once, when a SCANNED code resolves to a member — never when one
@@ -72,17 +101,78 @@
      * through, so the comparison has to be against the untouched one.
      */
     let scannedText: string | null = null;
-    let state: 'empty' | 'resolving' | 'resolved' | 'newcomer' | 'byKey' | 'unknown' | 'invalid' | 'excluded' = 'empty';
+    let state:
+        | 'empty'
+        | 'resolving'
+        | 'resolved'
+        | 'newcomer'
+        | 'byKey'
+        | 'unknown'
+        | 'unreachable'
+        | 'unconfirmed'
+        | 'pastList'
+        | 'invalid'
+        | 'mismatch'
+        | 'excluded'
+        | 'foreign' = 'empty';
     let resolveSeq = 0;
+    /**
+     * The validator set a pay QR declares, held until the member says whether
+     * to use it (`AnchorOffer`): never written on the code's word alone.
+     */
+    let offeredAnchor: { fingerprint: string; chain: string; replaces: AnchorReplaces } | null = null;
+
+    function acceptAnchor(): void {
+        // Asked again as it is written: a set declared or learnt meanwhile wins.
+        const o = offeredAnchor;
+        offeredAnchor = null;
+        if (!o || get(networkId) !== 'custom') return;
+        offerAnchor(
+            o.chain,
+            o.fingerprint,
+            declaredChainId(get(networkId), get(customChainId)),
+            declaredSetAnchor(get(networkId), get(customValidatorSet)),
+            (fingerprint, replaces) => takeOfferedAnchor(fingerprint, replaces, (f) => customValidatorSet.set(f)),
+        );
+    }
 
     async function resolve(input: string) {
         const seq = ++resolveSeq;
         const raw = input;
+        confirmed = false;
         // A "pay me" QR names an address and may carry an invitation and the
         // seller's key; the address is what resolves, the rest rides along.
         const pay = parsePayInput(input);
         invite = pay?.invite ?? null;
-        const payKeyHex = pay?.invite?.keyHex ?? null;
+        // The seller's confirmed validator set rides in the same QR as the
+        // chain id; a wallet with no set of its own, or one past the age
+        // limit, is OFFERED it (`vouch.ts::offerAnchor`), and the member decides.
+        offeredAnchor = null;
+        if (pay && get(networkId) === 'custom') {
+            offerAnchor(
+                pay.chainId,
+                pay.validatorSet,
+                declaredChainId(get(networkId), get(customChainId)),
+                declaredSetAnchor(get(networkId), get(customValidatorSet)),
+                (fingerprint, replaces) => (offeredAnchor = { fingerprint, chain: pay.chainId ?? '', replaces }),
+            );
+        }
+        // The chain the code was minted on is compared with the one this device
+        // signs for; a device with none declared compares nothing.
+        const declared = declaredChainId(get(networkId), get(customChainId));
+        foreign = acceptForeign && pay && pay.chainId !== null && declared !== null && pay.chainId !== declared ? pay : null;
+        if (foreign) {
+            invite = null;
+            state = 'foreign';
+            value = null;
+            party = null;
+            return;
+        }
+        // The key the seller is named by: the one their account was seated
+        // with where the code carries it (`o=`, after a rotation), which the
+        // address derives from and which still reaches the account; else the
+        // key the invitation is signed by.
+        const payKeyHex = pay?.invite ? payeeKeyHex(pay) : null;
         if (pay) input = pay.address;
         const kind = classifyAddressInput(input).kind;
         if (!input.trim()) {
@@ -101,25 +191,63 @@
             state = 'byKey';
             value = null;
             party = api.asKey(Array.from(hexToBytes(classifyAddressInput(input).clean)));
+            confirmed = true;
             return;
         }
-        state = 'resolving';
-        const r = await resolveCounterparty(input);
-        if (seq !== resolveSeq) return; // superseded by newer input
-        if (!r && byKey && payKeyHex) {
-            // The seller's QR carried their key, and this device cannot look
-            // the address up: the trade names them by key, and the node
-            // resolves it to their row.
+        if (byKey && payKeyHex) {
+            // The seller's QR carried their key, and this device has no
+            // account to ask the validators with: the trade names them by key,
+            // and the node resolves it to their row. That key is the figure
+            // the buyer can trust — it is what the address derives from — so
+            // the two halves of the QR must be one person on the chain it
+            // names: the address is what the buyer was shown, the key is who
+            // the debt would be booked to. No name is shown for it: the page
+            // of members is the node's word and no validator attested it.
+            if (pay && !payKeyMatchesAddress(pay)) {
+                state = 'mismatch';
+                value = null;
+                party = null;
+                invite = null;
+                return;
+            }
             state = 'byKey';
             value = null;
             party = api.asKey(Array.from(hexToBytes(payKeyHex)));
-        } else if (!r) {
+            confirmed = true;
+            return;
+        }
+        state = 'resolving';
+        const r = await resolveCounterparty(input, pay ? payeeKeyHex(pay) : null);
+        if (seq !== resolveSeq) return; // superseded by newer input
+        // The scan is a completed choice once the code resolved to somebody.
+        const announce = (member: number) => {
+            if (scannedText !== null && raw.trim() === scannedText) {
+                scannedText = null;
+                dispatch('scanned', member);
+            }
+        };
+        if (r.kind === 'mismatch') {
+            // The code names one address and a key the confirmed row does not hold.
+            state = 'mismatch';
+            value = null;
+            party = null;
+            invite = null;
+        } else if (r.kind === 'unreachable' || r.kind === 'pastList') {
+            // Nobody could say whose this is: not "no member", and not a
+            // newcomer either — a key the node could not be asked about may
+            // well be a member's. An answer no validator vouched for is that
+            // too, never the node's word.
+            state = r.kind === 'unreachable' && r.unconfirmed ? 'unconfirmed' : r.kind;
+            value = null;
+            party = null;
+        } else if (r.kind === 'unknown') {
             // A key nobody holds: a party this trade would seat, where the
             // screen can do that, and an unusable address everywhere else.
             const key = newcomers && kind === 'pubkey' ? classifyAddressInput(input).clean : null;
             state = key ? 'newcomer' : 'unknown';
             value = null;
             party = key ? api.asKey(Array.from(hexToBytes(key))) : null;
+            confirmed = key !== null;
         } else if (exclude.includes(r.member)) {
             state = 'excluded';
             value = null;
@@ -128,10 +256,8 @@
             state = 'resolved';
             value = r.member;
             party = api.asMember(r.member);
-            if (scannedText !== null && raw.trim() === scannedText) {
-                scannedText = null;
-                dispatch('scanned', r.member);
-            }
+            confirmed = r.confirmed;
+            announce(r.member);
         }
     }
 
@@ -164,18 +290,11 @@
             input$spellcheck="false"
             input$autocapitalize="off"
         />
-        <IconButton
-            class="material-icons"
-            aria-label={$_('addressInput.scan', { default: 'Scan QR code' })}
-            title={$_('addressInput.scan', { default: 'Scan QR code' })}
-            on:click={() => (scanning = true)}
-        >
-            qr_code_scanner
-        </IconButton>
+        <ScanIconButton label={$_('addressInput.scan', { default: 'Scan QR code' })} on:click={() => (scanning = true)} />
     </div>
     {#if state === 'resolved' && value !== null}
         <span class="resolved">
-            <i class="material-icons ok" aria-hidden="true">check_circle</i>
+            <i class="material-icons" class:ok={confirmed} class:unvouched={!confirmed} aria-hidden="true">{confirmed ? 'check_circle' : 'warning'}</i>
             <MemberChip memberId={value} size={20} />
         </span>
     {:else if state === 'newcomer'}
@@ -195,10 +314,27 @@
         <span class="hint">{$_('addressInput.resolving', { default: 'Looking up…' })}</span>
     {:else if state === 'unknown'}
         <span class="hint bad">{$_('addressInput.unknown', { default: 'No member with this address on your ledger.' })}</span>
+    {:else if state === 'unreachable'}
+        <span class="hint bad">{$_('addressInput.unreachable', { default: 'This address could not be looked up: the node did not answer. Try again in a moment.' })}</span>
+    {:else if state === 'unconfirmed'}
+        <span class="hint bad">{$_('addressInput.unconfirmed', { default: 'This address could not be looked up: the validators have not vouched for the node’s answer. Try again in a moment.' })}</span>
+    {:else if state === 'pastList'}
+        <span class="hint bad">{$_('addressInput.pastList', { default: 'This address could not be looked up: without an account, this device reads only the first members of the ledger, and it is not among them.' })}</span>
     {:else if state === 'invalid'}
         <span class="hint bad">{$_('addressInput.invalid', { default: 'Not an address (0x + 40 hex) or public key (64 hex).' })}</span>
+    {:else if state === 'mismatch'}
+        <span class="hint bad">{$_('addressInput.mismatch', { default: 'This code names one address and carries a different key, so it is not used. Ask the seller to show their QR again.' })}</span>
     {:else if state === 'excluded'}
         <span class="hint bad">{$_('addressInput.excluded', { default: 'That address cannot be the counterparty here.' })}</span>
+    {/if}
+    {#if offeredAnchor}
+        <AnchorOffer
+            fingerprint={offeredAnchor.fingerprint}
+            chain={offeredAnchor.chain}
+            stale={offeredAnchor.replaces === 'stale'}
+            onAccept={acceptAnchor}
+            onDismiss={() => (offeredAnchor = null)}
+        />
     {/if}
 </div>
 
@@ -226,6 +362,10 @@
     }
     .resolved .ok {
         color: #2e7d32;
+        font-size: 18px;
+    }
+    .resolved .unvouched {
+        color: var(--mdc-theme-error, #d32f2f);
         font-size: 18px;
     }
     .hint {
