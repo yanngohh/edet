@@ -106,6 +106,7 @@ fn the_invitations_guarantee_stakes_phi_of_the_inviters_conferrable() {
             amount: 800.0,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[newcomer, key(1)],
     );

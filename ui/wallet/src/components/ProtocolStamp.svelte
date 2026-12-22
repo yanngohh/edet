@@ -1,7 +1,7 @@
 <script lang="ts">
     /**
      * **The app's version, the chain this device declares and the protocol
-     * stamp the node speaks**, as the drawer shows them: "0.8.1 · protocol 11 ·
+     * stamp the node speaks**, as the drawer shows them: "0.8.3 · protocol 11 ·
      * edet-dev". The chain is the declaration's (`declaredChainId`), the
      * node's own word only where nothing is declared. The stamp is `/network`'s
      * `protocol` (`codec::PROTOCOL_VERSION`, the shape of the state and of

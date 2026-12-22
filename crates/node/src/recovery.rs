@@ -131,7 +131,9 @@ pub fn recover(
     }
     state.chain_id = genesis.chain_id.clone();
     state.root_salt = root_salt;
-    edet_state::invariants::audit(&state).map_err(|v| eyre::eyre!("the recovered state violates invariant {}", v.0))?;
+    // The commit's audit on a cold cache, as the open runs (`Replica::open`).
+    edet_state::invariants::audit_with_cache(&mut state, &mut edet_state::invariants::AuditCache::default())
+        .map_err(|v| eyre::eyre!("the recovered state violates invariant {}", v.0))?;
     Ok(state)
 }
 
@@ -1218,6 +1220,7 @@ mod tests {
                 amount: 10.0,
                 maturity_epochs: 30,
                 arb: None,
+                offline: None,
             },
             counter_nonce(1),
             HALT + 1,

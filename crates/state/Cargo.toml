@@ -7,6 +7,9 @@ license.workspace = true
 
 [dependencies]
 edet-kernel = { path = "../kernel" }
+# The journals' maps (`journal::Journal`, `Book`, `ClaimedKeys`): a copy of
+# the ledger shares their chunks until a block writes one.
+edet-chunked = { path = "../chunked" }
 serde = { workspace = true }
 # The state root (`root/`): this crate defines the commitment to its own
 # state, so the hash and the canonical record encoding live with the type

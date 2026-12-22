@@ -38,6 +38,7 @@ mod invite;
 mod listener_limits;
 mod lock;
 mod one_account;
+mod pass;
 mod pending;
 mod reads;
 mod sealed;
@@ -118,6 +119,51 @@ async fn start_limited(limits: super::ListenerLimits) -> (Arc<Node>, u16) {
 async fn start_solo(genesis: edet_state::State) -> (Arc<Node>, u16) {
     let (listener, port) = free_listener();
     (start_on(listener, solo_cfg(port), genesis).await, port)
+}
+
+/// **How long a test waits for what has to happen before it says it never
+/// did.** A bound on a hang and nothing else: far above what a loaded machine
+/// takes, and no assertion reads how long the thing took.
+const NEVER: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// `f`'s answer, or the test fails naming `what` never came.
+async fn within<T>(what: &str, f: impl std::future::Future<Output = T>) -> T {
+    match tokio::time::timeout(NEVER, f).await {
+        Ok(answer) => answer,
+        Err(_) => panic!("{what}: not in {NEVER:?}"),
+    }
+}
+
+/// Returns once `seen` says so, asked again and again; fails naming `what`
+/// where it never does.
+async fn eventually(what: &str, mut seen: impl FnMut() -> bool) {
+    within(what, async {
+        while !seen() {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+}
+
+/// `/health`'s status asked from a thread and a runtime of the asker's own, or
+/// `None` where no answer came in `NEVER`. For a test that may find the node's
+/// own worker held: `within` keeps its bound on the runtime under test, and a
+/// runtime whose one worker is held runs no timer, so there the wait would have
+/// no end where this one has.
+async fn health_from_outside(port: u16) -> Option<u16> {
+    tokio::task::spawn_blocking(move || {
+        let outside = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("a runtime of the asker's own");
+        outside.block_on(async {
+            let asked = reqwest::get(format!("http://127.0.0.1:{port}/health"));
+            let answer = tokio::time::timeout(NEVER, asked).await.ok()?;
+            Some(answer.expect("health").status().as_u16())
+        })
+    })
+    .await
+    .expect("the asking thread")
 }
 
 fn now_secs() -> u64 {
@@ -360,7 +406,7 @@ fn keyed_open(
 }
 
 fn purchase_from(buyer_key: [u8; 32], seller: Party, amount: f64) -> Tx {
-    Tx::Sale { seller, buyer: Party::Key(buyer_key), amount, maturity_epochs: 30, arb: None }
+    Tx::Sale { seller, buyer: Party::Key(buyer_key), amount, maturity_epochs: 30, arb: None, offline: None }
 }
 
 fn unhex(s: &str) -> Vec<u8> {
@@ -405,6 +451,7 @@ fn thirty_two_claimed_signers() -> SignedTx {
             amount: 30.0,
             maturity_epochs: 30,
             arb: None,
+            offline: None,
         },
         nonce: next_nonce(),
         not_after_epoch: TEST_NOT_AFTER_EPOCH,

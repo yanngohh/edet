@@ -123,8 +123,14 @@ async fn an_invitation_opens_only_a_bounded_number_of_purchases_from_the_inviter
     refused(&r, "an altered invitation fails its signature");
 
     // Not a purchase FROM the inviter: the key as the seller.
-    let selling =
-        Tx::Sale { seller: Party::Key(key), buyer: Party::Member(0), amount: 10.0, maturity_epochs: 30, arb: None };
+    let selling = Tx::Sale {
+        seller: Party::Key(key),
+        buyer: Party::Member(0),
+        amount: 10.0,
+        maturity_epochs: 30,
+        arb: None,
+        offline: None,
+    };
     let r = post_json(
         &client,
         port,

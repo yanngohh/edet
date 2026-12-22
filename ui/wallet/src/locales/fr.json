@@ -47,7 +47,10 @@
         "maxTermDays": "Signé pour vous si l'échéance tombe dans les (jours)",
         "maxTermEpochs": "Signé pour vous si l'échéance tombe dans les (époques)",
         "maxTermSummary": "Une demande à échéance plus lointaine vous attend, quelle que soit sa couverture.",
-        "maxTermNote": "C'est l'acheteur qui choisit l'échéance, et ce que la communauté couvre vous paie tout de suite quelle qu'elle soit. Mais une échéance lointaine bloque la couverture de la communauté jusque-là ; la règle signe donc une demande dont l'échéance tombe dans les {terms} périodes de la communauté, sauf si vous en décidez autrement, de {min} à {max}, et vous laisse lire une demande plus lointaine."
+        "maxTermNote": "C'est l'acheteur qui choisit l'échéance, et ce que la communauté couvre vous paie tout de suite quelle qu'elle soit. Mais une échéance lointaine bloque la couverture de la communauté jusque-là ; la règle signe donc une demande dont l'échéance tombe dans les {terms} périodes de la communauté, sauf si vous en décidez autrement, de {min} à {max}, et vous laisse lire une demande plus lointaine.",
+        "offlineMax": "Accepter d’un même acheteur hors ligne, au plus",
+        "offlineMaxSummary": "Tant qu’aucun nœud ne répond, les achats d’un acheteur en attente sur cet appareil restent dans ce montant. Laissé vide, il n’y a pas de plafond.",
+        "offlineMaxNote": "Tant qu'aucun nœud ne répond, la communauté couvre un achat que vous signez aussi loin que va le laissez-passer de l'acheteur, s'il atteint le registre dans la fenêtre de couverture du laissez-passer ; le reste est une reconnaissance de dette que vous êtes seul à détenir, et la carte montre comment il devrait être payé avant que vous signiez. Laissé vide, rien ici ne limite ce que vous signez tant qu'aucun nœud ne répond ; un montant que vous fixez s'applique à tous les acheteurs."
     },
     "background": {
         "serviceTitle": "Règle d'acceptation active",
@@ -81,14 +84,14 @@
         "recheckUse": "Revérifier",
         "unreachable": "Cette adresse n'a pas pu être recherchée : le nœud n'a pas répondu. Réessayez dans un instant.",
         "unconfirmed": "Cette adresse n’a pas pu être consultée : les validateurs n’ont pas garanti la réponse du nœud. Réessayez dans un instant.",
-        "pastList": "Cette adresse n'a pas pu être recherchée : sans compte, cet appareil ne lit que les premiers membres du registre, et elle n'en fait pas partie."
+        "pastList": "Cette adresse n'a pas pu être recherchée : sans compte, cet appareil ne lit que les premiers membres du registre, et elle n'en fait pas partie.",
+        "offline": "Aucun nœud ne répond, et les validateurs n’ont pas nommé cette adresse à cet appareil : vous ne pouvez pas échanger avec elle avant qu’un nœud réponde."
     },
     "app": {
         "browsing": {
             "cta": "En créer une",
             "note": "Vous jetez un œil. Pour échanger, il faut une identité sur cet appareil."
         },
-        "connectionLost": "Impossible de joindre le nœud. Nouvelle tentative…",
         "name": "edet",
         "navigation": "Navigation",
         "sections": {
@@ -102,7 +105,8 @@
             "5": "Cercle de soutien",
             "8": "Gouvernance",
             "12": "Réseau",
-            "13": "Aide"
+            "13": "Aide",
+            "14": "Nœud"
         },
         "skipToContent": "Aller au contenu",
         "toggleNav": "Afficher/masquer la navigation",
@@ -115,7 +119,9 @@
         "resetVault": "Restaurer depuis ma phrase de récupération",
         "resetConfirm": "L'abandonner et restaurer depuis ma phrase",
         "resetConfirmBody": "Repartir de zéro supprime définitivement le coffre de cet appareil, avec chaque identité qui y est scellée. Votre phrase de récupération ramène une identité ; une identité pour laquelle vous n'avez ni phrase ni fichier de sauvegarde ne revient pas.",
-        "protocol": "protocole {n}"
+        "protocol": "protocole {n}",
+        "offline": "Hors ligne : aucun nœud ne répond. Nouvelle tentative…",
+        "offlineAsOf": "Hors ligne : aucun nœud ne répond. Ce que vous voyez a été lu le {time}. Nouvelle tentative…"
     },
     "bond": {
         "reserves": "Met de côté {amount} de votre position ou de la dette négative que vous détenez jusqu'au {date}.",
@@ -232,12 +238,13 @@
         "latest": "La limite est le {date}.",
         "needsSignature": "{name} le signe aussi, depuis son propre appareil. Tant que ce n'est pas fait, l'échéance reste telle quelle.",
         "send": "Envoyer pour signature",
-        "gone": "Ce contrat ne peut plus être prolongé."
+        "gone": "Ce contrat ne peut plus être prolongé.",
+        "left": "{name} a quitté la communauté : ce que vous payez sur cette reconnaissance de dette va désormais à la réserve, et il ne reste personne qui, perdant à une échéance plus lointaine, puisse l'accepter."
     },
     "errors": {
         "ET-ADM-002": "Une des clés est déjà enregistrée pour un membre.",
         "ET-ADM-003": "Cette liste de clés est inutilisable : elle est vide, plus longue que ce qu'un compte peut détenir, ou nomme une clé qui n'est pas valide.",
-        "ET-ADM-005": "Une clé que le compte a retirée ne signe rien.",
+        "ET-ADM-005": "Une clé que le compte a retirée ne signe rien — sauf la clé que sa dernière rotation de clé a retirée, comme acheteur d'un achat établi sans qu'aucun nœud ne réponde sous un laissez-passer lu au plus tard le jour où cette rotation a été demandée.",
         "ET-ADM-006": "Cette preuve ne correspond pas à la clé. Une clé de validateur s'enregistre avec sa propre signature sur ce registre et sur votre adresse, que seul le serveur qui la détient peut produire.",
         "ET-ARB-001": "Ce contrat n'a pas de panel d'arbitrage.",
         "ET-ARB-002": "Vous n'êtes pas sur le panel de ce contrat.",
@@ -253,6 +260,8 @@
         "ET-BND-006": "Vous avez fait entrer autant de nouveaux venus que votre position le permet. Faire entrer quelqu'un met de côté une petite partie de votre position tant que son compte existe et, contrairement à une caution, cela ne revient pas le jour suivant. Davantage de position en ouvre davantage ; la dette négative que vous détenez ne fait entrer personne.",
         "ET-CAS-001": "Chaque quote-part doit être supérieure à 0 % et d'au plus 100 %, les quotes-parts ensemble d'au plus 100 %, et vous ne pouvez pas vous lister vous-même.",
         "ET-CAS-003": "Trop de bénéficiaires (max 64).",
+        "ET-CNT-001": "Ceci désigne une portion de votre compteur qu'aucun achat ne peut réclamer : elle va à rebours, est plus longue que l'achat, ou dépasse le compteur le plus haut que le registre tient.",
+        "ET-CNT-004": "Cet achat signé hors ligne ne peut pas être inscrit : la lecture du compte sous laquelle il a été signé est postérieure au jour du registre, ou il a été porté plus longtemps qu'un achat fait hors ligne ne le peut, ou il ne fixe aucune échéance ou une échéance hors des bornes d'une dette, ou il nomme des arbitres (un achat fait sans qu'aucun nœud ne réponde ne nomme aucun panel), ou une partie n'a pas encore de compte — un premier achat ne se fait jamais hors ligne.",
         "ET-CTR-001": "Contrat inconnu.",
         "ET-CTR-002": "Le contrat n'est pas dans un état qui le permet.",
         "ET-CTR-004": "Montant invalide.",
@@ -305,6 +314,8 @@
         "signingSeller": "Les validateurs n’ont pas nommé ce vendeur : seul le nœud que vous lisez l’a fait. Rien n’a été signé. Réessayez dans un instant ou scannez de nouveau son code.",
         "ET-LIF-003": "Vous détenez encore une dette négative. Dépensez-la avant de partir.",
         "ET-LIF-004": "Un panel d'arbitrage sur l'un de vos achats ou de vos ventes est encore ouvert. Vous pourrez partir une fois sa fenêtre close.",
+        "ET-LIF-005": "Vous avez demandé à partir et l'attente n'est pas encore écoulée : vous pourrez partir une fois qu'elle le sera, afin que tout achat signé sur votre compte parvienne d'abord au registre.",
+        "ET-LIF-006": "Vous n'avez pas demandé à partir : il n'y a rien à annuler.",
         "ET-GOV-009": "Seul le membre qui l'a proposée peut retirer une proposition.",
         "ET-GOV-010": "La décroissance des mises avance d'un pas à la fois : proposez un rapport à au plus un pas de celui en vigueur, pour que chaque valeur traversée puisse encore être annulée par un vote.",
         "ET-GOV-012": "L'horizon de couverture, la fraction de caution, la fraction de place et la fraction de mise avancent d'au plus un facteur deux à la fois, et le délai d'une période : proposez une valeur à au plus un pas de celle en vigueur, pour que chaque valeur traversée puisse encore être annulée par un vote.",
@@ -334,7 +345,9 @@
         "ET-COR-014": "Le taux du corridor a changé après la signature de ce paiement, il n'a donc pas été enregistré : un paiement ne paie que le montant auquel sa signature a consenti. Signez-le à nouveau au taux en vigueur quand il vous sera proposé.",
         "ET-COR-015": "Ce paiement continue vers une communauté vers laquelle celle-ci ne fait pas suivre : aucun corridor vers elle n'est ouvert ici, ou le relais vers elle est désactivé. Il est refusé après son attente et remboursé à son expéditeur.",
         "ET-COR-016": "Cet itinéraire ne tient pas : il nomme plus de trois communautés, l'une d'elles deux fois, cette communauté ou le partenaire du corridor, ou un identifiant de chaîne qui n'en est pas un.",
-        "ET-COR-017": "L'ensemble de validateurs de l'autre communauté a été enregistré il y a trop longtemps pour qu'on s'y fie encore : il vaut 90 jours à partir du jour où il a été enregistré ou relu pour la dernière fois, et passé ce délai rien de ce qu'il atteste ne s'applique. On le relit par une mise à jour de l'ensemble, ou on le repointe par un vote."
+        "ET-COR-017": "L'ensemble de validateurs de l'autre communauté a été enregistré il y a trop longtemps pour qu'on s'y fie encore : il vaut 90 jours à partir du jour où il a été enregistré ou relu pour la dernière fois, et passé ce délai rien de ce qu'il atteste ne s'applique. On le relit par une mise à jour de l'ensemble, ou on le repointe par un vote.",
+        "signingUnread": "Cet appareil n’a pas encore lu ce réseau : il ne peut donc pas signer tant qu’aucun nœud ne répond. Rien n’a été signé. Connectez-vous une fois à un nœud, puis réessayez.",
+        "signingStale": "Cet appareil a lu le registre pour la dernière fois le {date} : un achat signé maintenant aurait trop peu de temps pour l’atteindre. Rien n’a été signé. Connectez-vous une fois à un nœud, puis réessayez."
     },
     "governance": {
         "assent": "Approuver",
@@ -469,6 +482,7 @@
         "ruleOnNoCap": "Règle d'acceptation : « {cap} » est à 0, donc aucun achat n'est signé pour vous ; celui qui vous laisserait une reconnaissance de dette est refusé si l'acheteur est noté à {reject} % de risque ou plus, et le reste vous attend.",
         "unknownMember": "Ce membre n'existe pas (ou plus) sur le registre.",
         "unreadMember": "Votre compte n'a pas pu être lu depuis ce nœud pour l'instant ; il sera relu à la prochaine interrogation.",
+        "notReadOffline": "Votre compte n’a pas encore été lu sur cet appareil. Il le sera dès qu’un nœud répondra.",
         "validator": "validateur",
         "openDefaultSummary": "Vous avez un défaut ouvert de {amount}.",
         "bondForfeitSummary": "Vous avez épuisé vos actions gratuites {epochs} jours d'affilée.",
@@ -496,7 +510,7 @@
         "leviedHeading": "À vous rendre"
     },
     "offers": {
-        "intro": "Leur achat arrive ici s'ils ont scanné votre QR, ou sous forme de code qu'ils vous montrent. Il est déjà signé ; votre signature crée leur compte et enregistre l'achat d'un seul coup.",
+        "intro": "Leur achat arrive ici s'ils ont scanné votre QR, ou sous forme de code qu'ils vous montrent. Il est déjà signé ; votre signature enregistre l'achat et crée leur compte s'ils n'en ont pas. Signé alors qu'aucun nœud ne répond, il attend sur cet appareil et part dès qu'un nœud répond ; il ne nomme aucun panel d'arbitrage, et la communauté le couvre aussi loin que va le laissez-passer de l'acheteur seulement s'il atteint le registre dans la fenêtre de couverture du laissez-passer : au-delà, c'est une reconnaissance de dette que vous détenez.",
         "openLineSent": "Achat de {amount} auprès de {seller} — envoyé à son application, valable jusqu'au {date}",
         "scan": "Scanner le code d'un acheteur",
         "pasteLabel": "Code de l'acheteur",
@@ -515,19 +529,45 @@
         "signed": "{seller} a signé votre achat de {amount} : il est maintenant dans votre historique.",
         "refused": "{seller} a signé votre achat de {amount}, mais le registre l’a refusé : {reason}",
         "openTitle": "Codes que vous avez montrés",
-        "openIntro": "Un achat envoyé à leur application ne demande rien de plus ; montrez le code seulement s'ils ne le voient pas. Dès qu'ils signent, l'échange apparaît dans votre historique.",
+        "openIntro": "Un achat envoyé à leur application ne demande rien de plus ; montrez le code seulement s'ils ne le voient pas. Dès qu'ils le signent et qu'il atteint le registre, l'échange apparaît dans votre historique. S'ils vous montrent leur code signé, saisissez-le ci-dessous.",
         "openLine": "Achat de {amount} auprès de {seller} — valable jusqu'au {date}",
         "showCode": "Afficher le code",
         "hideCode": "Masquer le code",
         "copy": "Copier en texte",
         "forget": "Oublier",
         "forgetNote": "Un vendeur qui a déjà le code peut le compléter jusqu'à son expiration.",
-        "introSummary": "Un acheteur qui n'a pas encore de compte peut vous montrer un code : saisissez-le ici.",
+        "introSummary": "Un acheteur qui n’a pas encore de compte, ou tout acheteur tant qu’aucun nœud ne répond, peut vous montrer un code : saisissez-le ici.",
         "openSummary": "Achats que vous avez signés et qui attendent le vendeur.",
         "forgetSummary": "L'oublier ne le retire que de cet appareil.",
         "newAccountSummary": "Cet échange crée leur compte. Votre position le couvre aussi loin qu'elle va ; le reste est une reconnaissance de dette que vous êtes seul à détenir.",
         "noSeat": "Votre position ne peut faire entrer aucun nouveau venu pour l’instant, donc cet achat ne peut pas ouvrir son compte. Faites-vous-le payer en espèces aujourd’hui, ou réessayez quand votre position aura grandi, ou quand un client qui vous doit quelque chose aura une position.",
-        "noSeatHeadroom": "Cet achat ne peut pas ouvrir leur compte aujourd’hui : en ouvrir un met aussi de côté une petite partie de votre position, et rien n’en est encore libre. Vendre réduit ce que vous devez et la libère ; d’ici là, faites-vous payer en espèces."
+        "noSeatHeadroom": "Cet achat ne peut pas ouvrir leur compte aujourd’hui : en ouvrir un met aussi de côté une petite partie de votre position, et rien n’en est encore libre. Vendre réduit ce que vous devez et la libère ; d’ici là, faites-vous payer en espèces.",
+        "offlineUnnamed": "Aucun nœud ne répond, et cet acheteur ne montre aucun laissez-passer sur lequel cet appareil puisse compter et n'est pas un compte que les validateurs lui ont nommé : l'achat ne peut pas être signé hors ligne. Signez-le quand un nœud répondra.",
+        "offlineCeiling": "Tant qu’aucun nœud ne répond, vous acceptez au plus {ceiling} d’un même acheteur, le montant que vous avez fixé dans Limites, dans votre règle d’acceptation, depuis Mon portefeuille, et avec celui-ci ses achats en attente sur cet appareil atteignent {total}. Rien n’a été signé.",
+        "offlineSign": "Aucun nœud ne répond : en signant, vous le gardez sur cet appareil, et il est envoyé quand un nœud répond.",
+        "unplacedKey": "une clé que cet appareil ne peut rattacher à aucun compte ({key})",
+        "signedUnreadable": "Ce n’est pas un code signé.",
+        "signedNotMine": "Ce code signé ne correspond à aucun achat que vous avez fait.",
+        "signedUnknown": "Ce code signé ne complète aucun des codes montrés par cet appareil : il n’est pas conservé.",
+        "signedTaken": "{seller} l'a signé. Celui de vous deux qui atteint un nœud le premier l'envoie ; tant que le registre ne l'a pas inscrit, il attend dans Transactions avec la façon dont il devrait être payé.",
+        "signedCodeSummary": "Signé par vous deux : laissez aussi l’acheteur le scanner.",
+        "signedCodeBody": "Aucun nœud ne répond : cet appareil garde l’achat et l’envoie dès qu’un nœud répond. L’acheteur peut aussi saisir ce code et l’envoyer : celui de vous deux qui atteint un nœud le premier l’envoie, et le registre l’enregistre une seule fois. D’ici là, il est conservé dans Transactions.",
+        "signedLabel": "Son code signé",
+        "scanSigned": "Scanner son code signé",
+        "passDoubt": {
+            "none": "{buyer} n'a montré aucun laissez-passer avec ce code.",
+            "unreadable": "Le laissez-passer montré par {buyer} ne peut pas être lu.",
+            "noSet": "Cet appareil ne connaît aucun validateur auquel vérifier le laissez-passer de {buyer}.",
+            "tooFew": "Le laissez-passer de {buyer} n'est pas signé par des validateurs détenant plus d'un tiers du pouvoir de vote.",
+            "ended": "Le laissez-passer de {buyer} ne vaut plus.",
+            "otherChain": "Le laissez-passer de {buyer} est celui d'un autre réseau.",
+            "otherEpoch": "Le laissez-passer de {buyer} n'est pas celui sous lequel cet achat a été signé.",
+            "otherKey": "Le laissez-passer de {buyer} ne nomme pas la clé avec laquelle cet achat a été signé."
+        },
+        "offlineNoTerms": "Ce code a été établi pendant qu'un nœud répondait : la communauté le couvre aussi loin que va la capacité de l'acheteur quand le registre l'ordonne, et le reste est une reconnaissance de dette que vous êtes seul à détenir.",
+        "offlineRetiring": "Les validateurs ont trouvé votre compte vide, et il attend d'être retiré : s'il est retiré avant que cet achat atteigne le registre, le registre le refuse. Signez-le quand un nœud répondra.",
+        "offlineHeld": "Vous avez déjà signé cet achat : il attend sur cet appareil, dans Transactions, jusqu'à ce que le registre l'inscrive ou que vous l'écartiez.",
+        "offlineUnchecked": "Cet appareil ne garde aucun laissez-passer à vous encore valable ; il ne peut donc pas savoir si votre compte attend d'être retiré. S'il est retiré avant que cet achat atteigne le registre, le registre le refuse."
     },
     "network": {
         "agree": "{count} concordent au bloc {height}",
@@ -584,6 +624,82 @@
         "validatorsTitle": "Validateurs de charte",
         "crosscheckSummary": "{n} nœuds de ce réseau sont comparés entre eux.",
         "crosscheck": "Votre application compare l'engagement d'état de {n} nœuds de ce réseau ; le cadre ci-dessus indique s'ils concordent. Les chiffres à l'écran viennent de l'un d'eux, sur sa parole, sauf si les validateurs les ont confirmés — un chiffre non confirmé est signalé, et votre règle n'agit que sur des chiffres confirmés."
+    },
+    "node": {
+        "unitSystem": "{unit}, un service du système",
+        "unitUser": "{unit}, un service de ce compte",
+        "readFailed": "L'application n'a pas pu lire le nœud : {why}",
+        "systemctlSaid": "systemctl : {why}",
+        "state": {
+            "committing": "Valide des blocs",
+            "stalled": "Aucun bloc depuis {seconds} secondes",
+            "halted": "Arrêté sur erreur au bloc {height}",
+            "haltedNoHeight": "Arrêté sur erreur",
+            "starting": "Démarre",
+            "stopped": "Arrêté",
+            "restarting": "Redémarre",
+            "stopping": "S'arrête",
+            "running": "En marche",
+            "missing": "Aucun service de ce nom",
+            "unknown": "Inconnu"
+        },
+        "saysLabel": "Dans ses propres mots :",
+        "detail": {
+            "starting": "Il ne répond pas encore : un nœud répond une fois qu'il a ouvert et vérifié son registre, ce qui prend d'autant plus de temps que le registre est grand.",
+            "answering": "Il répond ; s'il valide des blocs, on le saura à son prochain bloc.",
+            "odd": "Son contrôle de santé a répondu avec le statut {status} : ni sain ni arrêté sur erreur.",
+            "missing": "systemd ne connaît aucun service nommé {unit}.",
+            "restarting": "systemd le redémarre de lui-même.",
+            "failed": "systemd ne le redémarre pas de lui-même."
+        },
+        "ended": {
+            "upgrade": "Il s'est arrêté au bloc {height}, comme le demandait la commande de son service (--halt-at).",
+            "atHaltHeight": "Son dernier bloc est le {height}, le bloc auquel la commande de son service l'arrête (--halt-at).",
+            "itself": "Il s'est arrêté de lui-même, sans erreur.",
+            "status": "Il s'est terminé avec le statut d'erreur {status}.",
+            "stopped": "Il a été terminé de l'extérieur, comme Arrêter le termine.",
+            "signal": "Il a été terminé par le signal {signal}.",
+            "unrecorded": "systemd ne garde aucune trace de la façon dont il s'est terminé la dernière fois."
+        },
+        "endedAt": "Terminé le {time}",
+        "since": "En marche depuis le {time}",
+        "pace": "Blocs par seconde",
+        "paceOver": "sur les {seconds} dernières secondes",
+        "peers": "Pairs connectés",
+        "memory": "Mémoire",
+        "round": "Tour de consensus",
+        "roundHelp": "Chaque hauteur commence au tour 0 ; un tour ultérieur signifie que les précédents se sont terminés sans bloc.",
+        "behind": "{blocks} blocs de retard sur les nœuds que lit cette application, qui sont au bloc {top}.",
+        "stranded": "Aucun d'eux ne détient plus le bloc {next}, le premier qui manque à ce nœud, il ne peut donc pas rattraper seul : apportez-lui un état depuis l'un d'eux, avec export-snapshot là-bas et import-snapshot ici pendant que ce nœud est arrêté.",
+        "otherChain": "Ce nœud tient la chaîne {chain}, et cette application signe pour {wallet} : leurs hauteurs ne sont pas comparées.",
+        "noMetrics": "Les pairs et la mémoire viennent de la page de métriques du nœud, que la commande de son service n'active pas (--metrics).",
+        "metricsSilent": "Sa page de métriques, sur 127.0.0.1:{port}, ne répond pas.",
+        "start": "Démarrer",
+        "stop": "Arrêter",
+        "adminNote": "Un service du système : l'ordinateur peut demander le mot de passe d'un administrateur.",
+        "startFailed": "Non démarré : {why}",
+        "stopFailed": "Non arrêté : {why}",
+        "stopTitle": "Arrêter le nœud ?",
+        "stopBody": "Tant qu'il n'est pas redémarré, il ne valide aucun bloc et ne répond à rien. S'il est validateur, le réseau ordonne les blocs sans son vote, tant que les autres détiennent assez de poids de vote.",
+        "upgrade": {
+            "title": "Mise à niveau coordonnée",
+            "protocol": "Son registre est écrit pour le protocole {version}.",
+            "haltAt": "La commande de son service l'arrête une fois le bloc {height} validé (--halt-at).",
+            "stepsSummary": "Comment les validateurs franchissent ensemble une mise à niveau.",
+            "step1": "Ils conviennent d'un bloc assez loin devant, et chacun ajoute --halt-at avec ce bloc à la commande de son service et le redémarre sur l'edet-node qu'il utilise maintenant.",
+            "step2": "Chaque nœud valide ce bloc et s'arrête de lui-même.",
+            "step3": "Tous arrêtés, chacun exécute le nouvel edet-node : edet-node malachite upgrade --home {home}. Il affiche l'engagement d'état à ce bloc, et ils le comparent, une seule valeur sur chaque validateur, avant que quiconque ne démarre.",
+            "step4": "Chacun retire --halt-at et démarre le nouvel edet-node : le bloc suivant est décidé dès que plus des deux tiers du poids de vote est revenu."
+        },
+        "halts": {
+            "title": "Arrêts sur erreur",
+            "none": "Aucun arrêt sur erreur parmi les {lines} dernières lignes de son journal."
+        },
+        "logNote": "journalctl : {note}",
+        "logFailed": "Son journal n'a pas pu être lu : {why}",
+        "log": {
+            "title": "Son journal, les {lines} dernières lignes"
+        }
     },
     "onboarding": {
         "actorChoice": {
@@ -854,7 +970,7 @@
             "description": "Ce sont des membres de confiance que vous nommez à l'avance. Une rotation attend une fenêtre de veto pendant laquelle votre clé actuelle peut bloquer un vol.",
             "edit": "Changer de gardiens",
             "exit": "Quitter la communauté",
-            "exitBody": "Vous ne devez porter aucune dette ni aucun défaut ouvert, ne détenir aucune dette négative tant que vous êtes actif — dépensez-la d'abord ; si vous êtes suspendu, celle que vous détenez va à la réserve de la communauté —, n'avoir aucune caution à vous encore mise de côté, aucun panel d'arbitrage à vous encore ouvert, ne répondre d'aucun premier achat encore ouvert d'un nouveau venu, vous devez avoir retiré toute dotation que vous avez déclarée, et la communauté doit conserver assez de validateurs sans vous. En partant, vous renoncez à tout ce qui doit vous être rendu au titre du fonctionnement de la communauté. Votre historique reste sur le registre. Une clé partie ne peut revenir en tant qu'elle-même ; un compte retiré parce qu'il était vide, si.",
+            "exitBody": "Partir se fait en deux temps, à {days} jours d'écart. D'abord vous demandez à partir : c'est gratuit, vous échangez comme avant entre-temps, et Rester l'annule ; mais tant que vous attendez, les validateurs ne vous délivrent aucun nouveau laissez-passer, donc, une fois celui que vous détenez expiré, la communauté ne couvre rien de ce que vous achetez tant qu'aucun nœud ne répond. L'attente laisse chaque achat signé sur votre compte sans qu'aucun nœud ne réponde atteindre d'abord le registre. Ensuite vous partez : vous ne devez porter aucune dette ni aucun défaut ouvert, ne détenir aucune dette négative tant que vous êtes actif — dépensez-la d'abord ; si vous êtes suspendu, celle que vous détenez va à la réserve de la communauté —, n'avoir aucune caution à vous encore mise de côté, aucun panel d'arbitrage à vous encore ouvert, ne répondre d'aucun premier achat encore ouvert d'un nouveau venu, vous devez avoir retiré toute dotation que vous avez déclarée, et la communauté doit conserver assez de validateurs sans vous. En partant, vous renoncez à tout ce qui doit vous être rendu au titre du fonctionnement de la communauté, et à toute reconnaissance de dette qui vous est encore due : ce que son débiteur paie dessus va à la réserve de la communauté. Votre historique reste sur le registre. Une clé partie ne peut revenir en tant qu'elle-même ; un compte retiré parce qu'il était vide, si.",
             "exitBalance": "Vous êtes suspendu et ne pouvez pas dépenser la dette négative que vous détenez ({amount}) : en partant, vous y renoncez, et elle va à la réserve de la communauté.",
             "exitIous": "Vous renoncez aux reconnaissances de dette que d'autres vous doivent encore ({amount}) : ce qu'ils paient dessus va à la réserve de la communauté.",
             "finalize": "Finaliser la rotation",
@@ -868,7 +984,14 @@
             "veto": "Opposer mon veto à cette rotation",
             "windowOpen": "La fenêtre de veto est encore ouverte, jusqu'au {date} ; la rotation pourra être finalisée ensuite.",
             "vetoWindow": "Fenêtre de veto (jours, {min}–{max})",
-            "descriptionSummary": "Les gardiens peuvent ensemble déplacer votre compte vers une nouvelle clé si cet appareil est perdu."
+            "descriptionSummary": "Les gardiens peuvent ensemble déplacer votre compte vers une nouvelle clé si cet appareil est perdu.",
+            "exitDue": "Vous avez demandé à partir, et l'attente est écoulée : vous pouvez partir maintenant, ou rester.",
+            "exitPending": "Vous avez demandé à partir. Vous pouvez partir à compter du {date} ; d'ici là, Rester l'annule.",
+            "exitWaiting": "Des achats signés sans qu'aucun nœud ne réponde attendent encore sur cet appareil : si vous partez avant qu'ils atteignent le registre, il les refuse.",
+            "exitAsk": "Demander à partir",
+            "stay": "Rester",
+            "exitAskTitle": "Demander à partir ?",
+            "exitAskBody": "Vous pourrez partir à compter du {date}. D'ici là vous échangez comme avant, et Rester l'annule ; mais les validateurs ne vous délivrent aucun nouveau laissez-passer, donc, une fois celui que vous détenez expiré, la communauté ne couvre rien de ce que vous achetez tant qu'aucun nœud ne répond."
         },
         "theme": "Thème",
         "themeDark": "Sombre",
@@ -895,6 +1018,29 @@
             "setUp": "Configurer une identité",
             "changeBody": "Changer d'identité retire celle que cet appareil détient et vous permet d'en créer ou d'en restaurer une autre. Votre compte reste sur le registre ; seule sa phrase de récupération le ramène sur un appareil.",
             "changeProof": "{who} est retirée de cet appareil. Sans sa phrase de récupération, elle ne peut pas y revenir."
+        },
+        "node": {
+            "title": "Nœud sur cet ordinateur",
+            "summary": "Un nœud que vous faites tourner sur cet ordinateur peut être affiché ici, démarré et arrêté.",
+            "detail": "Indiquez le service systemd qui le fait tourner. L'application lit le reste dans la commande de ce service : le dossier home du nœud et ses ports. Elle ne change rien au nœud, et ne crée ni chaîne ni clé.",
+            "unit": "Service",
+            "system": "Un service du système",
+            "user": "Un service de ce compte",
+            "set": "Afficher ce nœud",
+            "statusLink": "Ce qu'il fait, son journal, démarrer et arrêter : sous Nœud",
+            "removeTitle": "Retirer ce nœud de l'application ?",
+            "removeBody": "L'application cesse de l'afficher, et Nœud quitte le menu. Le nœud et son service restent tels quels : en marche s'il tourne, arrêté s'il est arrêté.",
+            "removeFailed": "Non retiré : {why}",
+            "refused": {
+                "unitName": "Le nom d'un service se termine par .service, comme edet-node.service.",
+                "notFound": "systemd ne connaît ici aucun service de ce nom. Ce peut être un service du système ou un service de ce compte : vérifiez lequel.",
+                "notNode": "Ce service ne fait pas tourner de nœud : sa commande n'est pas edet-node malachite avec des options.",
+                "noHome": "La commande de ce service n'indique aucun --home.",
+                "badValue": "La commande de ce service contient un port ou une hauteur de bloc qui n'est pas un nombre.",
+                "noClientPort": "La commande de ce service n'indique aucun --client-port : sans lui, l'application ne peut pas demander au nœud comment il va.",
+                "home": "Le dossier home du nœud, {home}, n'est pas un dossier que ce compte peut voir.",
+                "other": "Non configuré : {why}"
+            }
         }
     },
     "support": {
@@ -985,6 +1131,7 @@
         "arbiters": "Adresses des arbitres (une par ligne)",
         "badAmount": "Saisissez un montant positif.",
         "empty": "Rien encore — appuyez sur + pour enregistrer votre premier achat.",
+        "notRead": "Votre historique n’a pas encore été lu sur cet appareil. Il le sera dès qu’un nœud répondra.",
         "history": "Votre historique de transactions",
         "keyedExplainer": "Cet achat atteint le vendeur grâce à son invitation, que porte son QR ; sans elle, il quitte cet appareil sous forme de code que vous lui montrez. Dans les deux cas, sa signature crée votre compte et enregistre l'achat d'un seul coup.",
         "keyedSummary": "Acheter paie le vendeur tout de suite — et vous n'avez pas encore de compte : sa signature en crée un. Sa position couvre ce premier achat aussi loin qu'elle va, et ce qu'elle ne couvre pas est une reconnaissance de dette qu'il détient sur vous.",
@@ -1001,6 +1148,7 @@
         "purchase": "Enregistrer un achat",
         "purchaseExplainer": "Saisissez l'adresse du portefeuille du vendeur ou scannez son QR. L'achat devient contraignant dès qu'il le signe depuis son application.",
         "purchaseSummary": "Acheter paie le vendeur tout de suite : avec votre dette négative, puis la couverture de la communauté dans la limite de ce que votre capacité en porte, puis une reconnaissance de dette que détient le vendeur.",
+        "purchaseSummaryOffline": "Acheter alors qu'aucun nœud ne répond ne paie le vendeur que quand le registre ordonne l'achat : avec votre dette négative, puis la couverture de la communauté, prévue seulement aussi loin que va votre laissez-passer, puis une reconnaissance de dette que détient le vendeur.",
         "record": "Enregistrer l'achat",
         "sellerAddress": "Adresse du vendeur",
         "sentToSeller": "Envoyé à {seller}, dont l’app demande maintenant sa signature. Une fois signé, l’achat apparaît dans votre historique ; s’il ne le voit pas, montrez-lui le code conservé sous Transactions.",
@@ -1027,13 +1175,19 @@
         "historyNote": "Un achat payé en entier par ce que le vendeur doit à l'acheteur et par une dette négative est une trace close ; un achat qui inscrit quelque chose est un contrat — une dette envers la communauté, ou une reconnaissance de dette. Une vente qui réduit une reconnaissance de dette se voit sur la reconnaissance de dette qu'elle paie.",
         "arbUnreachable": "L'adresse de l'arbitre {address} n'a pas pu être recherchée : le nœud n'a pas répondu. Réessayez dans un instant.",
         "arbUnconfirmed": "Les validateurs n’ont pas nommé l’adresse d’arbitre {address} : seul le nœud que vous lisez l’a fait. Réessayez dans un instant.",
-        "sellerUnconfirmed": "Les validateurs n’ont pas nommé ce vendeur : seul le nœud que vous lisez l’a fait. Scannez son code ou réessayez dans un instant."
+        "sellerUnconfirmed": "Les validateurs n’ont pas nommé ce vendeur : seul le nœud que vous lisez l’a fait. Scannez son code ou réessayez dans un instant.",
+        "offerBodyOffline": "Votre achat est signé sur cet appareil. Il scanne le code, ou vous lui envoyez le texte ; il vérifie et signe. Celui de vous deux qui atteint un nœud le premier l’envoie, et le registre l’enregistre une seule fois. D’ici là, le code reste dans Transactions ; s’il vous montre son code signé, saisissez-le là.",
+        "offerOfflineMark": "Établi sans qu'aucun nœud ne réponde. Prévu : {covered} couvert par la communauté et {iou} en reconnaissance de dette que vous devez au vendeur, s'il atteint le registre avant le {date} ; ensuite, la part couverte est aussi une reconnaissance de dette.",
+        "offerOfflineMarkNone": "Établi sans qu'aucun nœud ne réponde. Votre laissez-passer ne lui laisse aucune marge : la communauté n'en couvre rien, et {iou} devrait être une reconnaissance de dette que vous devez au vendeur.",
+        "offlineSummary": "Aucun nœud ne répond : cet achat part sous forme de code que vous montrez au vendeur.",
+        "offlineExplainer": "Seul un vendeur que les validateurs ont nommé à cet appareil peut être payé ainsi. Sa signature achève l'achat, et celui de vous deux qui atteint un nœud le premier l'envoie. Il ne nomme aucun panel d'arbitrage. Votre laissez-passer montre au vendeur jusqu'où la communauté couvre ce que vous achetez à partir de votre compteur ; la façon dont cet achat devrait être payé figure ci-dessous.",
+        "offerOfflineMarkNoPass": "Établi sans qu'aucun nœud ne réponde et sans laissez-passer : la communauté n'en couvre rien, et {iou} devrait être une reconnaissance de dette que vous devez au vendeur."
     },
     "txkind": {
         "arbAttest": "{arbiter} atteste {amount} sur le contrat #{contract}",
         "assent": "Assentiment à la proposition #{proposal}",
         "declareSeed": "Abaisser la dotation à {amount}",
-        "exit": "{member} quitte la communauté",
+        "exit": "{member} demande à quitter la communauté, ou la quitte une fois l'attente écoulée",
         "extend": "Prolonger le contrat #{contract} jusqu’au {date}",
         "listBeneficiaries": "{supporter} indique qui reçoit une quote-part de ses ventes ; bénéficiaires : {count}",
         "markExpired": "Marquer le contrat #{contract} en défaut",
@@ -1069,7 +1223,8 @@
         "corridorMirrorForwarded": "{seller} reçoit {paid} pour un paiement de {amount} unités de {partner} relayé par {partner} depuis {origin}, au taux de cette communauté ; ce que la dette négative et la couverture du corridor ne paient pas est une reconnaissance de dette qu’il lui doit, {due}",
         "corridorMirrorForwardedUnpriced": "Un paiement de {amount} unités de {partner} relayé par {partner} depuis {origin} via le corridor, payé ici au taux de cette communauté, que cet appareil n’a pas lu",
         "corridorSendRouted": "Envoyer {amount} à {chain} par {via}",
-        "corridorForward": "Faire suivre le paiement n° {n} de {partner} vers la communauté suivante de son itinéraire"
+        "corridorForward": "Faire suivre le paiement n° {n} de {partner} vers la communauté suivante de son itinéraire",
+        "stay": "{member} reste dans la communauté et annule son départ"
     },
     "waiting": {
         "requestTitle": "En attente de vous",
@@ -1171,6 +1326,7 @@
         "paysNothingOf": "Cela ne paie rien des {amount} que vous devez à la communauté, à échéance le {date}.",
         "paysNothingOfSeveral": "Cela ne paie rien des {amount} que vous devez à la communauté ; la première de ces dettes échoit le {date}.",
         "balanceUnknown": "Le reste, {amount}, vient d'abord de la dette négative de {buyer}, dans la mesure où elle suffit ; cet écran n'affiche pas sa dette négative.",
+        "balanceUnknownWhole": "{amount} vient d'abord de la dette négative de {buyer}, dans la mesure où elle suffit ; cet écran n'affiche pas sa dette négative.",
         "balanceBuy": "{amount} de votre dette négative, la part la plus récente d'abord.",
         "balanceSell": "{amount} de la dette négative de {buyer}.",
         "noTerm": "Il n'a pas d'échéance, donc n'inscrit rien : le registre le refuse à moins que ce que le vendeur doit à l'acheteur et la dette négative de l'acheteur ne le paient en entier.",
@@ -1202,7 +1358,14 @@
         "firstDefault": "{amount} à votre défaut",
         "firstDebts": "{amount} à vos dettes",
         "firstOtherDebts": "{amount} à vos autres dettes",
-        "firstJoin": ", "
+        "firstJoin": ", ",
+        "titleExpected": "Comment {amount} devrait être payé",
+        "coveredSellExpected": "S'il atteint le registre à temps, jusqu'à {amount} devrait être couvert par la communauté et vous être versé : {buyer} le doit alors à la communauté, pas à vous.",
+        "paidInFullExpected": "S'il atteint le registre à temps, rien ne devrait vous rester en reconnaissance de dette.",
+        "expectedNoPassBuy": "Prévu, pas encore inscrit : sans laissez-passer, la communauté n'en couvre rien.",
+        "expectedNoPassSell": "Prévu, pas encore inscrit : sans laissez-passer sur lequel cet appareil puisse compter, attendez-vous à ce que la communauté n'en couvre rien.",
+        "expectedBuy": "Prévu, pas encore inscrit. Cela vaut s'il atteint le registre avant le {date}, la fin de la fenêtre de couverture de votre laissez-passer ; ensuite, ce que la communauté couvrirait est aussi une reconnaissance de dette. Les achats qui atteignent le registre les premiers, les vôtres ou ceux d'autres membres, peuvent puiser dans la même couverture.",
+        "expectedSell": "Prévu, pas encore inscrit. Cela repose sur le laissez-passer de {buyer}, signé par des validateurs détenant plus d'un tiers du pouvoir de vote, et sur ce que vous avez déjà signé sur sa base. Cela vaut s'il atteint le registre avant le {date} ; ensuite, ce que la communauté couvrirait est aussi une reconnaissance de dette. Les achats qui atteignent le registre les premiers peuvent puiser dans la même couverture."
     },
     "risk": {
         "noHistory": "pas encore d'historique",
@@ -1233,7 +1396,7 @@
             "forget": "Ceci retire une identité de cet appareil.",
             "import": "Ceci remplace une clé que cet appareil détient par celle de la sauvegarde.",
             "network": "Ceci change le réseau, et la chaîne à laquelle vos signatures sont liées.",
-            "exit": "Vous quittez la communauté : une clé partie ne peut revenir en tant qu'elle-même.",
+            "exit": "Vous quittez la communauté pour de bon : une clé partie ne peut revenir en tant qu'elle-même.",
             "recovery": "Cela place votre dotation derrière la refondation du registre sous un nouvel ensemble de validateurs, et le code ne peut pas être repris.",
             "policy": "Cela change ce que cet appareil signe pour vous, sans demander, tant que l’application est ouverte."
         },
@@ -1504,6 +1667,60 @@
         "guardians": {
             "term": "Gardiens",
             "definition": "Membres que vous nommez, qui ensemble peuvent déplacer votre compte vers une nouvelle clé si vous perdez la vôtre. Votre ancienne clé a le temps d'y opposer son veto."
+        },
+        "pass": {
+            "term": "Laissez-passer",
+            "definition": "Ce que les validateurs signent sur votre compte pendant qu'un nœud répond : jusqu'où votre compteur peut aller. Les vendeurs le lisent quand aucun nœud ne répond."
+        },
+        "count": {
+            "term": "Compteur",
+            "definition": "Total cumulé de la couverture réclamée par vos achats faits sans qu'aucun nœud ne réponde. La communauté en couvre chaque montant une seule fois."
+        },
+        "coverWindow": {
+            "term": "Fenêtre de couverture",
+            "definition": "Combien de temps après la lecture de son laissez-passer un achat fait sans qu'aucun nœud ne réponde reste couvert. Au-delà, c'est une reconnaissance de dette. Fixée par vote."
+        }
+    },
+    "cosigned": {
+        "title": "En attente du registre",
+        "summary": "Signés par vous deux alors qu’aucun nœud ne répondait.",
+        "summaryOffline": "Signés par vous deux alors qu’aucun nœud ne répondait. Les dates sont des estimations tant qu’aucun nœud ne répond.",
+        "intro": "Chacun montre comment il devait être payé quand il a été signé : couvert aussi loin que va le laissez-passer de l'acheteur s'il atteint le registre dans la fenêtre de couverture du laissez-passer, et une reconnaissance de dette au-delà. Celui de vous deux qui atteint un nœud le premier l'envoie, et le registre l'enregistre une seule fois ; cet appareil l'envoie de lui-même dès qu'un nœud répond, et dit comment le registre l'inscrit. Une fois inscrit, il apparaît dans votre historique.",
+        "buying": "Achat de {amount} auprès de {name}",
+        "selling": "Vente de {amount} à {name}",
+        "replayed": "Il a déjà atteint le registre, envoyé depuis l’autre appareil : votre historique montre s’il a été inscrit.",
+        "refusedLine": "Le registre l’a refusé : {reason}",
+        "expiredLine": "Pas envoyé avant le {date} : s’il n’est pas dans votre historique, le registre ne l’enregistrera plus.",
+        "sendBy": "À envoyer avant le {date}",
+        "dismiss": "Écarter",
+        "sold": "L’achat de {amount} par {buyer} est au registre : il est maintenant dans votre historique.",
+        "soldRefused": "Le registre a refusé l’achat de {amount} par {buyer} : {reason}",
+        "expectedBuy": "Prévu : {covered} couvert par la communauté et {iou} en reconnaissance de dette, s'il atteint le registre avant le {date}.",
+        "expectedBuyNone": "Prévu : rien de couvert par la communauté, car votre laissez-passer ne lui laisse aucune marge ; {iou} en reconnaissance de dette.",
+        "expectedSell": "Prévu : jusqu'à {covered} couvert par la communauté, le reste sur la dette négative de {name} ou en reconnaissance de dette que vous détenez, s'il atteint le registre avant le {date}.",
+        "expectedSellNone": "Prévu : rien de couvert par la communauté ; tout sur la dette négative de {name} ou en reconnaissance de dette que vous détenez.",
+        "expectedNone": "Prévu : rien de couvert par la communauté, car il a été signé sans laissez-passer sur lequel compter.",
+        "sentLine": "Tel que le registre le lisait à l'envoi : {covered} couvert par la communauté, {iou} en reconnaissance de dette.",
+        "laterLine": "Pas encore accepté : {reason} Cet appareil le renvoie de lui-même.",
+        "sentBuy": "Votre achat de {amount} auprès de {name} est en route vers le registre, qui, tel qu'il le lit maintenant, en inscrit {covered} couvert par la communauté et {iou} en reconnaissance de dette que vous devez à {name}.",
+        "sentSell": "L'achat de {amount} par {name} est en route vers le registre, qui, tel qu'il le lit maintenant, en inscrit {covered} couvert par la communauté et {iou} en reconnaissance de dette que vous détenez.",
+        "sentPaidBuy": "Les {paid} restants sont payés aussitôt, d'abord par ce que {name} vous doit, puis par votre dette négative.",
+        "sentPaidSell": "Les {paid} restants sont payés aussitôt, d'abord par ce que vous devez à {name}, puis par la dette négative de {name}.",
+        "lessCoveredWindow": "Quand il a été signé, {expected} devait être couvert. Il atteint le registre après le {date}, quand la fenêtre de couverture du laissez-passer sous lequel il a été signé a pris fin, et au-delà un achat établi sans qu'aucun nœud ne réponde est une reconnaissance de dette.",
+        "lessCoveredFirst": "Quand il a été signé, {expected} devait être couvert. Des achats arrivés avant lui au registre ont puisé les premiers dans la même couverture, et ce qu'ils ont laissé est la reconnaissance de dette.",
+        "later": "Le registre ne peut pas encore accepter l'achat de {amount} avec {name} : {reason} Cet appareil le renvoie de lui-même."
+    },
+    "pass": {
+        "held": "Votre laissez-passer, lu le {read}, vaut jusqu'au {end}. Jusqu'à {room} de plus de ce que vous achetez tant qu'aucun nœud ne répond peut être couvert.",
+        "none": {
+            "unread": "Vous n'avez pas encore de laissez-passer : cet appareil en lit un de lui-même tant qu'un nœud répond.",
+            "ended": "Votre laissez-passer valait jusqu'au {date}, et aucun nœud n'a répondu depuis pour en lire un autre.",
+            "notActive": "Les validateurs ne délivrent aucun laissez-passer tant que votre compte n'est pas actif.",
+            "leaving": "Les validateurs ne délivrent aucun laissez-passer pendant que vous quittez la communauté ; Rester, dans les Réglages, annule le départ.",
+            "empty": "Les validateurs ne délivrent aucun laissez-passer tant que votre compte ne détient rien et attend d'être retiré ; un achat ou une vente faits pendant qu'un nœud répond le conservent.",
+            "rotation": "Les validateurs ne délivrent aucun laissez-passer tant qu'une rotation de clé est en attente pour votre compte.",
+            "keys": "Les validateurs ne peuvent pas nommer dans un laissez-passer les clés avec lesquelles votre compte signe.",
+            "unanswered": "La dernière fois que cet appareil a demandé, trop peu de validateurs ont répondu avec le même laissez-passer ; il redemande tant qu'un nœud répond."
         }
     }
 }

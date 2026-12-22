@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-r"""Keep the wallet's attestation, sealed-envelope and viewer-credential fixtures identical to the node's.
+r"""Keep the wallet's attestation, sealed-envelope, viewer-credential and pass fixtures identical to the node's.
 
 `ui/wallet/src/lib/attest.ts` reimplements `crates/node/src/attest.rs` -- the
 digest a validator signs about an answer, and the validator-set fingerprint a
@@ -13,10 +13,12 @@ implementations of one digest, one envelope or one message drift, and a
 wallet that recomputed a different one would believe nothing, read nothing,
 or be refused every signed read. So the oracle is GENERATED: this runs `cargo
 run -p edet-node --features serve --example attest_fixture` (and again with
-`sealed`, with `viewer` and with `recovery`, the digest a seed member signs to
-re-found a chain) and replaces (or, with `--check`, diffs) the block between
-the two banner comments in `attest.test.ts`, `sealed.test.ts`,
-`key-proof.test.ts` and `recovery.test.ts`.
+`sealed`, with `viewer`, with `recovery`, the digest a seed member signs to
+re-found a chain, and with `pass`, the pass `ui/wallet/src/lib/pass.ts`
+verifies as `crates/node/src/pass.rs` writes and refuses it) and replaces
+(or, with `--check`, diffs) the block between the two banner comments in
+`attest.test.ts`, `sealed.test.ts`, `key-proof.test.ts`, `recovery.test.ts`
+and `pass.test.ts`.
 
 Stdlib-only, like `tx-digest-fixture.py`.
 """
@@ -37,6 +39,7 @@ TARGETS = [
     (TESTS / "sealed.test.ts", ["sealed"]),
     (TESTS / "key-proof.test.ts", ["viewer"]),
     (TESTS / "recovery.test.ts", ["recovery"]),
+    (TESTS / "pass.test.ts", ["pass"]),
 ]
 
 BEGIN = "// --------------------------------- fixtures from the Rust implementation ----\n"

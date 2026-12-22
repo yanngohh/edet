@@ -32,6 +32,7 @@ fn contract_after_accept(seal_amounts: f64) -> (edet_state::State, edet_state::t
             amount: 30.0,
             maturity_epochs: 30,
             arb: None,
+            offline: None,
         },
         [1u8; 32],
         30,
@@ -39,7 +40,7 @@ fn contract_after_accept(seal_amounts: f64) -> (edet_state::State, edet_state::t
         60,
     )
     .expect("accept should succeed");
-    let c = st.contracts.values().next().cloned().expect("contract created");
+    let c = st.contracts.values().next().map(|c| (**c).clone()).expect("contract created");
     (st, c)
 }
 
@@ -308,6 +309,7 @@ fn the_allowance_a_member_reads_is_the_allowance_the_gate_grants() {
             amount: 100.0,
             maturity_epochs: 30,
             arb: None,
+            offline: None,
         },
         [21u8; 32],
         30,

@@ -345,6 +345,7 @@ export function dialStep(g: GovernedParamView, chainTerm?: number | null): DialS
     switch (g.key) {
         case 'RiskK':
         case 'SeedRate':
+        case 'PassLife':
             return { kind: 'free' };
         case 'SealAmounts':
             return { kind: 'switch' };
@@ -355,6 +356,7 @@ export function dialStep(g: GovernedParamView, chainTerm?: number | null): DialS
         case 'BondFraction':
         case 'SeatFraction':
         case 'StakeFraction':
+        case 'CoverWindow':
             return within(v / DIAL_STEP_FACTOR, v * DIAL_STEP_FACTOR);
         case 'CoverHorizon': {
             const lo = typeof chainTerm === 'number' && chainTerm > 0 ? Math.max(g.min, chainTerm) : g.min;

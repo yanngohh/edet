@@ -4,7 +4,9 @@
 //! account there and a guardian rotation keeps the address. A key a rotation
 //! takes the account off stays the account's for good (`Member.retired_keys`):
 //! it names the account, so nobody can seat it again and be paid in the
-//! account's name, and it signs nothing.
+//! account's name, and it signs nothing but the buyer's side of a purchase
+//! taken with no node answering on a pass read no later than the epoch the
+//! rotation was asked for in (`Member::signs_under_pass`).
 
 mod common;
 
@@ -120,6 +122,7 @@ fn a_retired_key_names_its_account_and_signs_nothing() {
         amount: 10.0,
         maturity_epochs: MATURITY,
         arb: None,
+        offline: None,
     };
     c.err(thief_sells, &[old, key(4)], ET_MEM_NOT_SIGNER);
     assert_eq!(c.st.members.len(), members, "nobody is seated with a retired key");
@@ -137,6 +140,7 @@ fn a_retired_key_names_its_account_and_signs_nothing() {
             amount: 10.0,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[fresh, key(4)],
     );
@@ -203,8 +207,14 @@ fn a_retired_key_bills_and_seats_nothing() {
     let (f1, f2) = (stranger_key(21), stranger_key(22));
     let before = footprint(&c, 1);
     let (members, applied) = (c.st.members.len(), c.st.applied_count());
-    let sale =
-        Tx::Sale { seller: Party::Key(f1), buyer: Party::Key(f2), amount: 1.0, maturity_epochs: MATURITY, arb: None };
+    let sale = Tx::Sale {
+        seller: Party::Key(f1),
+        buyer: Party::Key(f2),
+        amount: 1.0,
+        maturity_epochs: MATURITY,
+        arb: None,
+        offline: None,
+    };
     c.err(sale, &[f1, f2, old], ET_BOND_NO_PAYER);
     assert_eq!(footprint(&c, 1), before, "the retired key's account is billed, seated and stamped for nothing");
     assert_eq!(c.st.members.len(), members, "and no row is seated on its reach");
@@ -229,6 +239,7 @@ fn a_retired_key_cannot_sponsor_a_seat() {
         amount: 1.0,
         maturity_epochs: MATURITY,
         arb: None,
+        offline: None,
     };
     c.ok(sale, &[newcomer, key(4), old]);
     let seated = c.st.member_of_key(&newcomer).expect("the trade seated the newcomer");
@@ -264,6 +275,7 @@ fn a_retired_key_stamps_nothing() {
             amount: 1.0,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[key(2), key(3), old],
     );
@@ -558,4 +570,143 @@ fn the_proof_is_sixty_four_bytes_on_the_wire() {
     let mut short = json;
     short["SetConsensusKey"]["proof"].as_array_mut().unwrap().pop();
     assert!(serde_json::from_value::<Tx>(short).is_err(), "63 bytes are not a proof");
+}
+
+// ------------------------------------------------- a purchase under a pass --
+
+/// **A purchase as a wallet signs it with no node answering**: member
+/// `buyer` buys `amount` from member `seller` as an IOU from the start (an
+/// empty stretch where its count stands), under a pass read at `pass_epoch`.
+fn offline_sale(c: &Chain, seller: MemberId, buyer: MemberId, amount: f64, pass_epoch: u64) -> Tx {
+    let top = c.st.members[&buyer].count.top();
+    Tx::Sale {
+        seller: Party::Member(seller),
+        buyer: Party::Member(buyer),
+        amount,
+        maturity_epochs: MATURITY,
+        arb: None,
+        offline: Some(OfflineTerms { pass_epoch, stretch: Stretch { lo: top, hi: top } }),
+    }
+}
+
+/// **A purchase signed under a pass with the key a later rotation retired is
+/// booked.** Member 1 registers guardians 2 and 3 under the shortest window,
+/// is read a pass, and buys 80.00 from member 4 with no node answering,
+/// signing with the key it holds. In the same epoch its guardians ask to move
+/// it onto a new key; the window runs out and the rotation is finalized. Member
+/// 4 reaches a node in the last epoch the ledger takes the purchase in: the
+/// key the buyer signed with was the account's when its pass was read, so the
+/// purchase is booked and member 4 holds its IOU.
+///
+/// Fails today: a retired key signs nothing (`Member::has_key` reads the
+/// live keys alone), and the purchase is refused for want of the buyer's
+/// signature (`ET-MEM-003`).
+///
+/// Mutation that bites: read the buyer's live keys alone in
+/// `apply::signs_as_buyer`; the purchase is refused `ET-MEM-003`.
+#[test]
+fn a_purchase_signed_under_a_pass_with_a_key_a_later_rotation_retired_is_booked() {
+    let mut c = Chain::founded(1, 4);
+    for m in 1..=4 {
+        c.back(0, m, SEED);
+    }
+    let (old, fresh) = (key(1), stranger_key(9));
+    c.ok(Tx::RegisterGuardians { member: 1, guardians: vec![2, 3], threshold: 2, veto_window_epochs: 30 }, &[old]);
+    let pass_epoch = c.st.epoch;
+    let last = pass_epoch + edet_state::count::OFFLINE_WINDOW_EPOCHS;
+    let tx = offline_sale(&c, 4, 1, 80.0, pass_epoch);
+    let held = c.tx_id();
+    c.ok(Tx::RotateRequest { member: 1, new_keys: vec![fresh] }, &[key(2), key(3), fresh]);
+    c.goto(pass_epoch + 30);
+    c.ok(Tx::RotateFinalize { member: 1 }, &[]);
+    assert_eq!(c.st.members[&1].retired_keys, vec![old], "fixture: the key the buyer signed with is retired");
+
+    c.goto(last);
+    let row = c.st.next_contract;
+    assert_eq!(c.apply_raw(tx, held, last, &[old, key(4)]), Ok(()), "booked in the last epoch of its window");
+    let r = &c.st.contracts[&row];
+    assert_eq!((r.debtor, r.creditor, r.uncovered), (1, 4, State::to_minor(80.0)), "the seller holds its IOU");
+}
+
+/// **A retired key signs no purchase but the one its pass covers.** As above,
+/// member 1's key is retired by a rotation its guardians asked for in the
+/// epoch its pass was read. Whoever still holds the key, the thief a rotation
+/// answers, cannot use it for anything else: an offline purchase naming a pass
+/// read after the rotation was asked for, an online purchase, and a sale with
+/// the account as seller are all refused for want of the account's signature
+/// (`ET-MEM-003`), and the block rule says so too.
+///
+/// Mutation that bites: drop the clause on the pass's epoch in
+/// `Member::signs_under_pass`; the purchase under the later pass is booked.
+#[test]
+fn a_retired_key_signs_no_purchase_but_the_one_its_pass_covers() {
+    let mut c = Chain::founded(1, 4);
+    for m in 1..=4 {
+        c.back(0, m, SEED);
+    }
+    let (old, fresh) = (key(1), stranger_key(9));
+    c.ok(Tx::RegisterGuardians { member: 1, guardians: vec![2, 3], threshold: 2, veto_window_epochs: 30 }, &[old]);
+    let asked = c.st.epoch;
+    c.ok(Tx::RotateRequest { member: 1, new_keys: vec![fresh] }, &[key(2), key(3), fresh]);
+    c.goto(asked + 30);
+    c.ok(Tx::RotateFinalize { member: 1 }, &[]);
+    let opened = c.st.members[&1]
+        .last_rotation
+        .as_ref()
+        .map(|r| (r.opened_epoch, r.retired.clone()));
+    assert_eq!(opened, Some((asked, vec![old])), "the rotation is kept with the keys it retired");
+
+    // Each offline one carried no longer than an offline purchase may be, so
+    // that the window is not the reason it is refused.
+    let sent = |c: &mut Chain, tx: Tx, pass_epoch: u64| {
+        let id = c.tx_id();
+        c.apply_raw(tx, id, pass_epoch + edet_state::count::OFFLINE_WINDOW_EPOCHS, &[old, key(4)])
+    };
+    let later = offline_sale(&c, 4, 1, 80.0, asked + 1);
+    assert!(!edet_state::authorises(&c.st, &later, &[old, key(4)]), "the block rule refuses it");
+    assert_eq!(sent(&mut c, later, asked + 1), Err(Error(ET_MEM_NOT_SIGNER)));
+    let online = Tx::Sale {
+        seller: Party::Member(4),
+        buyer: Party::Member(1),
+        amount: 80.0,
+        maturity_epochs: MATURITY,
+        arb: None,
+        offline: None,
+    };
+    c.err(online, &[old, key(4)], ET_MEM_NOT_SIGNER);
+    let selling = offline_sale(&c, 1, 4, 80.0, asked);
+    assert_eq!(sent(&mut c, selling, asked), Err(Error(ET_MEM_NOT_SIGNER)));
+    let covered = offline_sale(&c, 4, 1, 80.0, asked);
+    assert!(edet_state::authorises(&c.st, &covered, &[old, key(4)]), "the one its pass covers");
+}
+
+/// **The audit holds a last rotation to the account it moved**: asked for no
+/// later than the epoch the ledger stands at, and naming only keys the
+/// account retired.
+///
+/// Mutation that bites: drop the `last_rotation` clause from
+/// `invariants::wait_row`; both doctored states pass the audit.
+#[test]
+fn the_audit_holds_a_last_rotation_to_the_keys_its_account_retired() {
+    let mut c = Chain::founded(1, 3);
+    for m in 1..=3 {
+        c.back(0, m, SEED);
+    }
+    rotate(&mut c, 1, key(1), [2, 3], stranger_key(9));
+    audit(&c.st).expect("a rotation audits clean");
+
+    let mut st = c.st.clone();
+    st.members
+        .get_mut(&1)
+        .unwrap()
+        .last_rotation
+        .as_mut()
+        .unwrap()
+        .retired
+        .push(key(2));
+    assert!(audit(&st).is_err(), "a key the account never retired");
+
+    let mut st = c.st.clone();
+    st.members.get_mut(&1).unwrap().last_rotation.as_mut().unwrap().opened_epoch = st.epoch + 1;
+    assert!(audit(&st).is_err(), "a rotation asked for in the future");
 }

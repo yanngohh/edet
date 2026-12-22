@@ -25,8 +25,8 @@
     import { currentActorId } from '../../lib/actors';
     import { memberName } from '../../lib/display';
     import { epochDate } from '../../lib/epoch';
-    import { canExtend, counterpartyOf, extendProblem, latestDueDate } from '../../lib/extend';
-    import { contractsList, networkView } from '../../lib/node';
+    import { canExtend, counterpartyOf, extendBlocker, extendProblem, latestDueDate } from '../../lib/extend';
+    import { contractsList, membersList, networkView } from '../../lib/node';
     import { rejectionMessage, send } from '../../lib/submit';
 
     /** The contract to extend. */
@@ -42,8 +42,12 @@
     $: me = $currentActorId;
     $: epoch = $networkView?.epoch;
     $: contract = $contractsList.find((c) => c.id === id) ?? null;
-    $: open = contract !== null && epoch !== undefined && canExtend(contract, me, epoch);
     $: other = contract === null ? null : counterpartyOf(contract, me);
+    $: otherStatus = other === null ? undefined : $membersList.find((m) => m.id === other)?.status;
+    $: open = contract !== null && epoch !== undefined && canExtend(contract, me, epoch, otherStatus);
+    // Said to the debtor, whose payments it names; a creditor whose debtor has
+    // left reads the plain sentence.
+    $: left = contract !== null && contract.debtor === me && extendBlocker(contract, me, otherStatus) === 'left';
 
     // The days follow the chain's term until the member types their own, and
     // a field they empty stays empty.
@@ -52,7 +56,7 @@
     $: newMaturity = contract !== null && Number.isInteger(days) && days >= 1 ? contract.maturity_epoch + days : null;
     $: problem =
         contract !== null && epoch !== undefined && newMaturity !== null
-            ? extendProblem(contract, me, epoch, newMaturity)
+            ? extendProblem(contract, me, epoch, newMaturity, otherStatus)
             : null;
     $: newDate = newMaturity !== null && problem === null ? $epochDate(newMaturity) : null;
     // The plan the bond is quoted on: the variant prices it, not the date.
@@ -119,7 +123,16 @@
             </Button>
         </SigningRow>
     {:else if epoch !== undefined}
-        <p class="note">{$_('extend.gone', { default: 'This contract can no longer be extended.' })}</p>
+        {#if left}
+            <p class="note">
+                {$_('extend.left', {
+                    values: { name: $memberName(other) },
+                    default: `${$memberName(other)} has left the community: what you pay on this IOU goes to the reserve now, and nobody who would lose by a later date is left to agree to one.`,
+                })}
+            </p>
+        {:else}
+            <p class="note">{$_('extend.gone', { default: 'This contract can no longer be extended.' })}</p>
+        {/if}
         <div class="button-stack">
             <Button variant="outlined" onclick={() => dispatch('close')}>
                 <Label>{$_('common.back', { default: 'Back' })}</Label>

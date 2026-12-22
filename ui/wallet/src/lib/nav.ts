@@ -11,7 +11,9 @@
  * changes; everybody else reads it inside Community — the proposals and the
  * governed constants, with no assent offered. A proposal stays open to them
  * there: a seed amendment is how an institution outside the seed asks to be
- * admitted.
+ * admitted. Node is the node this computer runs, listed after Network only
+ * where one is set up here (`nodeHost.ts::nodeSectionShown`): what it shows
+ * is that node, not the network.
  *
  * The ids key the locale strings and the tour (`app.sections.<id>`), so they
  * never renumber; the render order is this list's.
@@ -34,6 +36,7 @@ export const SECTION = {
     requests: 11,
     network: 12,
     help: 13,
+    node: 14,
 } as const;
 
 /**
@@ -71,8 +74,9 @@ export function governsFromDrawer(role: Role): boolean {
     return role.seedMember || role.validator;
 }
 
-/** The drawer, in render order. */
-export function drawerSections(role: Role): number[] {
+/** The drawer, in render order. `nodeHere`: a node is set up on this
+ *  computer (`nodeHost.ts::nodeHere`). */
+export function drawerSections(role: Role, nodeHere = false): number[] {
     const list: number[] = [
         SECTION.wallet,
         SECTION.requests,
@@ -83,6 +87,8 @@ export function drawerSections(role: Role): number[] {
         SECTION.support,
     ];
     if (governsFromDrawer(role)) list.push(SECTION.governance);
-    list.push(SECTION.network, SECTION.settings, SECTION.help);
+    list.push(SECTION.network);
+    if (nodeHere) list.push(SECTION.node);
+    list.push(SECTION.settings, SECTION.help);
     return list;
 }

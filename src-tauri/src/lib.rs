@@ -1,9 +1,12 @@
 //! edet desktop/mobile client.
 //!
-//! A signing client, and nothing more. It holds the member's keys, signs
-//! with them, and reads and submits over the HTTP surface of an `edet-node`
-//! chosen by the member (`ui/wallet/src/lib/networks.ts`). It runs no consensus and
-//! stores no ledger.
+//! A signing client. It holds the member's keys, signs with them, and reads
+//! and submits over the HTTP surface of an `edet-node` chosen by the member
+//! (`ui/wallet/src/lib/networks.ts`). It runs no consensus and stores no
+//! ledger. On a Linux desktop it also watches a node its member runs there as
+//! a systemd service, and starts and stops that service (`node_host`): the
+//! node stays a program of its own, which the service runs with the app
+//! closed.
 //!
 //! **It embeds no node, and that is the decision worth knowing about.** A
 //! handset is a poor validator — the process is reclaimed when the task is
@@ -17,9 +20,12 @@
 //!
 //! What is left here is what only the platform can do: custody of the
 //! identity-vault device key, in the OS keychain (desktop/iOS) or the Android
-//! Keystore. Everything else the client needs is HTTP, and the node applies
-//! the same viewer rules to it that it applies to a browser
-//! (`serve::auth::Viewer`), so this transport has no rule of its own.
+//! Keystore; keeping the app running in background mode; and, on a Linux
+//! desktop, the service of a node its member runs beside it, which is read
+//! and started and stopped, never embedded (`node_host`). Everything the
+//! client needs of a ledger is HTTP, and the node applies the same viewer
+//! rules to it that it applies to a browser (`serve::auth::Viewer`), so this
+//! transport has no rule of its own.
 //!
 //! Trusting one remote node is not the deal: `views::head` publishes the
 //! state commitment so a client can put the same question to several nodes
@@ -31,6 +37,7 @@ mod android_background;
 #[cfg(target_os = "android")]
 mod android_keystore;
 mod background;
+mod node_host;
 
 // --- OS keychain: custody of the identity-vault device key -----------------
 // The UI's vault (ui/wallet/src/common/vault.ts) encrypts the Ed25519 secret ring with
@@ -213,6 +220,145 @@ async fn background_secure_window(app: tauri::AppHandle, on: bool) -> Result<(),
     background::secure_window(&app, on)
 }
 
+// --- the node on this computer: watched, started and stopped through its service ---
+// The member names a systemd service in Settings; everything else is read off
+// that service (`node_host`'s doc comment lists every read and act). Linux
+// only: elsewhere `node_supported` answers false, the wallet offers none of it,
+// and every other command refuses.
+
+#[cfg(not(target_os = "linux"))]
+const NODE_UNSUPPORTED: &str = "unsupported: the node is watched through systemd, on Linux only";
+
+/// The service the member named, or a refusal the wallet reads as none set up.
+#[cfg(target_os = "linux")]
+fn node_configured(app: &tauri::AppHandle) -> Result<node_host::HostConfig, String> {
+    node_host::load(app).ok_or_else(|| "none: no node is set up on this computer".to_string())
+}
+
+/// Run a node read or act off the async executor: each waits on a program or
+/// a socket.
+#[cfg(target_os = "linux")]
+async fn node_blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(work).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn node_supported() -> bool {
+    cfg!(target_os = "linux")
+}
+
+#[tauri::command]
+async fn node_config(app: tauri::AppHandle) -> Result<Option<node_host::HostConfig>, String> {
+    #[cfg(target_os = "linux")]
+    {
+        Ok(node_host::load(&app))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = app;
+        Err(NODE_UNSUPPORTED.into())
+    }
+}
+
+#[tauri::command]
+async fn node_set(app: tauri::AppHandle, unit: String, scope: String) -> Result<node_host::Setup, String> {
+    #[cfg(target_os = "linux")]
+    {
+        node_blocking(move || node_host::set_up(&app, unit, scope)).await
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (app, unit, scope);
+        Err(NODE_UNSUPPORTED.into())
+    }
+}
+
+#[tauri::command]
+async fn node_forget(app: tauri::AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        node_host::forget(&app)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = app;
+        Err(NODE_UNSUPPORTED.into())
+    }
+}
+
+#[tauri::command]
+async fn node_read(app: tauri::AppHandle) -> Result<node_host::Reading, String> {
+    #[cfg(target_os = "linux")]
+    {
+        let config = node_configured(&app)?;
+        node_blocking(move || Ok(node_host::read(&config))).await
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = app;
+        Err(NODE_UNSUPPORTED.into())
+    }
+}
+
+#[tauri::command]
+async fn node_log(app: tauri::AppHandle, lines: u32) -> Result<node_host::LogLines, String> {
+    #[cfg(target_os = "linux")]
+    {
+        let config = node_configured(&app)?;
+        let lines = usize::try_from(lines).unwrap_or(usize::MAX).min(node_host::MAX_LOG_LINES);
+        node_blocking(move || node_host::log(&config, lines)).await
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (app, lines);
+        Err(NODE_UNSUPPORTED.into())
+    }
+}
+
+#[tauri::command]
+async fn node_halts(app: tauri::AppHandle) -> Result<node_host::LogLines, String> {
+    #[cfg(target_os = "linux")]
+    {
+        let config = node_configured(&app)?;
+        node_blocking(move || node_host::halts(&config)).await
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = app;
+        Err(NODE_UNSUPPORTED.into())
+    }
+}
+
+#[tauri::command]
+async fn node_start(app: tauri::AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        let config = node_configured(&app)?;
+        node_blocking(move || node_host::act(&config, node_host::Act::Start)).await
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = app;
+        Err(NODE_UNSUPPORTED.into())
+    }
+}
+
+#[tauri::command]
+async fn node_stop(app: tauri::AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        let config = node_configured(&app)?;
+        node_blocking(move || node_host::act(&config, node_host::Act::Stop)).await
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = app;
+        Err(NODE_UNSUPPORTED.into())
+    }
+}
+
 // Required by Tauri on mobile: Android (and iOS) launch straight into the
 // native library via JNI rather than through `main.rs`'s `fn main`, so
 // `run()` needs to be marked as the mobile entry point. This is the one bit
@@ -274,9 +420,10 @@ pub fn run() {
             }
             Ok(())
         })
-        // Custody only. Every read and every submit is HTTP now, against the
-        // node the member picked — the same routes, and the same viewer
-        // rules, the browser client uses.
+        // Custody, background mode and the node on this computer. Every read
+        // and every submit of the ledger is HTTP, against the node the member
+        // picked — the same routes, and the same viewer rules, the browser
+        // client uses.
         .invoke_handler(tauri::generate_handler![
             keychain_get_device_key,
             keychain_set_device_key,
@@ -288,7 +435,16 @@ pub fn run() {
             background_battery_optimised,
             background_system_insets,
             background_open_battery_settings,
-            background_secure_window
+            background_secure_window,
+            node_supported,
+            node_config,
+            node_set,
+            node_forget,
+            node_read,
+            node_log,
+            node_halts,
+            node_start,
+            node_stop
         ])
         .run(tauri::generate_context!())
         .expect("error while running the edet client");

@@ -554,6 +554,7 @@ pub fn pays_first(world: &World, viewer: Option<MemberId>, tx: &Value, booked: O
     let mut rows: Vec<&edet_state::types::Contract> = st
         .contracts
         .values()
+        .map(|c| &**c)
         .filter(|c| c.debtor == me && c.outstanding > 0)
         .filter(|c| matches!(c.status, ContractStatus::Active | ContractStatus::Expired))
         .collect();

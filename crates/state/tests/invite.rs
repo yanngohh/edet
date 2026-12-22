@@ -29,7 +29,14 @@ use edet_state::types::*;
 fn invite(c: &mut Chain, inviter: MemberId, k: Key, amount: f64) -> (MemberId, ContractId) {
     let row = c.st.next_contract;
     c.ok(
-        Tx::Sale { seller: Party::Member(inviter), buyer: Party::Key(k), amount, maturity_epochs: MATURITY, arb: None },
+        Tx::Sale {
+            seller: Party::Member(inviter),
+            buyer: Party::Key(k),
+            amount,
+            maturity_epochs: MATURITY,
+            arb: None,
+            offline: None,
+        },
         &[k, key(inviter as usize)],
     );
     (c.st.key_index[&k], row)
@@ -57,6 +64,7 @@ fn spend(c: &mut Chain, buyer: (MemberId, Key), seller: (MemberId, Key), amount:
             amount,
             maturity_epochs: 0,
             arb: None,
+            offline: None,
         },
         &[seller.1, buyer.1],
     );
@@ -134,6 +142,7 @@ fn the_invitation_is_the_one_purchase_an_inviter_stands_behind() {
             amount: 50.0,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[key(1), stranger_key(1)],
     );
@@ -154,6 +163,7 @@ fn the_invitation_is_the_one_purchase_an_inviter_stands_behind() {
             amount: 80.0,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[key(3), stranger_key(1)],
     );
@@ -169,6 +179,7 @@ fn the_invitation_is_the_one_purchase_an_inviter_stands_behind() {
             amount: 100.0,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[stranger_key(2), key(3)],
     );
@@ -313,6 +324,7 @@ fn the_levy_lends_an_inviter_the_leg_it_lets_fall_due_and_its_sales_pay_it_back(
     assert_eq!(owed_back(&c, 1), 300.0, "and the inviter owes it back");
     assert_eq!(c.st.members[&1].rep.open_default, State::to_minor(300.0), "a defaulter on its own record");
     assert_eq!(edet_state::bond::free_remaining(&c.st, 1), 0, "its allowance withheld as any defaulter's");
+    c.ask_to_leave(1, &[key(1)]);
     c.err(Tx::Exit { member: 1 }, &[key(1)], ET_LIF_OUTSTANDING_DEBT);
     assert_eq!(c.st.members[&2].levied, State::to_minor(300.0), "lent from the honest seller's negative debt");
     assert_eq!(c.st.members[&2].pos, 0);
@@ -322,7 +334,14 @@ fn the_levy_lends_an_inviter_the_leg_it_lets_fall_due_and_its_sales_pay_it_back(
 
     // The inviter sells, and its receipt pays the holder back.
     c.ok(
-        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(3), amount: 300.0, maturity_epochs: 300, arb: None },
+        Tx::Sale {
+            seller: Party::Member(1),
+            buyer: Party::Member(3),
+            amount: 300.0,
+            maturity_epochs: 300,
+            arb: None,
+            offline: None,
+        },
         &[key(1), key(3)],
     );
     assert_eq!(owed_back(&c, 1), 0.0, "the inviter's sale paid the levy back");
@@ -367,6 +386,7 @@ fn an_inviter_minting_invitees_draws_its_own_capacity_once() {
             amount: 500.0,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         };
         match c.apply(tx, &[nk, key(1)]) {
             Ok(()) => {}
@@ -439,6 +459,7 @@ fn spend_on_term(c: &mut Chain, buyer: MemberId, seller: MemberId, amount: f64) 
             amount,
             maturity_epochs: 300,
             arb: None,
+            offline: None,
         },
         &[key(seller as usize), key(buyer as usize)],
     );
@@ -467,6 +488,7 @@ fn an_inviter_standing_behind_an_open_invitation_cannot_exit() {
     // Refused with the book's index rebuilt and with the pass that left it
     // stale just before (`apply` rebuilds it ahead of the transition; the walk
     // of the rows is probed in `apply::min_validators_tests`).
+    c.ask_to_leave(1, &[key(1)]);
     for indexed in [false, true] {
         if indexed {
             c.st.contracts.reindex();

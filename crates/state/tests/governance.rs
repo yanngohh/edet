@@ -58,6 +58,8 @@ fn constants(c: &Chain) -> Vec<u64> {
         ParamKey::FadeTerms,
         ParamKey::SeatFraction,
         ParamKey::StakeFraction,
+        ParamKey::PassLife,
+        ParamKey::CoverWindow,
     ]
     .into_iter()
     .map(|k| c.st.params.get(k).to_bits())
@@ -893,10 +895,12 @@ mod final_review_governance {
         assert_eq!(State::default().params.min_validators, 1, "the dev chain founds at one");
 
         // Five validators: the ordinary member may leave.
+        c.ask_to_leave(4, &[key(4)]);
         c.ok(Tx::Exit { member: 4 }, &[key(4)]);
         assert_eq!(c.st.validators.len(), 4);
         // At the floor nobody may — not by exit, not by vote, not by suspension.
         c.ok(Tx::DeclareSeed { member: 0, seed: 0.0 }, &[key(0)]);
+        c.ask_to_leave(0, &[key(0)]);
         c.err(Tx::Exit { member: 0 }, &[key(0)], ET_VAL_LAST_VALIDATOR);
 
         let pid = c.st.next_proposal;
@@ -2026,6 +2030,7 @@ fn a_suspended_founders_vote_does_not_lapse_and_reinstatement_restarts_its_windo
             amount: 3_000.0,
             maturity_epochs: 364,
             arb: None,
+            offline: None,
         },
         &[key(a as usize), key(x as usize)],
     );
@@ -2052,7 +2057,14 @@ fn a_suspended_founders_vote_does_not_lapse_and_reinstatement_restarts_its_windo
     assert!(!c.st.proposals[&back].enacted, "D's own assent is admitted, and alone carries nothing");
     // X repays, so no default lands on D before the rest of the scene.
     c.ok(
-        Tx::Sale { seller: Party::Member(x), buyer: Party::Member(a), amount: 3_000.0, maturity_epochs: 0, arb: None },
+        Tx::Sale {
+            seller: Party::Member(x),
+            buyer: Party::Member(a),
+            amount: 3_000.0,
+            maturity_epochs: 0,
+            arb: None,
+            offline: None,
+        },
         &[key(a as usize), key(x as usize)],
     );
     assert_eq!(c.st.contracts[&claim].outstanding, 0, "the claim is paid");

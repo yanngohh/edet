@@ -74,8 +74,9 @@ A purchase pays the seller at once, finding the means in this order:
   \item \textbf{The buyer's negative debt}, newest part first, so the part stamped first stays
         with whoever has kept it longest (\S\ref{sec:lapse}).
   \item \textbf{Cover}, as far as the buyer's capacity carries at a maturity inside the cover
-        horizon (\S\ref{sec:recourse}): a debt $c$ the buyer owes the community at the term
-        it signed, reserved (Definition~\ref{def:reservation}), and paid to the seller as
+        horizon (\S\ref{sec:recourse}) and, for a purchase made with no node answering, within
+        the stretch of its count it claims (\S\ref{sec:count}): a debt $c$ the buyer owes the community at the term it
+        signed, reserved (Definition~\ref{def:reservation}), and paid to the seller as
         negative debt created now. \textbf{Cover is priced by nothing}: the buyer owes what
         the parties agreed and the seller is paid it whole, whatever the term.
   \item \textbf{An IOU} the seller holds on the buyer for the rest, due on the same date:
@@ -107,6 +108,63 @@ negative debt may name no term. Any other names at least the community's term,
 $\kConstMinMaturityEpochs$ epochs unless its founders chose another (\S\ref{sec:lapse}). A
 repayment in kind or a free payment down writes no row of its own, since such a row would be
 bounded per row paid, never per member.
+
+\subsection{The count}
+\label{sec:count}
+
+A purchase is still made with no node answering. A seller can check a \emph{pass} without a
+node: a validator's signature, on the member's own read, that it is active and not leaving, its
+keys (none while a rotation of them waits, nor while its row waits to be retired), its count's
+recorded top and the ceiling a stretch may reach from there, good for the pass life,
+$\kConstPassLifeEpochs$ epochs at genesis and governed up to $\kConstMaxPassLifeEpochs$.
+\textbf{The ledger verifies no pass}, and no governed figure limits the amount.
+
+A member's \emph{count} is the running total of the cover it has promised with no node
+answering. A purchase made so signs a \emph{stretch} $(lo, hi]$ of it, from where the buyer's
+client stands to as far as it expects cover, and the epoch $e$ of the pass its seller checked.
+It names a window ending at most $\kConstMaxTxLifetimeEpochs$ epochs past $e$, a term in range
+even where it books nothing (what it books turns on what the buyer spends after the pass), no
+party without a row, and \textbf{no panel}: its buyer has no arbitration remedy on it
+(\S\ref{sec:recourse}). Each refusal is read before any member's row, so the seller's client
+sees it before anything is handed over. Ordered inside its \emph{cover window}, by
+$e + W$ with $W$ governed ($\kConstCoverWindowEpochs$ epochs at genesis, from
+$\kConstMaxPassLifeEpochs$ to $\kConstMaxTxLifetimeEpochs$), its cover in step~3 is
+\[
+  c = \min\bigl(r,\ \mathit{free}(lo, hi],\ (\mathit{room} - \mathit{held}(f, lo))^{+}\bigr),
+\]
+with $r$ what the netting and the buyer's balance leave, $\mathit{free}$ the part of the stretch
+no recorded stretch claims, $\mathit{room}$ what the buyer's capacity carries, and
+$\mathit{held}(f, lo)$ the unclaimed part of the count between the floor $f$ and $lo$, which the
+buyer's earlier offline promises, not yet ordered, may still need; the ledger records the
+stretch's free part with $e$. Past the cover window, or from below $f$, it is booked as an IOU
+and records nothing; it is never refused for it. \textbf{The count orders a member's offline
+promises among themselves}: the seller promised first keeps the cover whichever purchase reaches
+the ledger first, a stretch signed empty stays an IOU, and a stretch over one recorded draws
+only its free part (\texttt{tests/count.rs}). The floor $f$ is the end of the highest recorded
+stretch whose cover window has passed: for a single device that signs its stretches in the
+order of its count, every point below $f$ no recorded stretch claims belongs to a promise past
+its own window, so what a pass promised is released with no act by anyone, and is never held
+back from a purchase made online or from another member. A promise below a recorded one that
+never arrives is held from the member's later offline stretches until the one above it leaves
+its window, which may be later than $W$ after its own pass.
+
+\textbf{A purchase made with a node answering signs no count} and draws cover first come, as
+between debtors (Remark~\ref{rem:order}): a stretch that finds less capacity than it claims is
+booked as far as it reaches, the rest an IOU, and no IOU is covered once booked. So a buyer, or
+its own other device, may spend online the cover an offline seller expected, and that seller
+holds an IOU; and a client restored from its phrase, or a second device, needs no wait, and
+draws only what no recorded stretch claims. \textbf{The ledger sanctions nobody} for either:
+suspension is the community's vote (\S\ref{sec:governance}). A purchase whose buyer a vote
+suspended after its pass is booked with no cover, so the seller keeps its claim, provided it
+pays the write's bond as for any purchase: with no budget of its own it is refused at the gate
+until it has one or the window ends. A repayment in kind records nothing of the count, a corridor
+row's purchases are capped by none, and an award is paid outside it (\S\ref{sec:recourse}). An
+exit waits an epoch past the longest window, $\kConstMaxTxLifetimeEpochs+1$ epochs, signed no
+pass meanwhile (\S\ref{sec:model}); so does an active row found empty before it is retired. A
+key a rotation retires still signs the buyer's side of a purchase under a pass read no later than
+the epoch the rotation was asked for in, the one place a retired key signs, and no pass is signed
+while a rotation waits. A stretch in flight across a re-denomination claims a figure in the old
+unit.
 
 \subsection{Paying a debt}
 \label{sec:settlement}

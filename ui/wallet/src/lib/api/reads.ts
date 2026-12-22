@@ -9,7 +9,9 @@ import type { KeyProof } from "../viewer";
 import { proofCredential, read, readPublic } from "./transport";
 import type { ContractView, MemberDetail, MemberSummary, NetworkView, ParamsView, ProposalsView, ValidatorsView, WhoisResult } from "./views";
 
-export const network = (base: string) => readPublic<NetworkView>(base, "/network");
+/** `timeoutMs`: a deadline, for a caller outside the poll that must not be
+ *  held by a node that never answers (`node.ts::primeViewerChain`). */
+export const network = (base: string, timeoutMs?: number) => readPublic<NetworkView>(base, "/network", timeoutMs);
 
 /** What a node last said it left out of a list, or `null` if it left nothing out. */
 export interface Truncation {
@@ -118,11 +120,11 @@ export const networkValidators = (base: string) => readPublic<ValidatorsView>(ba
 
 export const proposals = (base: string) => read<ProposalsView>(base, "/proposals");
 
-export function whois(base: string, keyHex: string, proof?: KeyProof): Promise<WhoisResult> {
+export function whois(base: string, keyHex: string, proof?: KeyProof, timeoutMs?: number): Promise<WhoisResult> {
     // `keyHex` in the PATH is the NEEDLE; the credential carries the CALLER.
     // A member resolving a counterparty proves their own key, not the one
     // they are asking about — and passing `proof` explicitly is what lets
     // onboarding present a proof over a key whose member id it does not yet
-    // know.
-    return read<WhoisResult>(base, `/whois/${keyHex}`, proof ? proofCredential(proof) : undefined);
+    // know. `timeoutMs` bounds it, for the check the first screen waits on.
+    return read<WhoisResult>(base, `/whois/${keyHex}`, proof ? proofCredential(proof) : undefined, timeoutMs);
 }

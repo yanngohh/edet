@@ -38,7 +38,7 @@
 
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use edet_node::block::{counter_nonce, dev_secret, hex32, pubkey_of, sign_tx, state_hash, SignedTx, DEV_CHAIN_ID};
 use edet_node::engine_node::{genesis_state, write_solo_home_on, EdetGenesis};
@@ -48,7 +48,7 @@ use edet_swarm::driver::{Audit, Driver};
 use edet_swarm::intent::Outcome;
 
 mod common;
-use common::{await_epoch_settled, await_health};
+use common::{await_epoch_settled, await_health, height_at, Patience};
 
 const CLIENT_PORT: u16 = 7471;
 const CONSENSUS_PORT: usize = 28921;
@@ -57,11 +57,9 @@ const METRICS_PORT: &str = "29571";
 /// `DEV_SEED`.
 const EXTRA_MEMBERS: usize = 5;
 
-/// Liveness budgets, for the reason `malachite_http` gives: a loaded box
-/// multiplies every consensus round, and a timeout must say "consensus did not
-/// make progress" rather than "the machine was busy".
-const CATCHUP_BUDGET: Duration = Duration::from_secs(240);
-const COMMIT_BUDGET: Duration = Duration::from_secs(60);
+/// How long one commit is waited for, as `Patience::within` counts: seconds
+/// and blocks both.
+const COMMIT_BUDGET: u64 = 60;
 
 struct Node(Option<Child>);
 
@@ -109,7 +107,7 @@ async fn post_tx(client: &reqwest::Client, stx: &SignedTx) -> serde_json::Value 
 
 /// Poll `/tx/outcome/<hash>` until the node reports a COMMIT outcome.
 async fn await_outcome(client: &reqwest::Client, hash: &str) -> String {
-    let start = Instant::now();
+    let mut patience = Patience::within(COMMIT_BUDGET);
     loop {
         // As founder 0, a validator of the dev chain: an outcome is told to the
         // ones who signed it and to validators (`views::tx_outcome`).
@@ -119,7 +117,9 @@ async fn await_outcome(client: &reqwest::Client, hash: &str) -> String {
             Some("rejected") => return format!("rejected: {}", v.get("code").and_then(|c| c.as_str()).unwrap_or("?")),
             _ => {}
         }
-        assert!(start.elapsed() <= COMMIT_BUDGET, "no committed outcome for {hash} within {COMMIT_BUDGET:?}");
+        if let Some(why) = patience.spent(&[height_at(client, CLIENT_PORT).await]) {
+            panic!("no committed outcome for {hash}: {why}");
+        }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 }
@@ -155,11 +155,11 @@ async fn the_driver_and_a_real_node_apply_the_same_scenario_the_same_way() {
     ));
 
     let client = common::client();
-    await_health(&client, &[CLIENT_PORT], Duration::from_secs(30)).await;
+    await_health(&client, &[CLIENT_PORT]).await;
     // **Before any window is computed.** A fresh chain climbs ten thousand
     // epochs a block until its clock catches up, and a window computed before
     // that is already expired when the proposer includes it.
-    let epoch = await_epoch_settled(&client, CLIENT_PORT, CATCHUP_BUDGET).await;
+    let epoch = await_epoch_settled(&client, CLIENT_PORT).await;
     let not_after = epoch + edet_kernel::constants::MAX_TX_LIFETIME_EPOCHS;
 
     // --- the node -----------------------------------------------------------

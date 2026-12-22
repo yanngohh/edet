@@ -19,11 +19,12 @@
     import Explain from '../../components/Explain.svelte';
     import ConfirmMark from '../../components/ConfirmMark.svelte';
     import { confirmMember, type Confirmation } from '../../lib/confirm';
-    import { contractsList, myMember as ownRecord, networkView, pendingView } from '../../lib/node';
+    import { contractsList, membersList, myMember as ownRecord, networkView, pendingView } from '../../lib/node';
     import { currentActorId } from '../../lib/actors';
     import { epochDate } from '../../lib/epoch';
     import { behindAmount, dueNow, ownLeg, ownLentLeg, ownPartlyLentLeg, owedToWhom } from '../../lib/due';
-    import { canExtend, extensionWaiting } from '../../lib/extend';
+    import { memberName } from '../../lib/display';
+    import { canExtend, counterpartyOf, extendBlocker, extensionWaiting } from '../../lib/extend';
     import { formatNumber } from '../../common/functions';
     import type { ContractView } from '../../lib/api';
 
@@ -35,6 +36,12 @@
 
     $: me = $currentActorId;
     $: epoch = $networkView?.epoch;
+    /** The other party of a row, and its status as the member list serves it. */
+    $: otherOf = (c: ContractView) => counterpartyOf(c, me);
+    $: statusOf = (c: ContractView) => {
+        const other = otherOf(c);
+        return other === null ? undefined : $membersList.find((m) => m.id === other)?.status;
+    };
     $: mine = me === null ? [] : $contractsList.filter((c) => c.debtor === me).sort((a, b) => b.id - a.id);
     $: open = mine.filter((c) => c.status === 'active' || c.status === 'expired');
     $: closed = mine.filter((c) => c.status !== 'active' && c.status !== 'expired');
@@ -172,11 +179,18 @@
                     {#if hints.indexOf(hints[i]) === i}
                         <p class="payback-hint" class:cure={c.status === 'expired'}>{hints[i]}</p>
                     {/if}
-                    {#if epoch !== undefined && canExtend(c, me, epoch) && extensionWaiting(c, requests)}
+                    {#if epoch !== undefined && canExtend(c, me, epoch, statusOf(c)) && extensionWaiting(c, requests)}
                         <p class="extend-waiting">
                             {$_('extend.waiting', { default: 'An extension is waiting for a signature.' })}
                         </p>
-                    {:else if epoch !== undefined && canExtend(c, me, epoch)}
+                    {:else if epoch !== undefined && extendBlocker(c, me, statusOf(c)) === 'left'}
+                        <p class="extend-waiting">
+                            {$_('extend.left', {
+                                values: { name: $memberName(otherOf(c)) },
+                                default: `${$memberName(otherOf(c))} has left the community: what you pay on this IOU goes to the reserve now, and nobody who would lose by a later date is left to agree to one.`,
+                            })}
+                        </p>
+                    {:else if epoch !== undefined && canExtend(c, me, epoch, statusOf(c))}
                         <div class="actions">
                             <Button variant="outlined" onclick={() => (extending = c.id)}>
                                 <Label>{$_('extend.action', { default: 'Extend' })}</Label>

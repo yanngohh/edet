@@ -92,9 +92,9 @@ pub(crate) fn client_router_with(node: Arc<Node>, limits: &super::ListenerLimits
 ///
 /// The height is read BEFORE the handler runs, so it is a lower bound on the
 /// state the body was read from and never a claim about a later one; and the
-/// signature is made with no lock held, because the key ring asks the ledger
-/// which key it names, under the same lock. Only a 200 is signed: an error is
-/// no figure anybody should act on.
+/// signature is made with no lock held, the key read off what the last commit
+/// published (`KeyRing::publish`). Only a 200 is signed: an error is no
+/// figure anybody should act on.
 async fn attest_answer(State(node): State<Arc<Node>>, req: axum::extract::Request, next: Next) -> Response {
     let nonce = if req.method() == Method::GET {
         req.headers()
@@ -116,10 +116,8 @@ async fn attest_answer(State(node): State<Arc<Node>>, req: axum::extract::Reques
     // its head (`super::Faults`), as a node catching up would, and signs with
     // the key the ledger names at its head.
     let lag = node.faults.get().map_or(0, |f| f.attest_lag_blocks);
-    let (head, chain) = {
-        let core = node.lock();
-        (core.head(), core.replica.state.chain_id.clone())
-    };
+    let head = node.reads.published().height();
+    let chain = node.reads.chain_id();
     let height = head.saturating_sub(lag);
     let res = next.run(req).await;
     if res.status() != StatusCode::OK {
@@ -129,7 +127,7 @@ async fn attest_answer(State(node): State<Arc<Node>>, req: axum::extract::Reques
     let Ok(bytes) = axum::body::to_bytes(body, usize::MAX).await else {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
-    let digest = crate::attest::attest_digest(&chain, height, "GET", &path, &nonce, &bytes);
+    let digest = crate::attest::attest_digest(chain, height, "GET", &path, &nonce, &bytes);
     if let Some((key, sig)) = attestor(head, &digest) {
         let value = format!("{height}.{}.{}", crate::block::hex32(&key), hex_of(&sig));
         if let Ok(v) = HeaderValue::from_str(&value) {
@@ -207,7 +205,7 @@ async fn seal_answer(State(node): State<Arc<Node>>, mut req: axum::extract::Requ
     let Ok(bytes) = axum::body::to_bytes(body, usize::MAX).await else {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
-    let chain = node.lock().replica.state.chain_id.clone();
+    let chain = node.reads.chain_id();
     // A JSON answer is padded to hide its size (`sealed::pad_json`); any other
     // body (a refusal's sentence) is sealed as it is, and is no more than a
     // fixed string.
@@ -217,7 +215,7 @@ async fn seal_answer(State(node): State<Arc<Node>>, mut req: axum::extract::Requ
         .and_then(|v| v.to_str().ok())
         .is_some_and(|v| v.starts_with("application/json"));
     let bytes = if is_json { super::sealed::pad_json(bytes.to_vec()) } else { bytes.to_vec() };
-    match super::sealed::seal(&chain, &to, &bytes) {
+    match super::sealed::seal(chain, &to, &bytes) {
         Ok(envelope) => {
             parts.headers.remove(axum::http::header::CONTENT_LENGTH);
             parts
@@ -418,8 +416,8 @@ impl<T: serde::de::DeserializeOwned + Send> axum::extract::FromRequest<Arc<Node>
                 )
                     .into_response());
             };
-            let chain = node.lock().replica.state.chain_id.clone();
-            super::sealed::open(&chain, &bytes, |to, epk| agreement(to, epk)).map_err(|e| {
+            let chain = node.reads.chain_id();
+            super::sealed::open(chain, &bytes, |to, epk| agreement(to, epk)).map_err(|e| {
                 (StatusCode::BAD_REQUEST, format!("a sealed body this node cannot open: {e:?}")).into_response()
             })?
         } else {
@@ -452,6 +450,7 @@ fn client_routes() -> Router<Arc<Node>> {
         .route("/corridor/:partner/mirrors", get(corridor_mirrors_page))
         .route("/members", get(members))
         .route("/member/:id", get(member))
+        .route("/pass/:id", get(pass_read))
         .route("/contracts", get(contracts))
         .route("/params", get(params))
         .route("/proposals", get(proposals))
@@ -575,7 +574,7 @@ enum Meter {
 /// credential that does not verify alike, spends the source's. The curve
 /// operation of the check is bounded per address all the same: by the source's
 /// read tokens and a small allowance of failed checks past them
-/// (`NodeCore::claim_gate`); and the entries a verified credential adds to the
+/// (`ReadSide::claim_gate`); and the entries a verified credential adds to the
 /// replay window (`replay.rs`) are bounded by its member's bucket, which admits
 /// fewer in a window than the member's share holds.
 ///
@@ -671,7 +670,7 @@ pub(super) fn read_cost(path: &str, body_len: usize) -> f64 {
     match path {
         // `/tx/check` is one read HERE and no more: the ledger copy a party's
         // dry run takes, and the claimed signers it verifies first, are bounded
-        // by the party's own bucket (`NodeCore::allow_dry_run`), keyed on the
+        // by the party's own bucket (`ReadSide::allow_dry_run`), keyed on the
         // viewer and charged before either, since a price on this
         // address-keyed bucket throttles a wallet's decision round behind a
         // shared address and barely slows a key behind many.
@@ -778,7 +777,7 @@ fn reader_ip(node: &Arc<Node>, req: &axum::extract::Request, remote: IpAddr) -> 
 /// and a client's right answer is to read another node
 /// (`views::head`'s cross-check).
 async fn halt_guard(State(node): State<Arc<Node>>, req: axum::extract::Request, next: Next) -> Response {
-    let halt = node.lock().replica.halted().cloned();
+    let halt = node.reads.halted().cloned();
     match halt {
         Some(h) => {
             let (error, reason) = match h.cause {
@@ -904,14 +903,11 @@ async fn read_rate_limit(
     } else {
         super::auth::Billed::Source
     };
-    let allowed = {
-        let mut core = node.lock();
-        match (partner, billed) {
-            (Some(key), _) => core.allow_partner_cost(&key, cost),
-            (_, super::auth::Billed::Member) => true,
-            (_, super::auth::Billed::MemberDry) => false,
-            (_, super::auth::Billed::Source) => core.allow_read_cost(&source, cost),
-        }
+    let allowed = match (partner, billed) {
+        (Some(key), _) => node.reads.allow_partner_cost(&key, cost),
+        (_, super::auth::Billed::Member) => true,
+        (_, super::auth::Billed::MemberDry) => false,
+        (_, super::auth::Billed::Source) => node.reads.allow_read_cost(&source, cost),
     };
     if allowed {
         next.run(req).await
@@ -920,36 +916,31 @@ async fn read_rate_limit(
     }
 }
 
-// **A read that serves the ledger builds its answer off the node lock**, the
-// lock every commit needs: the guard is held for `read_base` — the
-// generation's copy, an `Arc` taken once a generation has one, and the few
-// figures that move with every block — and released at the end of that
-// statement, before a row is built (`core::Generation`,
-// `one_read_does_not_hold_the_node_lock_for_long`). What stays under the lock
-// is a read whose answer is a lookup, or lives beside the ledger rather than
-// in it: `tx_outcome` and the pending queues answer from this node's own maps
-// (the pool holds at most 1,024 entries), a proof from the root cache the
-// last block left, a path's worth of hashes, and `whois` from the key and
-// address indexes.
+// **A read takes no node lock**, the lock every commit needs: it builds its
+// answer on the ledger the last commit that wrote published, an `Arc` the
+// read side hands out (`Node::read_base`, `core::ReadSide`), with the few
+// figures that move with every block beside it, and charges, admits and looks
+// up in the read side's own tables, each behind a lock of its own held for the
+// lookup (`one_read_does_not_hold_the_node_lock_for_long`). What still takes
+// the node lock is a proof, from the root cache the last block left, a path's
+// worth of hashes; the copy a read finds missing (a node just opened) is
+// taken under it once.
 
 async fn head(State(node): State<Arc<Node>>, Viewer(viewer): Viewer) -> Json<Value> {
-    let base = node.lock().read_base();
+    let base = node.read_base();
     Json(views::head_on(&base, viewer))
 }
 
 async fn network(State(node): State<Arc<Node>>, Viewer(viewer): Viewer) -> Json<Value> {
-    let (base, set) = {
-        let core = node.lock();
-        (core.read_base(), core.replica.live_validator_set())
-    };
-    Json(views::network_on(&base, &set, &node.cfg, viewer))
+    let base = node.read_base();
+    Json(views::network_on(&base, &node.cfg, viewer))
 }
 
 /// The validator set a corridor partner records for this chain, the same bytes
 /// from every validator (`views::network_validators_on`). Takes no viewer: a
 /// body sealed to a caller's key is a body no second validator can attest.
 async fn network_validators(State(node): State<Arc<Node>>) -> Json<Value> {
-    let base = node.lock().read_base();
+    let base = node.read_base();
     Json(views::network_validators_on(base.state()))
 }
 
@@ -963,7 +954,7 @@ struct CorridorsQuery {
 /// id from the one past `after`, anonymous, with the partner's rate and
 /// forwarding dial as this node last saw them.
 async fn corridors(State(node): State<Arc<Node>>, Query(page): Query<CorridorsQuery>) -> Json<Value> {
-    let base = node.lock().read_base();
+    let base = node.read_base();
     let rates = node.partner_rates.lock().unwrap_or_else(|e| e.into_inner()).clone();
     Json(views::corridors_on(base.state(), &rates, page.after.as_deref()))
 }
@@ -971,7 +962,7 @@ async fn corridors(State(node): State<Arc<Node>>, Query(page): Query<CorridorsQu
 /// One corridor's row of `/corridors` (`views::corridor_row_on`), anonymous;
 /// 404 where this ledger holds no corridor to `partner`.
 async fn corridor_row(State(node): State<Arc<Node>>, Path(partner): Path<String>) -> Response {
-    let base = node.lock().read_base();
+    let base = node.read_base();
     let rates = node.partner_rates.lock().unwrap_or_else(|e| e.into_inner()).clone();
     match views::corridor_row_on(base.state(), &rates, &partner) {
         Some(v) => Json(v).into_response(),
@@ -1062,7 +1053,7 @@ async fn corridor_route(State(node): State<Arc<Node>>, Query(q): Query<RouteQuer
 /// partner's `CorridorPartnerUnit` reads. Takes no viewer, as the validator
 /// set does: the same bytes from every validator, attested to a nonce.
 async fn corridor_unit(State(node): State<Arc<Node>>) -> Json<edet_state::corridor::UnitBody> {
-    let base = node.lock().read_base();
+    let base = node.read_base();
     Json(edet_view::disclose::corridor_unit(base.state()))
 }
 
@@ -1084,7 +1075,7 @@ async fn corridor_send(
     Path((partner, n)): Path<(String, u64)>,
     reader: CorridorReader,
 ) -> Response {
-    let base = node.lock().read_base();
+    let base = node.read_base();
     if !views::corridor_send_access(base.state(), &partner, n, &reader) {
         return StatusCode::NOT_FOUND.into_response();
     }
@@ -1116,7 +1107,7 @@ async fn corridor_sends_page(
     if !matches!(reader, CorridorReader::Partner) {
         return StatusCode::NOT_FOUND.into_response();
     }
-    let base = node.lock().read_base();
+    let base = node.read_base();
     match views::corridor_sends_page_on(base.state(), &partner, page.from, page.limit) {
         Some(v) => corridor_body(&node, serde_json::to_value(v).unwrap_or(Value::Null)),
         None => StatusCode::NOT_FOUND.into_response(),
@@ -1134,7 +1125,7 @@ async fn corridor_sends(
     if viewer != Some(member) {
         return StatusCode::NOT_FOUND.into_response();
     }
-    let base = node.lock().read_base();
+    let base = node.read_base();
     match views::corridor_sends_on(base.state(), &partner, member) {
         Some(v) => Json(v).into_response(),
         None => StatusCode::NOT_FOUND.into_response(),
@@ -1156,7 +1147,7 @@ async fn corridor_mirrors_page(
     if !matches!(reader, CorridorReader::Partner) {
         return StatusCode::NOT_FOUND.into_response();
     }
-    let base = node.lock().read_base();
+    let base = node.read_base();
     match views::corridor_mirrors_page_on(base.state(), &partner, page.from, page.limit) {
         Some(v) => corridor_body(&node, serde_json::to_value(v).unwrap_or(Value::Null)),
         None => StatusCode::NOT_FOUND.into_response(),
@@ -1175,7 +1166,7 @@ async fn corridor_mirror(
     if !matches!(reader, CorridorReader::Partner) {
         return StatusCode::NOT_FOUND.into_response();
     }
-    let base = node.lock().read_base();
+    let base = node.read_base();
     match views::corridor_mirror_on(base.state(), &partner, n) {
         Some(v) => corridor_body(&node, v),
         None => StatusCode::NOT_FOUND.into_response(),
@@ -1193,7 +1184,7 @@ async fn corridor_mirror(
 /// never waits behind a row or a capacity query, and a page with none owed
 /// takes no permit.
 async fn members(State(node): State<Arc<Node>>, Viewer(viewer): Viewer, Query(page): Query<views::Page>) -> Response {
-    let base = node.lock().read_base();
+    let base = node.read_base();
     let rows = views::members_rows(&base, viewer, page);
     if !rows.owes_cuts() {
         return Json(rows.finish(&base.copy)).into_response();
@@ -1233,7 +1224,7 @@ async fn blocking(
 
 /// The same as `members`, for one member's one cut.
 async fn member(State(node): State<Arc<Node>>, Path(id): Path<u64>, Viewer(viewer): Viewer) -> Response {
-    let base = node.lock().read_base();
+    let base = node.read_base();
     let detail = views::member_detail(&base, id, viewer);
     if !detail.owes_cut() {
         return Json(detail.finish(&base.copy)).into_response();
@@ -1242,22 +1233,72 @@ async fn member(State(node): State<Arc<Node>>, Path(id): Path<u64>, Viewer(viewe
     blocking(permit, move || detail.finish(&base.copy)).await
 }
 
+/// **A pass** (`crate::pass`): the member's own read, billed to its own
+/// bucket and answered sealed to it like any signed read, refused for a
+/// member that is not active or asked to leave (`views::pass_draft`). The
+/// cut its ceiling is read off is answered from the copy where a read at
+/// this generation computed it, and otherwise computed under a permit on a
+/// blocking thread, as the member detail's is.
+///
+/// **The signature is inside the answer**: the validator's consensus key, at
+/// the height the read was served from, over `pass::digest` of the pass's
+/// canonical bytes, so a seller holding the bytes, the key and the signature
+/// verifies them with no node and no seal (`pass::verify`). A node that signs
+/// for no validator issues no pass.
+async fn pass_read(State(node): State<Arc<Node>>, Path(id): Path<u64>, Viewer(viewer): Viewer) -> Response {
+    let base = node.read_base();
+    let draft = match views::pass_draft(base.state(), id, viewer) {
+        Ok(draft) => draft,
+        Err(refusal) => return Json(json!({ "error": refusal.say() })).into_response(),
+    };
+    let Some(attestor) = node.attestor.get() else {
+        return Json(json!({ "error": "no pass: this node signs for no validator" })).into_response();
+    };
+    let capacity = match base.copy.capacity_cached_minor(id) {
+        Some(capacity) => capacity,
+        None => {
+            let Some(permit) = node.heavy_permit().await else { return busy() };
+            let copy = base.copy.clone();
+            let cut = tokio::task::spawn_blocking(move || {
+                let _permit = permit;
+                copy.capacity_minor(id)
+            })
+            .await;
+            match cut {
+                Ok(capacity) => capacity,
+                Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+            }
+        }
+    };
+    let pass = draft.finish(capacity);
+    let bytes = pass.to_bytes();
+    let Some((key, signature)) = attestor(base.height, &crate::pass::digest(&bytes)) else {
+        return Json(json!({ "error": "no pass: the ledger names no key this node holds" })).into_response();
+    };
+    Json(json!({
+        "pass": hex_of(&bytes),
+        "key": crate::block::hex32(&key),
+        "signature": hex_of(&signature),
+    }))
+    .into_response()
+}
+
 async fn contracts(
     State(node): State<Arc<Node>>,
     Viewer(viewer): Viewer,
     Query(page): Query<views::Page>,
 ) -> Json<Value> {
-    let base = node.lock().read_base();
+    let base = node.read_base();
     Json(views::contracts_on(base.state(), viewer, page))
 }
 
 async fn params(State(node): State<Arc<Node>>, Viewer(viewer): Viewer) -> Json<Value> {
-    let base = node.lock().read_base();
+    let base = node.read_base();
     Json(views::params_on(base.state(), viewer))
 }
 
 async fn proposals(State(node): State<Arc<Node>>, Viewer(viewer): Viewer) -> Json<Value> {
-    let base = node.lock().read_base();
+    let base = node.read_base();
     Json(views::proposals_on(base.state(), viewer))
 }
 
@@ -1274,12 +1315,11 @@ async fn check_tx(
     SealedJson(tx): SealedJson<crate::block::SignedTx>,
 ) -> Response {
     let now = node.propose_time();
-    // Four steps, and the lock is held for the first and the third only: who
-    // asks and the dry-run token; the claimed signers' signatures, verified
-    // with no lock held; the quote and the generation's shared copy of the
-    // ledger; the dry run on a copy of that, after the lock is released, under
-    // a permit (`Node::heavy_permit`) on a blocking thread.
-    let begun = views::check_tx_begin(&mut node.lock(), &tx, viewer);
+    // Four steps, none under the node lock: who asks and the dry-run token;
+    // the claimed signers' signatures, verified; the quote, on the ledger as
+    // published (`Node::read_base`); the dry run on a copy of that, under a
+    // permit (`Node::heavy_permit`) on a blocking thread.
+    let begun = views::check_tx_begin(&node.reads, node.read_base().state(), &tx, viewer);
     let verify = match begun {
         views::Begun::Done(v) => return Json(v).into_response(),
         views::Begun::Throttled { .. } => {
@@ -1290,14 +1330,16 @@ async fn check_tx(
     let verified = verify.verify();
     // The dry run is a pass over the whole ledger, so it runs under a permit
     // on a blocking thread, and a node with none free answers 429 and hands
-    // the party its token back (`NodeCore::refund_dry_run`).
+    // the party its token back (`ReadSide::refund_dry_run`).
     let Some(permit) = node.heavy_permit().await else {
         if let Some(viewer) = viewer {
-            node.lock().refund_dry_run(viewer);
+            node.reads.refund_dry_run(viewer);
         }
         return busy();
     };
-    let checked = views::check_tx_prepare(&mut node.lock(), &tx, verified);
+    let base = node.read_base();
+    let copy = base.copy.clone();
+    let checked = views::check_tx_prepare(&node.reads, copy.state(), base, &tx, verified);
     blocking(permit, move || checked.finish(now)).await
 }
 
@@ -1309,20 +1351,19 @@ async fn tx_outcome(
     Path(hash): Path<String>,
     ViewerParty(viewer): ViewerParty,
 ) -> Json<Value> {
-    Json(views::tx_outcome(&node.lock(), &hash, viewer.as_ref()))
+    Json(views::tx_outcome_on(&node.reads, node.read_base().state(), &hash, viewer.as_ref()))
 }
 
 /// The digest a client must sign for this transaction envelope: the
 /// client supplies its own `nonce`/`not_after_epoch`, and the response is
 /// bound to THIS node's `chain_id`.
 async fn tx_digest(State(node): State<Arc<Node>>, SealedJson(req): SealedJson<views::TxDigestReq>) -> Json<Value> {
-    let chain_id = node.lock().replica.state.chain_id.clone();
-    Json(views::tx_digest(&chain_id, &req))
+    Json(views::tx_digest(node.reads.chain_id(), &req))
 }
 
 /// Which member holds this public key (hex)?
 async fn whois(State(node): State<Arc<Node>>, Path(key): Path<String>, Viewer(viewer): Viewer) -> Json<Value> {
-    Json(views::whois(&node.lock(), &key, viewer))
+    Json(views::whois_on(&node.reads, node.read_base().state(), &key, viewer))
 }
 
 /// P-4: a record's inclusion proof against this node's current state root,
@@ -1338,7 +1379,7 @@ async fn proof_contract(State(node): State<Arc<Node>>, Path(id): Path<u64>, View
 
 /// Multi-party proposals involving this member.
 async fn pending_list(State(node): State<Arc<Node>>, Path(member): Path<u64>, Viewer(viewer): Viewer) -> Json<Value> {
-    Json(views::pending(&node.lock(), member, viewer))
+    Json(views::pending_on(&node.reads, node.read_base().state(), member, viewer))
 }
 
 /// The same, for a caller the ledger cannot name yet: a device holding a key
@@ -1355,7 +1396,7 @@ async fn pending_by_key(
     let Some(bytes) = crate::block::unhex32(&key) else {
         return Json(serde_json::json!({ "error": "malformed key" }));
     };
-    Json(views::pending_by_key(&node.lock(), bytes, viewer))
+    Json(views::pending_by_key_on(&node.reads, node.read_base().state(), bytes, viewer))
 }
 
 /// Sign (or open) a multi-party proposal.

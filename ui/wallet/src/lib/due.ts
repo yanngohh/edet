@@ -111,26 +111,32 @@ export function behindAmount(c: ContractView): number {
  * how much. `past` on the same reading as `dueNotices` — the ledger's word
  * where it has said one, the clock's where it has not yet; an unknown clock
  * (`epoch` null) trusts the ledger alone. Null when nothing is open.
+ *
+ * `dueTotal` is every open row that falls due on that row's date, the figure
+ * said beside the date: "8.00 of it falls due on" a day three rows share
+ * named one of them.
  */
 export function nextDue(
     owes: readonly ContractView[] | null | undefined,
     epoch: number | null | undefined,
-): { contract: ContractView; past: boolean; pastTotal: number } | null {
+): { contract: ContractView; past: boolean; pastTotal: number; dueTotal: number } | null {
     const known = typeof epoch === 'number' && Number.isFinite(epoch);
     const isPast = (c: ContractView) => c.status === 'expired' || (known && c.maturity_epoch < (epoch as number));
+    const open = (owes ?? []).filter((c) => c.outstanding > 0 && (c.status === 'active' || c.status === 'expired'));
     let first: ContractView | null = null;
     // **Everything past due, not the first row of it**: "You owe 60.35, and
     // 48.80 of it is past due" read the earliest row alone where three were.
     let pastMinor = 0;
-    for (const c of owes ?? []) {
-        if (!(c.outstanding > 0) || (c.status !== 'active' && c.status !== 'expired')) continue;
+    for (const c of open) {
         if (isPast(c)) pastMinor += toMinor(c.outstanding);
         if (first === null || c.maturity_epoch < first.maturity_epoch || (c.maturity_epoch === first.maturity_epoch && c.id < first.id)) {
             first = c;
         }
     }
     if (first === null) return null;
-    return { contract: first, past: isPast(first), pastTotal: pastMinor / MINOR };
+    const day = first.maturity_epoch;
+    const dueMinor = open.reduce((sum, c) => (c.maturity_epoch === day ? sum + toMinor(c.outstanding) : sum), 0);
+    return { contract: first, past: isPast(first), pastTotal: pastMinor / MINOR, dueTotal: dueMinor / MINOR };
 }
 
 /** What one notice is announced under: once per contract per state. */

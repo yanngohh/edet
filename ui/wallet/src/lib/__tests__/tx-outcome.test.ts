@@ -10,7 +10,7 @@ import { init, register } from 'svelte-i18n';
 
 vi.mock('../node', async () => {
     const { writable } = await import('svelte/store');
-    return { activeBase: writable('http://node.test'), networkView: writable(null), myMember: writable(null) };
+    return { activeBase: writable('http://node.test'), networkView: writable(null), myMember: writable(null), nodeUp: writable(true) };
 });
 
 import * as api from '../api';

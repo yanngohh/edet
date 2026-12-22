@@ -30,6 +30,7 @@ fn visibility_fixture() -> (NodeCore, edet_state::types::Contract) {
             amount: 30.0,
             maturity_epochs: 30,
             arb: None,
+            offline: None,
         },
         [2u8; 32],
         30,
@@ -37,7 +38,7 @@ fn visibility_fixture() -> (NodeCore, edet_state::types::Contract) {
         60,
     )
     .expect("accept should succeed");
-    let c = st.contracts.values().next().cloned().expect("contract created");
+    let c = st.contracts.values().next().map(|c| (**c).clone()).expect("contract created");
     let core = NodeCore::new(0, st);
     (core, c)
 }
@@ -47,7 +48,7 @@ fn visibility_fixture() -> (NodeCore, edet_state::types::Contract) {
 /// substitution writes one (debtor == creditor, owed to the community,
 /// expired).
 fn insert_leg(st: &mut edet_state::State, member: u64, outstanding: f64, lent: f64) -> u64 {
-    let mut c = st.contracts.values().next().cloned().expect("a row to copy");
+    let mut c = st.contracts.values().next().map(|c| (**c).clone()).expect("a row to copy");
     let id = st.contracts.keys().max().copied().unwrap_or(0) + 1 + member;
     c.id = id;
     c.debtor = member;
@@ -76,4 +77,5 @@ fn past_the_grace(st: &mut edet_state::State, extra: u64) {
 mod dry_run;
 mod head;
 mod members;
+mod pass;
 mod pending;

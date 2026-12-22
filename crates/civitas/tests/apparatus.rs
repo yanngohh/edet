@@ -327,6 +327,7 @@ fn a_member_row_is_scored_on_its_backing_and_not_on_its_residual() {
                 amount,
                 maturity_epochs: term,
                 arb: None,
+                offline: None,
             },
             &keys,
         );
@@ -408,6 +409,7 @@ fn an_iou_is_repaid_by_a_sale_the_creditor_signs_and_never_by_an_instruction() {
             amount: 40.0,
             maturity_epochs: term,
             arb: None,
+            offline: None,
         },
         &keys,
     );
@@ -651,6 +653,7 @@ fn a_sale_on_edet_is_a_trade_of_the_day() {
             amount: 40.0,
             maturity_epochs: term,
             arb: None,
+            offline: None,
         },
         &keys,
     );
@@ -1560,6 +1563,7 @@ fn a_first_purchase_a_member_stands_behind_is_said_and_read_as_its_standing() {
             amount: 40.0,
             maturity_epochs: 30,
             arb: None,
+            offline: None,
         },
         &[fk, fresh],
     );
@@ -1621,6 +1625,7 @@ fn a_guarantee_reaches_phi_of_the_conferrable_and_its_member_sees_it() {
                 amount: seating,
                 maturity_epochs: 30,
                 arb: None,
+                offline: None,
             },
             &[fk, fresh],
         )
@@ -1639,6 +1644,7 @@ fn a_guarantee_reaches_phi_of_the_conferrable_and_its_member_sees_it() {
                 amount: 50.0,
                 maturity_epochs: 30,
                 arb: None,
+                offline: None,
             },
             &[fresh, sk],
         )
@@ -4066,6 +4072,12 @@ fn a_signer_is_shown_its_own_debts_and_the_other_party_s_default() {
     // An account is a member that has not left.
     let before = ledger_record(&world);
     let l = world.persons[leaver].member.expect("a member");
+    // An exit is two acts: the first asks, the second leaves once the wait
+    // has run, which the fixture lets fall due at once.
+    let r = world.run_act(tick, leaver, &Act::Solo { ask: Ask::Exit });
+    assert!(matches!(r, ActResult::Applied { .. }), "{r:?}");
+    let epoch = world.st().epoch;
+    world.d.0.st.members.get_mut(&l).expect("the leaver").exit_at = Some(epoch);
     let r = world.run_act(tick, leaver, &Act::Solo { ask: Ask::Exit });
     assert!(matches!(r, ActResult::Applied { .. }), "{r:?}");
     assert_eq!(world.st().members[&l].status, edet_state::types::MemberStatus::Exited);
@@ -4515,6 +4527,7 @@ fn a_buyer_reads_how_a_purchase_is_paid_in_its_wallets_words() {
             amount: State::from_minor(amount),
             maturity_epochs: term,
             arb: None,
+            offline: None,
         };
         serde_json::to_value(tx).expect("a tx")
     };
@@ -4656,6 +4669,7 @@ fn a_seller_reads_how_a_sale_is_paid_in_its_wallets_words() {
             amount: State::from_minor(amount),
             maturity_epochs: term,
             arb: None,
+            offline: None,
         };
         serde_json::to_value(tx).expect("a tx")
     };
@@ -5870,6 +5884,13 @@ fn a_bill_whose_sale_the_ledger_refuses_is_paid_in_cash_at_that_close() {
     let (digests, amount) = record_bill(&mut world, anchor, home, due, 1);
     world.close_tick();
     world.open_tick(due + 1, Vec::new());
+    let seen = world.seen_of(home);
+    let exit = world.run_day(due + 1, home, &[Act::Solo { ask: Ask::Exit }], seen);
+    assert!(matches!(exit.as_slice(), [ActResult::Applied { .. }]), "the home asks to leave: {exit:?}");
+    // The wait, which the fixture lets fall due at once, and the second act.
+    let member = world.persons[home].member.expect("a member");
+    let epoch = world.st().epoch;
+    world.d.0.st.members.get_mut(&member).expect("the home").exit_at = Some(epoch);
     let seen = world.seen_of(home);
     let exit = world.run_day(due + 1, home, &[Act::Solo { ask: Ask::Exit }], seen);
     assert!(matches!(exit.as_slice(), [ActResult::Applied { .. }]), "the home leaves the ledger: {exit:?}");

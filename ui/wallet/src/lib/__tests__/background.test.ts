@@ -24,6 +24,7 @@ vi.mock('../actors', async () => {
         keyring: writable({}),
         holdsSecret: (id: number) => id === 1,
         heldSecret: () => new Uint8Array(32),
+        actingSecret: () => null,
         setNickname: () => {},
     };
 });

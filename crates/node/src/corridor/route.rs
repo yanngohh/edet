@@ -67,7 +67,7 @@ fn direct_to(st: &State, to: &str) -> bool {
 pub async fn route_on(node: &Arc<Node>, to: &str, hops: u8) -> RouteAnswer {
     match node.corridor_service.get().and_then(std::sync::Weak::upgrade) {
         Some(service) => service.route_to(to, hops).await,
-        None => RouteAnswer { to: to.to_string(), direct: direct_to(&node.lock().replica.state, to), via: Vec::new() },
+        None => RouteAnswer { to: to.to_string(), direct: direct_to(node.read_base().state(), to), via: Vec::new() },
     }
 }
 
@@ -149,8 +149,8 @@ impl Service {
     /// this ledger holds an open corridor to, `to` itself left out, in id
     /// order, at most `MAX_ROUTE_FANOUT`; none for this chain's own id.
     fn route_partners(&self, to: &str) -> Vec<RoutePartner> {
-        let core = self.node.lock();
-        let st = &core.replica.state;
+        let base = self.node.read_base();
+        let st = base.state();
         if to == st.chain_id {
             return Vec::new();
         }
@@ -235,7 +235,7 @@ impl Service {
     /// is false and no partner forwards to `to`, the search goes one partner
     /// deeper** (`deep_via`).
     pub async fn route_to(&self, to: &str, hops: u8) -> RouteAnswer {
-        let direct = direct_to(&self.node.lock().replica.state, to);
+        let direct = direct_to(self.node.read_base().state(), to);
         let partners = self.route_partners(to);
         let path = corridor_row_path(to);
         let mut onward: BTreeMap<String, Option<Option<u64>>> = BTreeMap::new();
@@ -310,7 +310,7 @@ impl Service {
         partners: &[RoutePartner],
         seen: &BTreeMap<String, PartnerRate>,
     ) -> Vec<RouteVia> {
-        let ours = self.node.lock().replica.state.chain_id.clone();
+        let ours = self.node.reads.chain_id().to_string();
         let path = format!("/corridor/route?to={to}");
         let mut deeper: BTreeMap<String, Vec<DeepHop>> = BTreeMap::new();
         let mut tasks = tokio::task::JoinSet::new();

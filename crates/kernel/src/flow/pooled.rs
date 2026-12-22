@@ -348,18 +348,14 @@ pub fn withdraw_preferring<'a>(
     let into: &Backers = match graph.backers {
         Some(b) => b,
         None => {
-            let mut b = Backers::new();
-            for &(c, d) in pool.arcs.keys() {
-                b.entry(d).or_default().push(c);
-            }
-            built = b;
+            built = super::backers_of(pool.arcs.keys());
             &built
         }
     };
     let mut undo_arcs: Vec<((usize, usize), u64)> = Vec::new();
     let mut undo_seed: Vec<(usize, u64)> = Vec::new();
     let mut taken = Flow::default();
-    let mut cancelled: Reservations = BTreeMap::new();
+    let mut cancelled = Reservations::new();
     let budget = (pool.arcs.len() + pool.seed.len() + 2).saturating_mul(pool.arcs.len() + 2);
     let mut steps = 0usize;
     let mut left = amount;

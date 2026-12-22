@@ -99,6 +99,18 @@ export interface AcceptancePolicy {
      * says nothing about who bears it.
      */
     trusted: TrustedMember[];
+    /**
+     * **The most this device accepts from one buyer while no node answers**,
+     * a figure the member wrote themselves, or null for none. There is no
+     * default: offline as online, a purchase is paid as the ledger finds the
+     * buyer when it orders it — their negative debt first, then the community
+     * as far as it covers them — and what that leaves is an IOU the seller
+     * holds alone, so the wallet has no figure of its own to stand in for it. Written, it bounds what one buyer's purchases waiting on this
+     * device come to, the one being signed included, for every buyer. It is
+     * read when the member signs, never by the rule, which signs nothing
+     * offline.
+     */
+    offlineMax: number | null;
 }
 
 export interface TrustedMember {
@@ -137,6 +149,7 @@ export const DEFAULT_POLICY: AcceptancePolicy = {
     maxTermEpochs: null,
     background: false,
     trusted: [],
+    offlineMax: null,
 };
 
 /** The default longest term, in the chain's terms: three, ninety days at
@@ -209,7 +222,13 @@ export function normalizePolicy(p: Partial<AcceptancePolicy> | null | undefined)
                   t.maxAmount >= 0,
           )
         : [];
-    return { auto, accept, reject, maxAmount, maxTermEpochs, background, trusted };
+    // An offline ceiling read from storage is an amount, or none, which is
+    // the default.
+    const offlineMax =
+        typeof p?.offlineMax === 'number' && Number.isFinite(p.offlineMax) && p.offlineMax >= 0
+            ? p.offlineMax
+            : DEFAULT_POLICY.offlineMax;
+    return { auto, accept, reject, maxAmount, maxTermEpochs, background, trusted, offlineMax };
 }
 
 /**

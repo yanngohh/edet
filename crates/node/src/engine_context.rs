@@ -628,12 +628,6 @@ pub struct EdetSigningProvider {
     ring: Option<std::sync::Arc<KeyRing>>,
 }
 
-/// The ledger's consensus key for this validator at a consensus height: the
-/// key the set live at that height names for its address, which is exactly
-/// what every peer verifies its votes against. `None` when the set does not
-/// name it (no power, or no set to be had).
-pub type KeyLookup = Box<dyn Fn(u64) -> Option<Key> + Send + Sync>;
-
 /// **Every consensus key this validator holds, and which one the ledger names
 /// at each height.**
 ///
@@ -661,7 +655,9 @@ pub struct KeyRing {
     own: MemberId,
     keys: std::sync::Mutex<Vec<SigningKey>>,
     staged: Option<std::path::PathBuf>,
-    lookup: std::sync::OnceLock<KeyLookup>,
+    /// The ledger's consensus key for this validator at the height consensus
+    /// decides next, with that height (`publish`): `None` before the first.
+    named: std::sync::Mutex<Option<(u64, Option<Key>)>>,
     warned: std::sync::Mutex<Option<Key>>,
 }
 
@@ -671,15 +667,31 @@ impl KeyRing {
             own,
             keys: std::sync::Mutex::new(keys),
             staged,
-            lookup: std::sync::OnceLock::new(),
+            named: std::sync::Mutex::new(None),
             warned: std::sync::Mutex::new(None),
         }
     }
 
-    /// Wire the ledger in. Set once, after the replica opens and before the
-    /// engine can ask for a signature.
-    pub fn set_lookup(&self, lookup: KeyLookup) {
-        let _ = self.lookup.set(lookup);
+    /// **The key the ledger names for this validator at `height`, the height
+    /// consensus decides next**: the key the set live there names for its
+    /// address, which every peer verifies its votes against, `None` where the
+    /// set names none (no power, or no set to be had). Published once the
+    /// replica opens, before the engine can ask for a signature, and by every
+    /// commit, under the lock that committed the block below it
+    /// (`Running::on_decided`); every signature reads it here, never under
+    /// that lock, which a copy of the whole ledger holds for as long as the
+    /// copy takes. A height other than the one published names nothing: a key
+    /// for it would be a guess.
+    pub fn publish(&self, height: u64, key: Option<Key>) {
+        *self.named.lock().unwrap_or_else(|e| e.into_inner()) = Some((height, key));
+    }
+
+    /// What `publish` last said for `height`, and nothing for another.
+    fn named_at(&self, height: u64) -> Option<Key> {
+        match *self.named.lock().unwrap_or_else(|e| e.into_inner()) {
+            Some((h, key)) if h == height => key,
+            _ => None,
+        }
     }
 
     /// The public halves this ring holds now.
@@ -806,7 +818,7 @@ impl KeyRing {
 
     /// The key to sign a message at `height` with, or `None` for the primary.
     fn key_at(&self, height: u64) -> Option<SigningKey> {
-        let wanted = self.lookup.get().and_then(|f| f(height))?;
+        let wanted = self.named_at(height)?;
         if let Some(k) = self.find(&wanted) {
             return Some(k);
         }
@@ -843,6 +855,14 @@ impl EdetSigningProvider {
     /// height.
     pub fn with_ring(signing_key: SigningKey, chain_id: String, ring: std::sync::Arc<KeyRing>) -> Self {
         Self { signing_key, chain_id, ring: Some(ring) }
+    }
+
+    /// Publish to the ring, where there is one, the key `set` names for the
+    /// ring's validator at `height`, the set live there (`KeyRing::publish`).
+    pub fn publish_named(&self, height: u64, set: &EdetValidatorSet) {
+        if let Some(ring) = &self.ring {
+            ring.publish(height, set.get_by_address(&EdetAddress(ring.own)).map(|v| v.public_key.to_bytes()));
+        }
     }
 
     pub fn public_key(&self) -> VerifyingKey {
@@ -1780,7 +1800,7 @@ mod tests {
     /// the pair is named.
     #[test]
     fn domain_tags_are_prefix_free() {
-        let tags: [(&str, &[u8]); 20] = [
+        let tags: [(&str, &[u8]); 21] = [
             ("transaction", crate::block::TX_DOMAIN),
             ("vote", VOTE_DOMAIN),
             ("proposal", PROPOSAL_DOMAIN),
@@ -1800,6 +1820,7 @@ mod tests {
             ("section", edet_state::root::SECTION_DOMAIN),
             ("empty section", edet_state::root::EMPTY_DOMAIN),
             ("dev consensus key", crate::block::DEV_CONSENSUS_DOMAIN),
+            ("pass", crate::pass::PASS_DOMAIN),
             // Upstream's Proof-of-Validator (`sign_validator_proof`): the
             // protocol fixes it.
             ("proof of validator", b"PoV"),
@@ -1825,7 +1846,7 @@ mod tests {
     /// a name and a version) anywhere under `crates/*/src`; this names it.
     #[test]
     fn every_domain_tag_in_the_source_is_in_the_prefix_check() {
-        let known: [&str; 18] = [
+        let known: [&str; 19] = [
             "edet-tx-v1",
             "edet-vote-v1",
             "edet-proposal-v1",
@@ -1844,6 +1865,7 @@ mod tests {
             "edet-section-v1",
             "edet-empty-section-v1",
             "edet-dev-consensus-v1",
+            "edet-pass-v1",
         ];
         // A published value, never a preimage tag: the dev chain's root salt
         // (`State::DEV_ROOT_SALT`), which `edet-leaf-salt-v4` then hashes.

@@ -34,7 +34,7 @@
 
 use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use ed25519_dalek::{Signer as _, SigningKey};
 use edet_kernel::constants::{CORRIDOR_WAIT_DAYS, MAX_TX_LIFETIME_EPOCHS};
@@ -49,7 +49,8 @@ use serde_json::{json, Value};
 
 mod common;
 use common::{
-    await_epoch_settled, await_health, heights, node_log, run_cli, run_cli_out, scratch, spawn_env, Budget, Cluster,
+    await_epoch_settled, await_health, heights, node_log, run_cli, run_cli_out, scratch, spawn_env, tail_of, Budget,
+    Cluster, Patience,
 };
 
 const CHAIN_A: &str = "edet-corridor-a";
@@ -254,37 +255,19 @@ where
     F: FnMut() -> Fut,
     Fut: Future<Output = bool>,
 {
-    let start = Instant::now();
-    let mut best = vec![0u64; sides.len()];
-    let mut moved: Option<Instant> = None;
+    let mut patience = Patience::new(budget);
     loop {
         if cond().await {
             return;
         }
-        let now = Instant::now();
-        for (slot, side) in sides.iter().enumerate() {
-            let h = heights(&side.dir, &[0])[0];
-            if h > best[slot] {
-                best[slot] = h;
-                moved = Some(now);
-            }
+        let at: Vec<u64> = sides.iter().map(|s| heights(&s.dir, &[0])[0]).collect();
+        if let Some(why) = patience.spent(&at) {
+            let logs: String = sides
+                .iter()
+                .map(|s| format!("--- {} ---\n{}\n", s.name, tail_of(&s.node_log(), 25)))
+                .collect();
+            panic!("{what}: {why}\n{logs}");
         }
-        let logs: String = sides
-            .iter()
-            .map(|s| {
-                let log = s.node_log();
-                let tail: Vec<&str> = log.lines().rev().take(25).collect();
-                format!("--- {} ---\n{}\n", s.name, tail.into_iter().rev().collect::<Vec<_>>().join("\n"))
-            })
-            .collect();
-        if let Some(m) = moved {
-            assert!(now.duration_since(m) <= budget.stall, "{what}: stalled at heights {best:?}\n{logs}");
-        }
-        assert!(
-            now.duration_since(start) <= budget.ceiling,
-            "{what}: slow, still at heights {best:?} after {:?}\n{logs}",
-            now.duration_since(start)
-        );
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
 }
@@ -317,7 +300,7 @@ async fn commit(client: &reqwest::Client, side: &Side, tx: Tx, signers: &[usize]
         return Err(format!("not queued: {queued}"));
     }
     let hash = hex32(&stx.hash().expect("a hash"));
-    let start = Instant::now();
+    let mut patience = Patience::within(90);
     loop {
         let v = outcome(client, side, &hash).await;
         match v["status"].as_str() {
@@ -325,7 +308,9 @@ async fn commit(client: &reqwest::Client, side: &Side, tx: Tx, signers: &[usize]
             Some("rejected") => return Err(format!("rejected: {}", v["code"])),
             _ => {}
         }
-        assert!(start.elapsed() < Duration::from_secs(90), "{} never committed {hash}: {v}", side.name);
+        if let Some(why) = patience.spent(&heights(&side.dir, &[0])) {
+            panic!("{} never committed {hash}: {v}: {why}", side.name);
+        }
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
 }
@@ -487,9 +472,9 @@ async fn a_payment_crosses_a_corridor_by_evidence_and_a_refused_one_comes_back()
     let b = found(&base, CHAIN_B, CONSENSUS_B, METRICS_B, CLIENT_B, 1.0, (CHAIN_A, CLIENT_A));
     let client = common::client();
     let (mut run_a, mut run_b) = (a.start(&[]), b.start(&[]));
-    await_health(&client, &[CLIENT_A, CLIENT_B], Duration::from_secs(90)).await;
+    await_health(&client, &[CLIENT_A, CLIENT_B]).await;
     for side in [&a, &b] {
-        await_epoch_settled(&client, side.port, Duration::from_secs(120)).await;
+        await_epoch_settled(&client, side.port).await;
     }
     let both = [&a, &b];
 
@@ -532,6 +517,7 @@ async fn a_payment_crosses_a_corridor_by_evidence_and_a_refused_one_comes_back()
             amount: 1000.0,
             maturity_epochs: TERM,
             arb: None,
+            offline: None,
         },
         &[0, 2],
     )
@@ -676,7 +662,7 @@ async fn a_payment_crosses_a_corridor_by_evidence_and_a_refused_one_comes_back()
     run_b = b.start(&skew);
     // A fresh client: the pooled connections went with the processes.
     let client = common::client();
-    await_health(&client, &[CLIENT_A, CLIENT_B], Duration::from_secs(90)).await;
+    await_health(&client, &[CLIENT_A, CLIENT_B]).await;
     until("B refuses what nobody signed for", &both, Budget::within(180), || async {
         as_partner(&client, &b, &format!("/corridor/{CHAIN_A}/mirror/2"), &a)
             .await

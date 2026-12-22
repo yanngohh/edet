@@ -335,6 +335,7 @@ fn accept(
             amount,
             maturity_epochs: term,
             arb: None,
+            offline: None,
         },
         &signers,
     );
@@ -358,7 +359,14 @@ fn arrive(
     let id = c.d.st.next_contract;
     let signers = [k, c.key_of(sponsor)];
     let out = c.d.apply(
-        Tx::Sale { seller: Party::Member(sponsor), buyer: Party::Key(k), amount, maturity_epochs: term, arb: None },
+        Tx::Sale {
+            seller: Party::Member(sponsor),
+            buyer: Party::Key(k),
+            amount,
+            maturity_epochs: term,
+            arb: None,
+            offline: None,
+        },
         &signers,
     );
     if let Err(Error(ET_BOND_SEAT_UNBACKED)) = out {
@@ -482,6 +490,7 @@ fn discharge_due(c: &mut Community, due: &mut Due, epoch: u64, p: &Process) {
                 amount: State::from_minor(part),
                 maturity_epochs: 0,
                 arb: None,
+                offline: None,
             };
             let signers = [c.key_of(debtor), c.key_of(holder)];
             if c.d.apply(tx, &signers).is_ok() {

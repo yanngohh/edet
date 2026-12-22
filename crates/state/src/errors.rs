@@ -65,6 +65,23 @@ pub const ET_MEM_NOT_SIGNER: Code = "ET-MEM-003";
 /// Suspended seller may sell, only not on its own credit.
 pub const ET_MEM_SUSPENDED_NO_ORIGINATION: Code = "ET-MEM-004";
 
+// The count (`sale::count`): what an offline purchase's terms claim of its
+// buyer's count. Nothing about the count is refused past these two: a
+// stretch the ledger already recorded, or one below the settled floor, is
+// booked as an IOU.
+/// A stretch no purchase can claim: one that starts past where it ends, one
+/// longer than the purchase, or one that reaches past the highest count the
+/// ledger records (`sale::count::MAX_COUNT`).
+pub const ET_CNT_BAD_STRETCH: Code = "ET-CNT-001";
+/// An offline purchase the ledger cannot take: a pass read at an epoch past
+/// the one the ledger stands at, a window that ends past the longest an
+/// offline purchase carries (`sale::count::OFFLINE_WINDOW_EPOCHS` from the
+/// pass's epoch), no term or one outside the bounds a booked debt meets (an
+/// offline purchase books what is left whatever it nets), arbiters named (an
+/// offline purchase names no panel), or a party with no row: a first
+/// purchase is never made offline.
+pub const ET_CNT_OFFLINE: Code = "ET-CNT-004";
+
 // Contracts
 pub const ET_CTR_UNKNOWN: Code = "ET-CTR-001";
 pub const ET_CTR_BAD_STATE: Code = "ET-CTR-002";
@@ -203,6 +220,13 @@ pub const ET_LIF_HOLDS_BALANCE: Code = "ET-LIF-003";
 /// negative debt it can never spend. Leaving waits for the panel's window,
 /// which both parties agreed to, to close.
 pub const ET_LIF_OPEN_PANEL: Code = "ET-LIF-004";
+/// A second `Exit` before the first one's wait has run (`Member.exit_at`):
+/// a pass the validators signed before the request may still carry a
+/// purchase to the ledger until then, and the member leaving first would
+/// leave its seller with a purchase the ledger refuses.
+pub const ET_LIF_EXIT_NOT_DUE: Code = "ET-LIF-005";
+/// A `Stay` by a member with no exit pending: there is nothing to call off.
+pub const ET_LIF_NO_EXIT: Code = "ET-LIF-006";
 
 // Validators
 pub const ET_VAL_NOT_ELIGIBLE: Code = "ET-VAL-001";

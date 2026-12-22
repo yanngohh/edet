@@ -502,8 +502,8 @@ async fn a_send_is_served_to_the_partners_validators_in_the_clear_and_to_its_par
         "the attestation is over the bytes served"
     );
     let partner_key = validator.verifying_key().to_bytes();
-    assert_eq!(node.lock().seen.held_by(Holder::Partner(partner_key)), 1, "spent in the partner's own share");
-    assert_eq!(node.lock().seen.held_by(Holder::Unattributed), 0, "not in the class anyone can mint keys into");
+    assert_eq!(node.lock().reads.seen().held_by(Holder::Partner(partner_key)), 1, "spent in the partner's own share");
+    assert_eq!(node.lock().reads.seen().held_by(Holder::Unattributed), 0, "not in the class anyone can mint keys into");
     // The mirror view too, and the same credential twice is a replay.
     let mirror = format!("/corridor/{OURS}/mirror/5");
     assert_eq!(partner_read(&client, port, &mirror, &validator).await.0, reqwest::StatusCode::OK);
@@ -541,13 +541,16 @@ async fn a_send_is_served_to_the_partners_validators_in_the_clear_and_to_its_par
     // The ledger records another set for the partner: the key of the set
     // it replaced reads nothing, and the new one reads.
     let replacement = SigningKey::from_bytes(&[0x56; 32]);
-    node.lock()
-        .replica
-        .state
-        .corridors
-        .get_mut(&OURS.to_string())
-        .expect("the corridor")
-        .partner_set = vec![(replacement.verifying_key().to_bytes(), 1)];
+    {
+        let mut core = node.lock();
+        core.replica
+            .state
+            .corridors
+            .get_mut(&OURS.to_string())
+            .expect("the corridor")
+            .partner_set = vec![(replacement.verifying_key().to_bytes(), 1)];
+        core.moved();
+    }
     let res = read_signed(&client, port, PARTNER, &path, &validator, None, None).await;
     assert_eq!(res.status(), reqwest::StatusCode::NOT_FOUND, "a key of a replaced set");
     assert_eq!(partner_read(&client, port, &path, &replacement).await, (reqwest::StatusCode::OK, exact.clone()));

@@ -62,6 +62,18 @@ pub fn authorises(state: &State, tx: &Tx, signers: &[Key]) -> bool {
             },
         }
     };
+    // The buyer of a purchase made with no node answering signs with any key
+    // its pass named (`signs_as_buyer`).
+    let buyer_signed = |p: &Party, offline: Option<OfflineTerms>| -> bool {
+        let id = match p {
+            Party::Member(id) => *id,
+            Party::Key(k) => match state.member_of_key(k) {
+                Some(id) => id,
+                None => return signers.contains(k),
+            },
+        };
+        state.members.get(&id).is_none_or(|m| signs_as_buyer(m, signers, offline))
+    };
     let parties_of = |contract: ContractId| -> Option<(MemberId, MemberId)> {
         state.contracts.get(&contract).map(|c| (c.debtor, c.creditor))
     };
@@ -75,7 +87,8 @@ pub fn authorises(state: &State, tx: &Tx, signers: &[Key]) -> bool {
         | Tx::SetConsensusKey { member, .. }
         | Tx::Exit { member }
         | Tx::DeclareSeed { member, .. }
-        | Tx::Assent { member, .. } => signed(*member),
+        | Tx::Assent { member, .. }
+        | Tx::Stay { member } => signed(*member),
         Tx::Withdraw { author, .. } => signed(*author),
         Tx::ListBeneficiaries { supporter, .. } => signed(*supporter),
         Tx::ArbAttest { arbiter, .. } => signed(*arbiter),
@@ -97,7 +110,7 @@ pub fn authorises(state: &State, tx: &Tx, signers: &[Key]) -> bool {
         // Both sides of a trade, either of which may be named by key. A
         // repayment in kind is no exception: its creditor signs it, and
         // guardians rotate a lost key first (`sale::repay`).
-        Tx::Sale { seller, buyer, .. } => party_signed(seller) && party_signed(buyer),
+        Tx::Sale { seller, buyer, offline, .. } => party_signed(seller) && buyer_signed(buyer, *offline),
         // Both parties to an existing IOU.
         Tx::Extend { contract, .. } => match parties_of(*contract) {
             None => true,
@@ -115,4 +128,30 @@ pub fn authorises(state: &State, tx: &Tx, signers: &[Key]) -> bool {
         | Tx::CorridorPartnerUnit { .. }
         | Tx::CorridorForward { .. } => true,
     }
+}
+
+/// **Whether `signers` sign for `m` as the buyer of a purchase**: one of its
+/// keys, or, for a purchase made with no node answering, one the pass it was
+/// made under named, which a rotation asked for no earlier than the pass was
+/// read may have retired since (`Member::signs_under_pass`). The seller's
+/// side and every other act read the live keys alone.
+pub(crate) fn signs_as_buyer(m: &Member, signers: &[Key], offline: Option<OfflineTerms>) -> bool {
+    match offline {
+        Some(o) => signers.iter().any(|s| m.signs_under_pass(s, o.pass_epoch)),
+        None => signers.iter().any(|s| m.has_key(s)),
+    }
+}
+
+/// **Whether `key`, retired, signs `tx` as the buyer of a purchase made with
+/// no node answering under a pass that named it** (`signs_as_buyer`): the one
+/// signature of a retired key a node takes at its ingress
+/// (`serve::core::NodeCore::submit`).
+pub fn retired_key_signs_as_buyer(state: &State, tx: &Tx, key: &Key) -> bool {
+    let Tx::Sale { buyer, offline: Some(o), .. } = tx else { return false };
+    let id = match buyer {
+        Party::Member(id) => Some(*id),
+        Party::Key(k) => state.member_of_key(k),
+    };
+    id.and_then(|id| state.members.get(&id))
+        .is_some_and(|m| !m.has_key(key) && m.signs_under_pass(key, o.pass_epoch))
 }

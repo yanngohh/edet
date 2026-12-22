@@ -702,6 +702,7 @@ fn the_top_of_the_envelope() {
             amount: 100.0,
             maturity_epochs: 30,
             arb: None,
+            offline: None,
         };
         let signers = [key(0), key(u + 1)];
 
@@ -823,6 +824,7 @@ fn a_seating_acceptance_against_a_plain_one() {
             amount: 1.0,
             maturity_epochs: 30,
             arb: None,
+            offline: None,
         };
         let mut id = 0u64;
         let mut next_id = || {
@@ -912,6 +914,7 @@ fn a_partial_settlement_costs_a_shrink_and_not_a_build() {
                 amount: 400.0,
                 maturity_epochs: 30,
                 arb: None,
+                offline: None,
             },
             &[key(debtor as usize), key(creditor as usize)],
         );
@@ -923,6 +926,7 @@ fn a_partial_settlement_costs_a_shrink_and_not_a_build() {
                 amount: 400.0,
                 maturity_epochs: 30,
                 arb: None,
+                offline: None,
             },
             &[key(creditor as usize), orphan_key],
         );
@@ -1036,7 +1040,14 @@ fn sale(
     let t0 = Instant::now();
     edet_state::apply_with_cache(
         st,
-        Tx::Sale { seller: Party::Member(0), buyer: Party::Member(buyer), amount, maturity_epochs: 30, arb: None },
+        Tx::Sale {
+            seller: Party::Member(0),
+            buyer: Party::Member(buyer),
+            amount,
+            maturity_epochs: 30,
+            arb: None,
+            offline: None,
+        },
         tx_id,
         not_after,
         &[seat_key(0), seat_key(buyer as usize)],
@@ -1044,7 +1055,7 @@ fn sale(
         gate,
     )
     .expect("a trade");
-    (t0.elapsed().as_secs_f64() * 1e3, st.contracts[&before].clone())
+    (t0.elapsed().as_secs_f64() * 1e3, (*st.contracts[&before]).clone())
 }
 
 /// One covered trade, one trade past capacity whose cut is the buyer's own
@@ -1223,6 +1234,7 @@ fn what_a_payment_that_stakes_costs() {
                     amount,
                     maturity_epochs: 30,
                     arb: None,
+                    offline: None,
                 },
                 tx_id,
                 not_after,
@@ -1317,6 +1329,7 @@ fn a_pooled_network_is_given_back_above_the_threshold() {
             amount: 1_000_000_000.0,
             maturity_epochs: 30,
             arb: None,
+            offline: None,
         },
         [1u8; 32],
         not_after,
@@ -1393,7 +1406,14 @@ fn apply_block(
         let t0 = Instant::now();
         edet_state::apply_with_cache(
             st,
-            Tx::Sale { seller: Party::Member(0), buyer: Party::Member(buyer), amount, maturity_epochs: 30, arb: None },
+            Tx::Sale {
+                seller: Party::Member(0),
+                buyer: Party::Member(buyer),
+                amount,
+                maturity_epochs: 30,
+                arb: None,
+                offline: None,
+            },
             tx_id,
             not_after,
             &[seat_key(0), seat_key(buyer as usize)],
@@ -1803,6 +1823,7 @@ fn a_trade_reads_its_parties_rows_and_never_the_book() {
                         amount: 10.0,
                         maturity_epochs: 30,
                         arb: None,
+                        offline: None,
                     },
                     tx_id,
                     not_after,
@@ -1922,6 +1943,7 @@ fn a_purchase_from_a_seller_listing_a_millionth() {
             amount: State::from_minor(want),
             maturity_epochs: 30,
             arb: None,
+            offline: None,
         };
         let (mut best, mut covered) = (f64::MAX, 0u64);
         for round in 0..5u8 {
@@ -2047,6 +2069,7 @@ fn a_clique_joined_by_one_stake_prices_no_trade_it_cannot_reach() {
                     amount: 1.0,
                     maturity_epochs: 30,
                     arb: None,
+                    offline: None,
                 },
                 tx_id,
                 not_after,
@@ -2236,6 +2259,7 @@ fn a_hub_with_ten_thousand_debtors_costs_what_a_spread_book_costs() {
                     amount: 1.0,
                     maturity_epochs: 30,
                     arb: None,
+                    offline: None,
                 },
                 tx_id,
                 not_after,
@@ -2288,6 +2312,7 @@ fn a_hub_with_ten_thousand_debtors_costs_what_a_spread_book_costs() {
                             amount,
                             maturity_epochs: 30,
                             arb: None,
+                            offline: None,
                         },
                         tx_id,
                         not_after,
@@ -2509,6 +2534,7 @@ fn the_cover_index_against_todays_search_on_a_block_past_capacity() {
                     amount: 1_000_000_000.0,
                     maturity_epochs: 30,
                     arb: None,
+                    offline: None,
                 },
                 tx_id,
                 not_after,

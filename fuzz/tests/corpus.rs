@@ -164,6 +164,7 @@ targets! {
     corridor: 60,
     sealed_open: 150,
     viewer_credential: 150,
+    pass_bytes: 200,
 }
 
 /// The seeds are what they claim to be: real encodings their target takes.

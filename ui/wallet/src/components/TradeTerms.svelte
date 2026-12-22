@@ -45,6 +45,19 @@
      *  holds one that served it (`CheckResult.booked`): the cover and the
      *  IOU, exact, in place of the bounds. */
     export let booked: BookedView | null = null;
+    /** Off where the page says how it is paid itself. The terms and the
+     *  panel are the transaction's own and stay. */
+    export let payment = true;
+    /**
+     * **A code signed with no node answering**, read by its seller: paid when
+     * the ledger orders it, on the figures of that moment, within the stretch
+     * of the buyer's count it claims and the cover window of the buyer's pass
+     * (`lib/submit.ts::offlineReading`). The line is then how it is expected
+     * to be paid: covered up to `room` (minor units, nothing without a pass
+     * this device stands on), the buyer's negative debt unknown, and the last
+     * day the cover holds in (`coverUntil`, null with no pass).
+     */
+    export let expected: { room: number; coverUntil: number | null } | null = null;
 
     // Read against this member's own contracts: a sale that only nets what its
     // seller owes its buyer has no terms to show (`lib/trade.ts`).
@@ -65,11 +78,13 @@
     $: own = direction === 'buy' && $myMember !== null && buyerId !== null && $myMember.id === buyerId;
     $: buyerBalance = !terms
         ? null
-        : buyerId === null
-          ? 0
-          : own
-            ? ($myMember?.balance ?? null)
-            : ($membersList.find((m) => m.id === buyerId)?.balance ?? null);
+        : expected && !own
+          ? null
+          : buyerId === null
+            ? 0
+            : own
+              ? ($myMember?.balance ?? null)
+              : ($membersList.find((m) => m.id === buyerId)?.balance ?? null);
     /**
      * **A first purchase on an invitation**: the buyer is a key with no row,
      * seated by the seller's signature, and the ledger covers it on the
@@ -117,14 +132,14 @@
                   amount: terms.amount,
                   owedByIou,
                   balance: buyerBalance,
-                  capacity: buyerCapacity,
-                  rounded: !own && buyerId !== null && $othersRounded && !corridorBuyer,
+                  capacity: expected ? expected.room / MINOR : buyerCapacity,
+                  rounded: !expected && !own && buyerId !== null && $othersRounded && !corridorBuyer,
                   maturityEpochs: terms.maturityEpochs,
                   coverHorizon: horizon,
                   dust,
-                  guarantor,
-                  booked,
-                  stood,
+                  guarantor: expected ? false : guarantor,
+                  booked: expected ? null : booked,
+                  stood: expected ? null : stood,
               })
             : null;
     /**
@@ -233,7 +248,7 @@
         </span>
         {/if}
 
-        {#if line && direction}
+        {#if payment && line && direction}
             {#if buyerId !== null}<ConfirmMark status={figures} account />{/if}
             <PaymentLine
                 {line}
@@ -246,6 +261,7 @@
                 {stoodName}
                 stoodIsYou={!!line && line.stoodBy !== null && line.stoodBy === $myMember?.id}
                 {unpaid}
+                expected={expected ? { coverUntil: expected.coverUntil } : null}
             />
         {/if}
 
@@ -299,7 +315,7 @@
             </div>
         {/if}
     </div>
-{:else if onlyNets}
+{:else if payment && onlyNets}
     <div class="trade-terms">
         <span class="line unpaid">{leftUnpaidPhrase(onlyNets, $_, $epochDate)}</span>
     </div>

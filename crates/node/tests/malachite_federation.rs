@@ -39,7 +39,10 @@ use edet_state::tx::Tx;
 use edet_state::types::Party;
 
 mod common;
-use common::{bin, observe, run_cli, run_cli_out, scratch, spawn_with, Budget};
+use common::{
+    await_epoch_settled, await_health, bin, height_at, observe, run_cli, run_cli_out, scratch, spawn_with, Budget,
+    Patience, HANG,
+};
 
 const CHAIN_ID: &str = "edet-federation-test";
 const NODES: usize = 4;
@@ -165,19 +168,25 @@ async fn a_federation_founded_by_the_ceremony_commits_and_agrees() {
     });
 
     let client = common::client();
-    await_health(&client, CLIENT_PORT, Duration::from_secs(90)).await;
+    await_health(&client, &[CLIENT_PORT]).await;
     // A fresh genesis starts at epoch 0 while the wall clock is ~20,000 epochs
     // ahead, and `MAX_EPOCH_ADVANCE_PER_BLOCK` caps catch-up at 10,000 a
     // block — so a validity window computed before this point names an epoch
     // the chain has not reached, the transaction is refused as too far in the
     // future, and the commit never arrives.
-    let epoch = await_epoch_settled(&client, CLIENT_PORT, Duration::from_secs(120)).await;
+    let epoch = await_epoch_settled(&client, CLIENT_PORT).await;
 
     // 5. A transaction signed with two founders' MEMBER keys against THIS
     //    chain id — the digest binds it, so one minted for the harness chain
     //    is refused here — entering through the client API a wallet uses.
-    let tx =
-        Tx::Sale { seller: Party::Member(0), buyer: Party::Member(1), amount: 10.0, maturity_epochs: 30, arb: None };
+    let tx = Tx::Sale {
+        seller: Party::Member(0),
+        buyer: Party::Member(1),
+        amount: 10.0,
+        maturity_epochs: 30,
+        arb: None,
+        offline: None,
+    };
     let signed = sign_tx(
         CHAIN_ID,
         tx,
@@ -198,9 +207,7 @@ async fn a_federation_founded_by_the_ceremony_commits_and_agrees() {
         .expect("POST /tx returned non-JSON");
     assert_eq!(queued["queued"].as_bool(), Some(true), "the ingress refused a well-formed signed Sale: {queued}");
     assert_eq!(
-        await_committed(&client, CLIENT_PORT, &hash, Duration::from_secs(90))
-            .await
-            .as_deref(),
+        await_committed(&client, CLIENT_PORT, &hash).await.as_deref(),
         Some("ok"),
         "the federation never committed the founders' obligation"
     );
@@ -240,21 +247,6 @@ async fn a_federation_founded_by_the_ceremony_commits_and_agrees() {
     let _ = std::fs::remove_dir_all(&home);
 }
 
-async fn await_health(client: &reqwest::Client, port: u16, timeout: Duration) {
-    let start = std::time::Instant::now();
-    loop {
-        let up = matches!(
-            client.get(format!("http://127.0.0.1:{port}/health")).send().await,
-            Ok(r) if r.status().is_success()
-        );
-        if up {
-            return;
-        }
-        assert!(start.elapsed() <= timeout, "the client API on :{port} never came up within {timeout:?}");
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-}
-
 async fn get_json(client: &reqwest::Client, port: u16, path: &str) -> serde_json::Value {
     client
         .get(format!("http://127.0.0.1:{port}{path}"))
@@ -266,33 +258,12 @@ async fn get_json(client: &reqwest::Client, port: u16, path: &str) -> serde_json
         .unwrap_or_else(|e| panic!("GET {path} on :{port} returned non-JSON: {e}"))
 }
 
-/// Wait until the chain's epoch has reached the one wall-clock implies. Not
-/// "it looked stable for a moment": the clamp is idempotent within a wall-clock
-/// second, so the epoch sits still for ~1 s at a time while still climbing.
-async fn await_epoch_settled(client: &reqwest::Client, port: u16, timeout: Duration) -> u64 {
-    let want = edet_kernel::constants::epoch_at(
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .expect("wall clock after the unix epoch")
-            .as_secs(),
-    );
-    let start = std::time::Instant::now();
-    loop {
-        let epoch = get_json(client, port, "/network").await["epoch"].as_u64().unwrap_or(0);
-        if epoch >= want {
-            return epoch;
-        }
-        assert!(start.elapsed() <= timeout, "the chain's epoch never reached wall-clock ({epoch} < {want})");
-        tokio::time::sleep(Duration::from_millis(200)).await;
-    }
-}
-
 /// Poll `/tx/outcome/<hash>` until the node reports a COMMIT outcome —
 /// `pending` is still only the mempool. As founder 0, who signed the sale this
 /// harness commits: an outcome is told to the ones who signed the transaction
 /// and to validators (`views::tx_outcome`).
-async fn await_committed(client: &reqwest::Client, port: u16, hash: &str, timeout: Duration) -> Option<String> {
-    let start = std::time::Instant::now();
+async fn await_committed(client: &reqwest::Client, port: u16, hash: &str) -> Option<String> {
+    let mut patience = Patience::within(90);
     loop {
         let v = common::outcome_as(client, port, CHAIN_ID, 0, &member_secret(0), hash).await;
         match v.get("status").and_then(|s| s.as_str()) {
@@ -300,7 +271,8 @@ async fn await_committed(client: &reqwest::Client, port: u16, hash: &str, timeou
             Some("rejected") => return Some(format!("rejected: {}", v.get("code").cloned().unwrap_or_default())),
             _ => {}
         }
-        if start.elapsed() > timeout {
+        if let Some(why) = patience.spent(&[height_at(client, port).await]) {
+            eprintln!("{hash} on :{port}: {why}");
             return None;
         }
         tokio::time::sleep(Duration::from_millis(150)).await;
@@ -473,9 +445,7 @@ async fn a_genesis_that_seeds_nobody_or_has_an_unknown_key_is_said_at_init_and_a
     let started = std::time::Instant::now();
     let log = loop {
         let log = common::node_log(&home, 0);
-        if (log.contains("\"seed-members\"") && log.contains("seed NOTHING"))
-            || started.elapsed() > Duration::from_secs(30)
-        {
+        if (log.contains("\"seed-members\"") && log.contains("seed NOTHING")) || started.elapsed() > HANG {
             break log;
         }
         tokio::time::sleep(Duration::from_millis(200)).await;

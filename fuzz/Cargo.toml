@@ -1,7 +1,7 @@
 [package]
 name = "edet-fuzz"
 description = "Coverage-guided fuzz targets for the decoders, parsers and transition function a hostile party's bytes reach"
-version = "0.8.1"
+version = "0.8.3"
 edition = "2021"
 license = "GPL-3.0-or-later"
 publish = false
@@ -60,6 +60,14 @@ debug = 1
 [[bin]]
 name = "block_decode"
 path = "fuzz_targets/block_decode.rs"
+test = false
+doc = false
+bench = false
+required-features = ["libfuzzer"]
+
+[[bin]]
+name = "pass_bytes"
+path = "fuzz_targets/pass_bytes.rs"
 test = false
 doc = false
 bench = false

@@ -22,7 +22,7 @@
 
 use edet_node::block::{counter_nonce, tx_digest};
 use edet_state::tx::Tx;
-use edet_state::types::{ArbTermsWire, Evidence, ParamKey, Party, ProposalKind};
+use edet_state::types::{ArbTermsWire, Evidence, OfflineTerms, ParamKey, Party, ProposalKind, Stretch};
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
@@ -99,6 +99,24 @@ fn main() {
                 amount: 1234.56,
                 maturity_epochs: 45,
                 arb: None,
+                offline: None,
+            },
+        ),
+        (
+            // A pass epoch and a stretch whose figures differ byte by byte, so
+            // the order the eight of each are written in is pinned, not only
+            // their count; below 2^53, which a wallet's number holds exactly.
+            "sale_offline",
+            Tx::Sale {
+                seller: Party::Member(7),
+                buyer: Party::Member(3),
+                amount: 1234.56,
+                maturity_epochs: 45,
+                arb: None,
+                offline: Some(OfflineTerms {
+                    pass_epoch: 0x0000_4E8C_0A0B_0C0D,
+                    stretch: Stretch { lo: 0x000F_0E0D_0C0B_0A09, hi: 0x000F_0E0D_0C0C_EC49 },
+                }),
             },
         ),
         (
@@ -109,6 +127,7 @@ fn main() {
                 amount: 0.07,
                 maturity_epochs: 30,
                 arb: None,
+                offline: None,
             },
         ),
         ("sale_no_term", Tx::repayment(7, 3, 33.33)),
@@ -130,6 +149,7 @@ fn main() {
                     window_epochs: 60,
                     award_cap: 500.5,
                 }),
+                offline: None,
             },
         ),
         ("extend", Tx::Extend { contract: 12, new_maturity_epoch: 20_001 }),
@@ -218,6 +238,7 @@ fn main() {
             Tx::CorridorPartnerUnit { partner: "edet-partner-chain".into(), evidence: evidence() },
         ),
         ("corridor_forward", Tx::CorridorForward { partner: "edet-partner-chain".into(), n: 3, evidence: evidence() }),
+        ("stay", Tx::Stay { member: 7 }),
         (
             "propose_open_corridor",
             Tx::Propose {
@@ -308,6 +329,7 @@ fn main() {
             Tx::CorridorSetUpdate { .. } => "corridor_set_update",
             Tx::CorridorPartnerUnit { .. } => "corridor_partner_unit",
             Tx::CorridorForward { .. } => "corridor_forward",
+            Tx::Stay { .. } => "stay",
         }
     }
     for (_, tx) in &alphabet {

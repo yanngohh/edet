@@ -102,6 +102,7 @@ fn scene() -> (Driver, World) {
                 amount: 500.0,
                 maturity_epochs: 30,
                 arb: None,
+                offline: None,
             },
             &[member_key(0), member_key(debtor as usize)],
         );
@@ -115,6 +116,7 @@ fn scene() -> (Driver, World) {
             amount: 100.0,
             maturity_epochs: 30,
             arb: Some(ArbTermsWire { arbiters: [6, 7].into(), quorum: 2, window_epochs: 60, award_cap: 100.0 }),
+            offline: None,
         },
         &[member_key(4), member_key(5)],
     );

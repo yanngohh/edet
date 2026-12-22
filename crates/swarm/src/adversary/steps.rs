@@ -180,6 +180,7 @@ impl<E: Entropy> Fuzz<E> {
             amount,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         };
         let signers = self.natural(&lend);
         let out = self.submit(lend, signers);
@@ -208,6 +209,7 @@ impl<E: Entropy> Fuzz<E> {
                 amount: (20 + self.rng.below(400)) as f64,
                 maturity_epochs: term,
                 arb: None,
+                offline: None,
             };
             let signers = self.natural(&tx);
             tally.record("Sale", &self.submit(tx, signers));

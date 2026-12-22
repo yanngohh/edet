@@ -29,6 +29,7 @@ fn pending_view_refuses_a_non_member_viewer_and_allows_the_member_or_a_validator
         amount: 20.0,
         maturity_epochs: 30,
         arb: None,
+        offline: None,
     };
     let nonce = crate::block::counter_nonce(0);
     let not_after_epoch = 30;
@@ -43,9 +44,9 @@ fn pending_view_refuses_a_non_member_viewer_and_allows_the_member_or_a_validator
         signature: sk0.sign(&digest).to_bytes().to_vec(),
         invite: None,
     };
-    let mut core = NodeCore::new(0, st);
+    let core = NodeCore::new(0, st);
     let state_snapshot = core.replica.state.clone();
-    let _ = core.pending.sign(&Ed25519, &state_snapshot, req, 1_000);
+    let _ = core.pending().sign(&Ed25519, &state_snapshot, req, 1_000);
 
     // Anonymous: refused.
     assert!(pending(&core, 0, None).get("error").is_some(), "an anonymous viewer must be refused");

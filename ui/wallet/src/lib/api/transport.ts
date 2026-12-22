@@ -350,13 +350,38 @@ export async function answerJson<T>(base: string, path: string, res: Response, o
  * `/network` is the same for every caller and gated by nothing, and it is the
  * one read this client makes of every declared node on every poll: a
  * signature there would spend a credential to learn nothing a stranger is not
- * told.
+ * told. Bounded by `timeoutMs` where one is given, as `read` is.
  */
-export async function readPublic<T>(base: string, path: string): Promise<T> {
+export async function readPublic<T>(base: string, path: string, timeoutMs?: number): Promise<T> {
     const asked = nonceHeader();
-    const res = await fetch(`${base}${path}`, { headers: asked.headers });
-    if (!res.ok) throw new Error(`${path}: ${res.status}`);
-    return answerJson<T>(base, path, res, undefined, asked.nonce);
+    return bounded(path, timeoutMs, async (signal) => {
+        const res = await fetch(`${base}${path}`, { headers: asked.headers, signal });
+        if (!res.ok) throw new Error(`${path}: ${res.status}`);
+        return answerJson<T>(base, path, res, undefined, asked.nonce);
+    });
+}
+
+/**
+ * `ask`, abandoned at `timeoutMs` where one is given: the call rejects at the
+ * deadline even by a transport that does not heed the abort, so its caller is
+ * never held by a node that takes the connection and says nothing. With no
+ * deadline it is `ask` as it is.
+ */
+async function bounded<T>(path: string, timeoutMs: number | undefined, ask: (signal?: AbortSignal) => Promise<T>): Promise<T> {
+    if (timeoutMs === undefined) return ask();
+    const ctl = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+            ctl.abort();
+            reject(new Error(`${path}: no answer in ${timeoutMs} ms`));
+        }, timeoutMs);
+    });
+    try {
+        return await Promise.race([ask(ctl.signal), deadline]);
+    } finally {
+        clearTimeout(timer);
+    }
 }
 
 /**
@@ -399,28 +424,12 @@ export async function readElsewhere<T>(
 export async function read<T>(base: string, path: string, credential?: SignedRead, timeoutMs?: number): Promise<T> {
     const viewer = credential ?? signAs("GET", path, undefined, base);
     const asked = nonceHeader();
-    const ask = async (signal?: AbortSignal): Promise<T> => {
+    // Bounded where a deadline is given (`bounded`).
+    return bounded(path, timeoutMs, async (signal) => {
         const res = await fetch(`${base}${path}`, { headers: { ...asked.headers, ...(viewer?.headers ?? {}) }, signal });
         if (!res.ok) throw new Error(`${path}: ${res.status}`);
         return answerJson<T>(base, path, res, viewer?.opener, asked.nonce);
-    };
-    if (timeoutMs === undefined) return ask();
-    // Bounded: the call is abandoned at the deadline even by a transport that
-    // does not heed the abort, so its caller is never held by a node that
-    // takes the connection and says nothing.
-    const ctl = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const deadline = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => {
-            ctl.abort();
-            reject(new Error(`${path}: no answer in ${timeoutMs} ms`));
-        }, timeoutMs);
     });
-    try {
-        return await Promise.race([ask(ctl.signal), deadline]);
-    } finally {
-        clearTimeout(timer);
-    }
 }
 
 /** A key proof as the credential a read carries. */

@@ -149,6 +149,19 @@ describe('the standing sentence', () => {
         expect(standing(80, first(30, 112), 100)).toMatchObject({ kind: 'due', due: 30, whole: false });
     });
 
+    it('names every row falling due that day, not the first one alone', () => {
+        // "You owe 15.00; 8.00 of it is due in 30 days" where all three rows fall due that day.
+        expect(standing(15, { ...first(8, 130), dueTotal: 15 }, 100)).toEqual({
+            kind: 'due',
+            amount: 15,
+            due: 15,
+            whole: true,
+            maturity: 130,
+            left: 30,
+        });
+        expect(standing(20, { ...first(8, 130), dueTotal: 12 }, 100)).toMatchObject({ kind: 'due', due: 12, whole: false });
+    });
+
     it('is past due on the reading nextDue gives it', () => {
         expect(standing(80, first(80, 90, true), 100)).toEqual({ kind: 'past', amount: 80, due: 80, whole: true });
         expect(standing(80, first(20, 90, true), 100)).toMatchObject({ kind: 'past', whole: false });

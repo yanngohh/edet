@@ -6,6 +6,9 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+# The stake maps (`flow::Edges` and its kin): ordered maps whose copy shares
+# its chunks, so a copy of the ledger costs a pointer per chunk.
+edet-chunked = { path = "../chunked" }
 libm = { workspace = true }
 serde = { workspace = true }
 

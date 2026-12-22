@@ -385,6 +385,30 @@
       "fr": "c0eb88f8e8343cb4",
       "zh": "314e82f46cba456f"
     },
+    "acceptance.offlineMax": {
+      "en": "01665c266df10d54",
+      "it": "cdd113f3cd06ac01",
+      "es": "f8e29f35666be186",
+      "de": "6bdd5a3afa8c67ee",
+      "fr": "954542d4c91246e8",
+      "zh": "cea59ff9a347f757"
+    },
+    "acceptance.offlineMaxSummary": {
+      "en": "e967f6c3e615aa5c",
+      "it": "12838f3e43214f87",
+      "es": "f0e0570914d59dee",
+      "de": "b0868241b93918cd",
+      "fr": "2917efc2f57a105b",
+      "zh": "4ccd9644ce3eafd2"
+    },
+    "acceptance.offlineMaxNote": {
+      "en": "b98a6d95a503fea0",
+      "it": "13e9df71b17dce8f",
+      "es": "5a187a8630f3e03b",
+      "de": "3f813d112a083336",
+      "fr": "13201c08ba2874fb",
+      "zh": "1fb31b53723c24bc"
+    },
     "background.serviceTitle": {
       "en": "d64cc187d109fa82",
       "it": "2b82f9812bbeca7e",
@@ -625,6 +649,14 @@
       "fr": "853ba1fa3b1101dd",
       "zh": "5051d3c52da7b42a"
     },
+    "addressInput.offline": {
+      "en": "c35ff60893c83cf3",
+      "it": "61942d068b0b4381",
+      "es": "5e032eb4b28147a0",
+      "de": "73ec741a245c0763",
+      "fr": "28a55eee65a91176",
+      "zh": "9c1a5a45ccc9bce9"
+    },
     "app.browsing.cta": {
       "en": "2336ae1d49c7f3b5",
       "it": "54e826f704de0e1a",
@@ -640,14 +672,6 @@
       "de": "24486da72a5f00d3",
       "fr": "fb038ae4632928ca",
       "zh": "b3585fb6d321b59f"
-    },
-    "app.connectionLost": {
-      "en": "0ec2943076bada8c",
-      "it": "c100abe06aef8aed",
-      "es": "c849ec6ddc9d3b39",
-      "de": "17525495fee1aabd",
-      "fr": "06355d8a27c803c0",
-      "zh": "0d25d8f7ea2c9a1c"
     },
     "app.name": {
       "en": "4e6fd6dd1fac32d3",
@@ -753,6 +777,14 @@
       "fr": "2e3054e12ff491c6",
       "zh": "a57cfcb8428da408"
     },
+    "app.sections.14": {
+      "en": "e93372533f323b2f",
+      "it": "0b8e3aab431fa3bc",
+      "es": "0b8e3aab431fa3bc",
+      "de": "abcd860da1b56190",
+      "fr": "82181f9a5a46d4d8",
+      "zh": "2410d860f093b767"
+    },
     "app.skipToContent": {
       "en": "ac576a66d4563e60",
       "it": "51c5d91d4b1b8e41",
@@ -848,6 +880,22 @@
       "de": "529b160f781d40c8",
       "fr": "310e8125e0a73b1c",
       "zh": "c972ed100e412011"
+    },
+    "app.offline": {
+      "en": "d554376e18189e72",
+      "it": "67e9e05e2813529e",
+      "es": "8db37f529f505244",
+      "de": "46e285e9c6f22a51",
+      "fr": "4bf67e816377faa1",
+      "zh": "9508cc3a572c16e7"
+    },
+    "app.offlineAsOf": {
+      "en": "dfaca5507a32e496",
+      "it": "2519b02158256b72",
+      "es": "709a93a7563e0fe2",
+      "de": "947b6180ee2a63f1",
+      "fr": "8e6f28794eec10d1",
+      "zh": "e8fed931a74b9f48"
     },
     "bond.reserves": {
       "en": "a02f7e840c9a0fd8",
@@ -1689,6 +1737,14 @@
       "fr": "f8f8f786e796cd34",
       "zh": "9b70c89f2d4044d7"
     },
+    "extend.left": {
+      "en": "cf8bb885d75626cc",
+      "it": "62cb3ea24c69e59c",
+      "es": "3eeb81d64df7ecce",
+      "de": "527b7c5846299ab7",
+      "fr": "a45c432f77382ee1",
+      "zh": "882ca99a0c2dad13"
+    },
     "errors.ET-ADM-002": {
       "en": "d222dab660c02670",
       "it": "5ac0615b76a170c6",
@@ -1706,12 +1762,12 @@
       "zh": "a1e103755798d70a"
     },
     "errors.ET-ADM-005": {
-      "en": "2896daac5bb9633f",
-      "it": "6d00e71c56653cbf",
-      "es": "3f6014e9417044aa",
-      "de": "2e4d212f40a69406",
-      "fr": "6999c8e927004962",
-      "zh": "20ff658814507006"
+      "en": "22d9bc7ad8d58e3a",
+      "it": "8e9ce3c420849bbc",
+      "es": "09ad5eaf5c411df0",
+      "de": "64b70c5114766b4e",
+      "fr": "03037b0b2ffecc1c",
+      "zh": "1c33f3095a8cfc02"
     },
     "errors.ET-ADM-006": {
       "en": "e6e5f706104c1e61",
@@ -1832,6 +1888,22 @@
       "de": "ebd10e2916264217",
       "fr": "49021df523a55183",
       "zh": "863da9c02fb1a3c7"
+    },
+    "errors.ET-CNT-001": {
+      "en": "b6263b6f9184df1d",
+      "it": "e5736f6eb2e6d10b",
+      "es": "02e861a8f0da0bd1",
+      "de": "5917ccd9534317a8",
+      "fr": "150ac5e14055151c",
+      "zh": "1c74eb13e39b883c"
+    },
+    "errors.ET-CNT-004": {
+      "en": "27d482b415ee5567",
+      "it": "185c2863332218da",
+      "es": "2a55f3b99325e59b",
+      "de": "03a3408cf16a7929",
+      "fr": "70f6f1e3530185d8",
+      "zh": "a30151f1c13b32f6"
     },
     "errors.ET-CTR-001": {
       "en": "50b7bde9763923ef",
@@ -1997,7 +2069,7 @@
       "en": "ce24efeb2dd8b69d",
       "it": "6b355d76d286ea52",
       "es": "3c9d061deac31cd1",
-      "de": "ff1e5df509754871",
+      "de": "0dbd97d1bb9d7870",
       "fr": "669a23a86060d296",
       "zh": "3a5bbbd97e03a723"
     },
@@ -2011,7 +2083,7 @@
     },
     "errors.ET-ROT-003": {
       "en": "334ec4c6f087c3e2",
-      "it": "8a0f3d575c5b6a48",
+      "it": "c6c57d228c716901",
       "es": "6e01c1819222466e",
       "de": "5044b626899a7ed1",
       "fr": "b483a188b26dae15",
@@ -2019,7 +2091,7 @@
     },
     "errors.ET-ROT-004": {
       "en": "77f9bf80ffc8e700",
-      "it": "fbfd1c30f6c0db6c",
+      "it": "79979acb9a478fdc",
       "es": "4dbcd54c1ec6a7da",
       "de": "56215ed2d2f931a0",
       "fr": "5d3c7495bd1dd4d8",
@@ -2248,6 +2320,22 @@
       "de": "194320c8ac326b27",
       "fr": "f549e147bdd622e3",
       "zh": "9ec6a7757fcfd735"
+    },
+    "errors.ET-LIF-005": {
+      "en": "eb9e110752e50f51",
+      "it": "ad39b8b2ae5fb962",
+      "es": "7145e0183c99ab6e",
+      "de": "3d202038340fabee",
+      "fr": "a9d16a2f4296b44f",
+      "zh": "05853eb172bd1041"
+    },
+    "errors.ET-LIF-006": {
+      "en": "eda01aee2a00e5d5",
+      "it": "208b95bc98478cd3",
+      "es": "9671b549d4062c2f",
+      "de": "50f74cb99cf2f633",
+      "fr": "d694a0d4c0c963ba",
+      "zh": "4ae3128678d45617"
     },
     "errors.ET-GOV-009": {
       "en": "f0dc7029859ae324",
@@ -2489,6 +2577,22 @@
       "fr": "fa83749980feb05b",
       "zh": "9e153f25f87a0bca"
     },
+    "errors.signingUnread": {
+      "en": "451994cce66f95df",
+      "it": "17bad98bfe21f0e1",
+      "es": "3370028c5e2cf4c7",
+      "de": "c018ccf93aea3ac8",
+      "fr": "b5d63cd98425bb16",
+      "zh": "73e1e37089b2a5b1"
+    },
+    "errors.signingStale": {
+      "en": "b51e79cd80ff17f7",
+      "it": "3f3a629da150d488",
+      "es": "bf2de3111fd4d6ff",
+      "de": "feed9d8c1f3e02ab",
+      "fr": "447daea5d9cff392",
+      "zh": "ba692933f696d9c1"
+    },
     "governance.assent": {
       "en": "824a77f6059486d6",
       "it": "9d1ec66185c07a8f",
@@ -2573,7 +2677,7 @@
       "en": "9e5c17bff3b486d4",
       "it": "5b7770070d7913c7",
       "es": "875dbdd649a7334d",
-      "de": "5255ee8a03930951",
+      "de": "6d7c1bb8d075aaae",
       "fr": "31c32ea9e2adfeaf",
       "zh": "8270e40e59b8c307"
     },
@@ -2581,7 +2685,7 @@
       "en": "80a657d00db8da24",
       "it": "ec3f1f80c055c252",
       "es": "f44ccb3ae21e25b6",
-      "de": "0b5f3fddfaa9594a",
+      "de": "c59223627cd05fdb",
       "fr": "793084cd2be4ad39",
       "zh": "3c55d8d34c706805"
     },
@@ -2677,7 +2781,7 @@
       "en": "81c134b85a904f9a",
       "it": "23ba61cb39635d74",
       "es": "223e48ccbb434d0f",
-      "de": "18898bf325ae3949",
+      "de": "f3cd624a29881899",
       "fr": "f1b3f53284b7d79c",
       "zh": "2e9d04e8094532bc"
     },
@@ -2685,7 +2789,7 @@
       "en": "fbf795442230665d",
       "it": "c8fed7ed60d6e3ef",
       "es": "14d44d37af5d2caa",
-      "de": "65602400f35a30f3",
+      "de": "05217fa3fc2951bc",
       "fr": "0f8f33a35c0a80d9",
       "zh": "ab22349db141bf18"
     },
@@ -3125,7 +3229,7 @@
       "en": "de2d423ac0393a32",
       "it": "0738de2505a8cdb7",
       "es": "d9822bb58b728ca9",
-      "de": "4a76d6a798907e69",
+      "de": "d438e365ecc34fa4",
       "fr": "a46e2c283e397315",
       "zh": "14c6b21cb844d8b8"
     },
@@ -3343,7 +3447,7 @@
       "es": "0065a4f9361e3341",
       "de": "9641be834283c92f",
       "fr": "8e6ba9a4248a73d3",
-      "zh": "75051b2833c3c81c"
+      "zh": "5bf53ea1e9219878"
     },
     "myWallet.capacityHelpSeed": {
       "en": "bdd651fac4901f70",
@@ -3448,6 +3552,14 @@
       "de": "8b63a52db15460fc",
       "fr": "0ea580b31ebdfbfb",
       "zh": "853de9c847b91747"
+    },
+    "myWallet.notReadOffline": {
+      "en": "11e050d7624b5de0",
+      "it": "f3e971d76472aaaf",
+      "es": "0e4736fc390a7189",
+      "de": "4cb4508ce7f593a6",
+      "fr": "0431d350e5c975c9",
+      "zh": "12dae4488273cb0f"
     },
     "myWallet.validator": {
       "en": "f82af32160bc5311",
@@ -3650,12 +3762,12 @@
       "zh": "c75d26d0ab6135ca"
     },
     "offers.intro": {
-      "en": "1ffdaa8a0eb9aa30",
-      "it": "8225d60902c44b48",
-      "es": "ea2b0231b924ce29",
-      "de": "a7dc32f47d7dbc3d",
-      "fr": "bde1c0df7b77d163",
-      "zh": "8cdac254ca5af4bd"
+      "en": "386598547263b45a",
+      "it": "8aacc222f9ecb9b2",
+      "es": "1203150225637fca",
+      "de": "1a479abfa76d3ea2",
+      "fr": "5c23abc46902b1a5",
+      "zh": "a8cd99a7ca9e825f"
     },
     "offers.openLineSent": {
       "en": "d2ac5463b5ec7244",
@@ -3802,12 +3914,12 @@
       "zh": "470a2cb24f9f60f8"
     },
     "offers.openIntro": {
-      "en": "b0fb78c869db44aa",
-      "it": "5efbae22012453b4",
-      "es": "260c683e55b6c415",
-      "de": "94bf38a5307d4517",
-      "fr": "81185437b22c46b6",
-      "zh": "8dce8f4934388581"
+      "en": "f4a2a417a64aa056",
+      "it": "7fcba5cd7a9bcff4",
+      "es": "129e375e1f553105",
+      "de": "23a1832e3b3a96ca",
+      "fr": "8323a5a2f0aa5f92",
+      "zh": "0363ee34144fc6f8"
     },
     "offers.openLine": {
       "en": "14d3028a3256cc74",
@@ -3866,12 +3978,12 @@
       "zh": "55c58ff1613d6a86"
     },
     "offers.introSummary": {
-      "en": "8bf8b6ef95fac8e5",
-      "it": "26a280ead6fa8802",
-      "es": "b68ec62acf489bf1",
-      "de": "afd7d049a26e65bb",
-      "fr": "32d76a7e5ba9c7e0",
-      "zh": "875fc45b956bff86"
+      "en": "1e56e1aabdf328bc",
+      "it": "5d79ef2ee0d6c27a",
+      "es": "525ceb2d69772ef8",
+      "de": "78b8276018fe8d77",
+      "fr": "dc4c34298f2255ac",
+      "zh": "453dac1081a01dec"
     },
     "offers.newAccountSummary": {
       "en": "ba7b51498e965ee6",
@@ -3904,6 +4016,198 @@
       "de": "98e8f6221bacf6f0",
       "fr": "1f8e98b81dd91fd9",
       "zh": "29caf3e84137b57b"
+    },
+    "offers.offlineUnnamed": {
+      "en": "d6fc63db0e9b10db",
+      "it": "ae69e4886a434d9f",
+      "es": "2844d3ac81a15615",
+      "de": "54b73f5ec653e73b",
+      "fr": "c04b0e601a071c92",
+      "zh": "576c60011ba029ec"
+    },
+    "offers.offlineCeiling": {
+      "en": "1eab7ecdf060ed59",
+      "it": "2dc4a0eae293ae9e",
+      "es": "2b4de94c813d99e3",
+      "de": "7ee90f340e814ba0",
+      "fr": "47a88681ceb82fd8",
+      "zh": "2d286feda7746ab3"
+    },
+    "offers.offlineSign": {
+      "en": "8b8274eb5119ca6d",
+      "it": "3ec75aca0b3bc520",
+      "es": "9b56c50af3d18463",
+      "de": "62efc258a363d7b3",
+      "fr": "cc73a0b45c15cada",
+      "zh": "ad891362fcc67313"
+    },
+    "offers.unplacedKey": {
+      "en": "f1aba507587b187d",
+      "it": "60ca9b9ed68de502",
+      "es": "420d3e59a4663fac",
+      "de": "160e852058508bc9",
+      "fr": "1a728a771c583193",
+      "zh": "989a4f17ed788eaf"
+    },
+    "offers.signedUnreadable": {
+      "en": "8421532adb7e421a",
+      "it": "83305f328229cd39",
+      "es": "21b6a19bc2c7bca4",
+      "de": "00bc539733b8c68c",
+      "fr": "269518d7e754b36c",
+      "zh": "07560111dfdf64f7"
+    },
+    "offers.signedNotMine": {
+      "en": "7c153641f807008b",
+      "it": "ee5311f8a886bb35",
+      "es": "03d65ebcafce699a",
+      "de": "9923e52e4b6c735c",
+      "fr": "ca9397365bf513bd",
+      "zh": "5bbb78f6bc75170f"
+    },
+    "offers.signedUnknown": {
+      "en": "362dd00297d2b106",
+      "it": "5373654b332c8ede",
+      "es": "4a28de9ae0f39123",
+      "de": "67a580208e1b5bff",
+      "fr": "947a3ca7155a00ae",
+      "zh": "0225877324fd7fa0"
+    },
+    "offers.signedTaken": {
+      "en": "d5ab915b090a2c14",
+      "it": "8eef3b17fffa26de",
+      "es": "7328b1df96ba4460",
+      "de": "7290e52abf2b1e5d",
+      "fr": "822967a9613f763d",
+      "zh": "ef32ec39275a2fb5"
+    },
+    "offers.signedCodeSummary": {
+      "en": "2dba43927369be8f",
+      "it": "1d0283b78b00df5b",
+      "es": "cf917c813f878eb3",
+      "de": "68f2412f571bbd46",
+      "fr": "79576b03cc000f02",
+      "zh": "1bc86b1ed17f921f"
+    },
+    "offers.signedCodeBody": {
+      "en": "db1835a505dfb8be",
+      "it": "daacb43955f463fb",
+      "es": "307d71c8555c13a0",
+      "de": "511e3b9c7da42df7",
+      "fr": "3a9933c106feef3c",
+      "zh": "299c00ca16e5ed52"
+    },
+    "offers.signedLabel": {
+      "en": "b929731f4fa4a22a",
+      "it": "771683559d0e4723",
+      "es": "8af5533fd692daf3",
+      "de": "c5f49817bb5ddd66",
+      "fr": "5749fcf0d5965224",
+      "zh": "3e176eb72e26b45a"
+    },
+    "offers.scanSigned": {
+      "en": "165815e3d4ff1b8c",
+      "it": "514dd1fa03837e3a",
+      "es": "f6fce661f44cc52d",
+      "de": "8e9f21feb075198c",
+      "fr": "0d2760c40e365e18",
+      "zh": "801e9a17fb175481"
+    },
+    "offers.passDoubt.none": {
+      "en": "9ef89fc47b51e2e2",
+      "it": "5c7de2f5492a9bc5",
+      "es": "deea67d2191d3894",
+      "de": "224f8a6ad2183a61",
+      "fr": "24609bfc64249807",
+      "zh": "51dc481e5612757e"
+    },
+    "offers.passDoubt.unreadable": {
+      "en": "cda1ea46ed1d5457",
+      "it": "0b3ccd10db777f61",
+      "es": "cec342b12e53824b",
+      "de": "f5e891be2af17071",
+      "fr": "b7d3dcccc6d49c97",
+      "zh": "abbec2e24e4b1f70"
+    },
+    "offers.passDoubt.noSet": {
+      "en": "5ac700857ac57e67",
+      "it": "2f062a7160f43b5f",
+      "es": "2763ee00897c4619",
+      "de": "322d9de4c8b35800",
+      "fr": "d863c69358219533",
+      "zh": "dc79caae13861045"
+    },
+    "offers.passDoubt.tooFew": {
+      "en": "2aae6a8f653df607",
+      "it": "802b059645da286b",
+      "es": "25b332467c7bff75",
+      "de": "9c785ebe815b18f8",
+      "fr": "57e995bb4edec825",
+      "zh": "31fa8e032ff03f9c"
+    },
+    "offers.passDoubt.ended": {
+      "en": "8555181a2759b6a7",
+      "it": "0999ba44420e465e",
+      "es": "0496003815861222",
+      "de": "ae418fa5169df706",
+      "fr": "5514b82e2972125f",
+      "zh": "41281566db838697"
+    },
+    "offers.passDoubt.otherChain": {
+      "en": "d0c773a918e7eb2b",
+      "it": "a88b94d9f841f98a",
+      "es": "4bef74af5143d72d",
+      "de": "5e0eab90397a552d",
+      "fr": "9f3b2831d6993d32",
+      "zh": "0886fc9c2ccd2bed"
+    },
+    "offers.passDoubt.otherEpoch": {
+      "en": "b1c67775e1a5d93c",
+      "it": "8898497f41ab7790",
+      "es": "97d853d20119031c",
+      "de": "ec08ecb1f9114fca",
+      "fr": "a703ed7af84bb208",
+      "zh": "851e0641c2723551"
+    },
+    "offers.passDoubt.otherKey": {
+      "en": "274c23d88abbd74b",
+      "it": "bb3ec47919833ce2",
+      "es": "57e9aea20aa735c0",
+      "de": "95c06b89126ccf6f",
+      "fr": "f0d96b5aa03be22d",
+      "zh": "b4b2c145e4b87d0d"
+    },
+    "offers.offlineNoTerms": {
+      "en": "1be1452e1992bea0",
+      "it": "71c37ee4f98267a7",
+      "es": "93e0ba313b6d5fbc",
+      "de": "55ccb470e1387fd1",
+      "fr": "ddada6d9f302491d",
+      "zh": "443bf1f10456b756"
+    },
+    "offers.offlineRetiring": {
+      "en": "816bad9c9d1fd838",
+      "it": "ed6b66090bdc690e",
+      "es": "76ecfed266ef7659",
+      "de": "e0c64bf956570e94",
+      "fr": "001402badccdeb12",
+      "zh": "38a830b04b818eab"
+    },
+    "offers.offlineHeld": {
+      "en": "58be20ea9aac05bf",
+      "it": "cf6f01e06e6ceef4",
+      "es": "0579d276a5132ad6",
+      "de": "bb41ef7e9900d72c",
+      "fr": "13bc862c6b580e91",
+      "zh": "9ba3e73c62445645"
+    },
+    "offers.offlineUnchecked": {
+      "en": "c7b8df9e8013b24c",
+      "it": "8b672276e12c8478",
+      "es": "91f95990e43ea09e",
+      "de": "0ba31af5d852f43f",
+      "fr": "392ebf8744a478f7",
+      "zh": "bd6a6b0268761c7a"
     },
     "network.agree": {
       "en": "3763da2bdf95e27c",
@@ -4336,6 +4640,502 @@
       "de": "028c04d9600412b8",
       "fr": "62b6ce5226d3d412",
       "zh": "1d74c37f1f31c355"
+    },
+    "node.unitSystem": {
+      "en": "d95635943c45b153",
+      "it": "7a18eda12f58cefa",
+      "es": "dcbf6ca98e6902c2",
+      "de": "402fa5ee5e815a21",
+      "fr": "15fa430a5f6be958",
+      "zh": "19dcbc22e26672d7"
+    },
+    "node.unitUser": {
+      "en": "91a8b50eff69a742",
+      "it": "6c6f9c43d36a0fd4",
+      "es": "88eead6cce410ccb",
+      "de": "9e3a6cea29e81a3b",
+      "fr": "2004ab2a811eeb2c",
+      "zh": "5f12c3d5c4d88792"
+    },
+    "node.readFailed": {
+      "en": "05a282ce2a4c080a",
+      "it": "ff3838acd52f71df",
+      "es": "8c3af97e65b7b7dc",
+      "de": "b0daed50a3b1731d",
+      "fr": "417e792966f3902f",
+      "zh": "24c67d1056fcefb1"
+    },
+    "node.systemctlSaid": {
+      "en": "51268a868a9443a9",
+      "it": "51268a868a9443a9",
+      "es": "51268a868a9443a9",
+      "de": "51268a868a9443a9",
+      "fr": "39963f207da0c5e6",
+      "zh": "48cfd2565e0cf1f1"
+    },
+    "node.state.committing": {
+      "en": "70ba0bf1231f8b0f",
+      "it": "e34ea46a82313df2",
+      "es": "e07dace20708e9d2",
+      "de": "18118ee341eb3c01",
+      "fr": "8fa79db3b90c928a",
+      "zh": "89ac92ab68ddc4eb"
+    },
+    "node.state.stalled": {
+      "en": "d277fedbe6c9e465",
+      "it": "75416518f50cf77d",
+      "es": "a7c9e82104c0f687",
+      "de": "8c6593ac77179355",
+      "fr": "e4749387bf558783",
+      "zh": "933de8de2b624635"
+    },
+    "node.state.halted": {
+      "en": "a18b51e7ed6611d7",
+      "it": "4fa61e4c84776eb5",
+      "es": "43301f05aec18a87",
+      "de": "9cd8fccbf46714fd",
+      "fr": "d672be6dd2db8ea4",
+      "zh": "c3e8aa90095e2b43"
+    },
+    "node.state.haltedNoHeight": {
+      "en": "465f4d49b1369da4",
+      "it": "55ae0da6c35ee4b1",
+      "es": "5a35401498e676c3",
+      "de": "ca549967ffe23de3",
+      "fr": "a2989c9a9d6a08b8",
+      "zh": "545e674f6d5dea70"
+    },
+    "node.state.starting": {
+      "en": "aeed4d26bb5f0c31",
+      "it": "cb9a5cbd33a84edf",
+      "es": "aedae5e1a229d992",
+      "de": "f4522ac98964c8e3",
+      "fr": "e48d7f9320119afd",
+      "zh": "087739b986a29d64"
+    },
+    "node.state.stopped": {
+      "en": "1a4f630ac1b69fd0",
+      "it": "44d4dca17b8db156",
+      "es": "31e8729fef873dd7",
+      "de": "641c1c76e38a4933",
+      "fr": "4b5c575af222cbad",
+      "zh": "f006455e3baf2b0b"
+    },
+    "node.state.restarting": {
+      "en": "40f68cf75ff6fb2d",
+      "it": "41ead2de10c6086e",
+      "es": "bec7ef5bc9c63de6",
+      "de": "9bc2b16450f8411d",
+      "fr": "b375e87679239b71",
+      "zh": "aa5160199cdb021e"
+    },
+    "node.state.stopping": {
+      "en": "a71ee1d4ac5c2b7a",
+      "it": "ccdc245703146d97",
+      "es": "e82ed684c22bbadc",
+      "de": "7aa7bbd633fd0814",
+      "fr": "a0da2ea781ec2299",
+      "zh": "af48159f380f8345"
+    },
+    "node.state.running": {
+      "en": "f4ccae29e1bb0c20",
+      "it": "bbcb79f210559536",
+      "es": "88680f13946ef123",
+      "de": "f85fd2bc5619c724",
+      "fr": "95b809bf7e1a2916",
+      "zh": "9273b8cc8f40fabd"
+    },
+    "node.state.missing": {
+      "en": "05816a4788a3f44e",
+      "it": "39c6e54f380877fb",
+      "es": "943e515b0c45f51d",
+      "de": "584120c487f973b7",
+      "fr": "6049a86b03de43ca",
+      "zh": "c86990ca02e3e5dd"
+    },
+    "node.state.unknown": {
+      "en": "117adf013b8521b5",
+      "it": "2cd55aed582645c7",
+      "es": "2669e033a1213e64",
+      "de": "b6ff4d6ba3418229",
+      "fr": "3b986a55bf84917c",
+      "zh": "4d8c1c5b42830791"
+    },
+    "node.saysLabel": {
+      "en": "2e46f93510e2796a",
+      "it": "0774d7d442de8752",
+      "es": "7dce4ef0abd9a160",
+      "de": "e27a40d8f511f670",
+      "fr": "5d2ffefab15d4665",
+      "zh": "914ad658f50c40bb"
+    },
+    "node.detail.starting": {
+      "en": "6f14b95d2b02e0af",
+      "it": "dd3065ba6b6dba6d",
+      "es": "d3e488b51f0c8469",
+      "de": "08b3ad1eac362ce9",
+      "fr": "bc04b21b43a24cee",
+      "zh": "d60682c2a1fc2ea4"
+    },
+    "node.detail.answering": {
+      "en": "036932f9c7c1f929",
+      "it": "7fb0ac4d02e4748a",
+      "es": "8005ab5b93b2b715",
+      "de": "107e8f90018a40ff",
+      "fr": "a16dbb1e3cf25198",
+      "zh": "77ae45f633da106c"
+    },
+    "node.detail.odd": {
+      "en": "bdb1b3c7bd39d166",
+      "it": "3ad52984a04bc11c",
+      "es": "75169baa0403fe5c",
+      "de": "c460feb2f010efc7",
+      "fr": "aee62486f674b743",
+      "zh": "33ec9c0cc16d9a1e"
+    },
+    "node.detail.missing": {
+      "en": "fdfb8bdbb7b19582",
+      "it": "ca4c9683298da899",
+      "es": "805f8cf30c32d7ca",
+      "de": "d81c6395cd90abba",
+      "fr": "1f05ca9a018a3bfa",
+      "zh": "c2b1952f1bf30acd"
+    },
+    "node.detail.restarting": {
+      "en": "36bb1f1044fc81de",
+      "it": "1d083890f4abae82",
+      "es": "ff33166c5c4ef752",
+      "de": "e3bc0275aa5dfcca",
+      "fr": "0e589ce46af798fa",
+      "zh": "272eaf8730b6ca76"
+    },
+    "node.detail.failed": {
+      "en": "907089475ef1888e",
+      "it": "c1c673bb29e10ec3",
+      "es": "bed69d68b5049eab",
+      "de": "afc2163d20478393",
+      "fr": "813036fe759a5018",
+      "zh": "233c4902ca9791d2"
+    },
+    "node.ended.upgrade": {
+      "en": "6807281addccc386",
+      "it": "9f9d9e617c69e3d7",
+      "es": "9ebac2e0660993e7",
+      "de": "2702d9159bd5b4a7",
+      "fr": "b23f973e1209df5c",
+      "zh": "189b220512cdb189"
+    },
+    "node.ended.atHaltHeight": {
+      "en": "1be8bc84bcadc46e",
+      "it": "5cd1eba321c33e97",
+      "es": "9a00ed08ad7ce40c",
+      "de": "2451ba5efb42ed0c",
+      "fr": "c4d3ee65e660e151",
+      "zh": "69159673c58221d9"
+    },
+    "node.ended.itself": {
+      "en": "c033d594fc3cec0b",
+      "it": "e4135cde5df60b90",
+      "es": "42276cdfc3cff61c",
+      "de": "0c4e7f7a257d37c8",
+      "fr": "01ccda479e6a5fcf",
+      "zh": "40669183af48b77a"
+    },
+    "node.ended.status": {
+      "en": "33d1354baf5e6d99",
+      "it": "94809d00e2be84c2",
+      "es": "f0f9e6c8b52bedc1",
+      "de": "e44d68012c90f851",
+      "fr": "2b570b3e679faf2c",
+      "zh": "ecd6879b61c7c9b0"
+    },
+    "node.ended.stopped": {
+      "en": "b3f8e0ed6c6cbb11",
+      "it": "2c1064eaaf2d2c5a",
+      "es": "7eeb9b5fcb230482",
+      "de": "62d1938ddf30fb62",
+      "fr": "1c6e10369520ed2b",
+      "zh": "b7e45a28ee2f2afc"
+    },
+    "node.ended.signal": {
+      "en": "81e8a6684233c6b8",
+      "it": "dc46d49628ca902c",
+      "es": "5b09c62f720fff38",
+      "de": "7fe05128d9d6d567",
+      "fr": "9c8b76cfad617ec0",
+      "zh": "0b8263f5b1ee1c4a"
+    },
+    "node.ended.unrecorded": {
+      "en": "3970f7c76987cc60",
+      "it": "78adba8d6368e807",
+      "es": "3b9c12fca4e37265",
+      "de": "bfc8c0be594c1483",
+      "fr": "716c084f67efb9d5",
+      "zh": "63adf9a01628722d"
+    },
+    "node.endedAt": {
+      "en": "2c369296cf105b46",
+      "it": "a5725a9c796a3b18",
+      "es": "6aa26b6c785b1c5c",
+      "de": "8197674c12176162",
+      "fr": "d8797fcdeed351d2",
+      "zh": "6c9a151b20ae4497"
+    },
+    "node.since": {
+      "en": "867f6785fc9952f1",
+      "it": "5a41f42c188e4f3f",
+      "es": "44f1f3bc37ded895",
+      "de": "2aed36194c614216",
+      "fr": "6e8e19b5726ce1a7",
+      "zh": "6605ad46b1ddca27"
+    },
+    "node.pace": {
+      "en": "27ed8b190b050706",
+      "it": "d3712020d7c5ef68",
+      "es": "a8a6d2b59c2efca6",
+      "de": "ba07df72c402d239",
+      "fr": "ce799a31cdb8f75a",
+      "zh": "09fdbd91a42d4037"
+    },
+    "node.paceOver": {
+      "en": "db2ec9fb00f02644",
+      "it": "da6e5cd34a64759e",
+      "es": "c552117f064ea29c",
+      "de": "205c842855bac7fd",
+      "fr": "1bb01078bdce0b07",
+      "zh": "9f3ed18ebbe1da27"
+    },
+    "node.peers": {
+      "en": "f5fe76ab57612c23",
+      "it": "78ac56826336cb8f",
+      "es": "3d4ed4c0ce896af6",
+      "de": "b95291bcfe4ec4c0",
+      "fr": "f5b07033679759b3",
+      "zh": "bddc8ba0af068b1d"
+    },
+    "node.memory": {
+      "en": "c3963aedaac6c83c",
+      "it": "0316333303fcb29d",
+      "es": "0316333303fcb29d",
+      "de": "af2de122bb4591fe",
+      "fr": "90c30abceeb2f8fe",
+      "zh": "7d8f8c37ec7885bc"
+    },
+    "node.round": {
+      "en": "6a7a72f257d55c37",
+      "it": "05a9e0fde1adad0b",
+      "es": "7714252d09e1d42a",
+      "de": "f30af57b5477c8ef",
+      "fr": "625d1d98313e9f65",
+      "zh": "3297e7b0a2f6b061"
+    },
+    "node.roundHelp": {
+      "en": "1ffbf83277022dca",
+      "it": "5f8ea2c896416f67",
+      "es": "a00573a4bffa6ee5",
+      "de": "020833d75ab757b0",
+      "fr": "ec07961d89f49e25",
+      "zh": "1ae39aace5a9a6ed"
+    },
+    "node.behind": {
+      "en": "87b08b2176d4ff4c",
+      "it": "3d5bb92ae1352503",
+      "es": "f83efe6a267786ab",
+      "de": "82f332fabdda6120",
+      "fr": "b24e01baadb843c2",
+      "zh": "5de23b71dcd5c1e7"
+    },
+    "node.stranded": {
+      "en": "c076473c82b00681",
+      "it": "0bbe7e7030e6c434",
+      "es": "8b8ab695c320b74d",
+      "de": "8ca8a9bd0ac3b65d",
+      "fr": "8c8e48e01937578b",
+      "zh": "854c360b5b166dae"
+    },
+    "node.otherChain": {
+      "en": "cbcec3d2bb05eb6d",
+      "it": "ed02a3a9fb349315",
+      "es": "b1fbf127d46a5dca",
+      "de": "a298de105b7b0292",
+      "fr": "160094e9c43fc8cf",
+      "zh": "d6a0326e69b68f4e"
+    },
+    "node.noMetrics": {
+      "en": "416d21a42d6ad2fa",
+      "it": "df5e984ff783148c",
+      "es": "d0dafa2e67e0945e",
+      "de": "b82ce9b5c2d9b7b3",
+      "fr": "23807f959237af38",
+      "zh": "54342caed1e3f2e1"
+    },
+    "node.metricsSilent": {
+      "en": "01ad2256c23887ad",
+      "it": "a1abafdb1a01c628",
+      "es": "b5802ff1349e1642",
+      "de": "c68fe1a3df10ef5c",
+      "fr": "f5ec84e9e64b7142",
+      "zh": "c01fe8f0af711584"
+    },
+    "node.start": {
+      "en": "e4bb9f1ece9af926",
+      "it": "58e2fac3ae63f98b",
+      "es": "b33fb457425ab4b0",
+      "de": "a6a8d7c2c67ccef9",
+      "fr": "0253f2a6704091c0",
+      "zh": "56410fc65314dfb5"
+    },
+    "node.stop": {
+      "en": "cae7d57bc067a514",
+      "it": "58e80120467251cc",
+      "es": "d36c5e504eb7c04c",
+      "de": "39ff84785ea993a1",
+      "fr": "5130281b4441b98c",
+      "zh": "ca4d973c0b006b75"
+    },
+    "node.adminNote": {
+      "en": "234f0d55a0df87e5",
+      "it": "c6983c6489940ce6",
+      "es": "e329632c9c76b405",
+      "de": "fd6856652875d283",
+      "fr": "341673bfb5b461a9",
+      "zh": "5420af0ba217db80"
+    },
+    "node.startFailed": {
+      "en": "2e42d7932e13b301",
+      "it": "ebd307e044a552be",
+      "es": "644dafe427c4c248",
+      "de": "15c3660da7e60a08",
+      "fr": "d9aeb6c0fa9c2e90",
+      "zh": "12e0155951afced6"
+    },
+    "node.stopFailed": {
+      "en": "e2bd1f5e04fbfd7e",
+      "it": "88b06479b30a7351",
+      "es": "4b83ee6bf98157ba",
+      "de": "6529090eb39be4a7",
+      "fr": "4d260d5dfe64c96d",
+      "zh": "4fa52c40e1eeeb74"
+    },
+    "node.stopTitle": {
+      "en": "e8e8eb0c26c5fbec",
+      "it": "f861f8a8e91167da",
+      "es": "582a5ce2eed3ff59",
+      "de": "2fd82f78c2b71d55",
+      "fr": "81ce11d72f46e0e5",
+      "zh": "189ac403817d06dd"
+    },
+    "node.stopBody": {
+      "en": "ca9d6da19654cd69",
+      "it": "76b9e6a88dcc8a0b",
+      "es": "97388de03dfe9b29",
+      "de": "7e3ffac92a237cad",
+      "fr": "05cc2101226f81ca",
+      "zh": "be88146fd90a4799"
+    },
+    "node.upgrade.title": {
+      "en": "0436eec407bb8eb2",
+      "it": "caffbd1c752cf4f5",
+      "es": "2866abcd03ea6585",
+      "de": "3c03c1edd28861b9",
+      "fr": "09be32a48665bdad",
+      "zh": "556234ec193ba2b4"
+    },
+    "node.upgrade.protocol": {
+      "en": "541e34cf14a65265",
+      "it": "85158db1c8d34dcd",
+      "es": "f834ff958fcbb2a8",
+      "de": "f47bac7629d8b440",
+      "fr": "00f1f72c53816577",
+      "zh": "3a6719f5d7976235"
+    },
+    "node.upgrade.haltAt": {
+      "en": "a3979ebd2a2df006",
+      "it": "0de86681d233222e",
+      "es": "1ed3452a685137cd",
+      "de": "46029f0c507e50ba",
+      "fr": "c0df2eef257f8cdc",
+      "zh": "92668ee0bfdc8406"
+    },
+    "node.upgrade.stepsSummary": {
+      "en": "e17ad4531c94e56b",
+      "it": "9aef3995ca3cf5de",
+      "es": "7509fd114787f730",
+      "de": "75deb73860909788",
+      "fr": "edd2603fec1d6185",
+      "zh": "463e3324ba603096"
+    },
+    "node.upgrade.step1": {
+      "en": "6ff117b89fb2e3b9",
+      "it": "e206adeca32432f4",
+      "es": "451222aa08a26005",
+      "de": "5edf9935fd999482",
+      "fr": "fe2298faa1bb8539",
+      "zh": "70fb5f8c2ad9f924"
+    },
+    "node.upgrade.step2": {
+      "en": "66823282fac028d9",
+      "it": "caf998075782491e",
+      "es": "d094d0c5019e112d",
+      "de": "c23d036d6deb055f",
+      "fr": "2021705468757186",
+      "zh": "66ab5a3741ba7417"
+    },
+    "node.upgrade.step3": {
+      "en": "31ffe88907644c8a",
+      "it": "3aca9f2aa7532393",
+      "es": "2e2d03998f12b5ba",
+      "de": "2c0f9226495fbb94",
+      "fr": "a92032f9ebdeec7d",
+      "zh": "bdef1fc03211fc6c"
+    },
+    "node.upgrade.step4": {
+      "en": "987e8c4921046331",
+      "it": "982f43fa53004e99",
+      "es": "67dc0f6d81300a6d",
+      "de": "947f6ad40eb67dc0",
+      "fr": "ef7b2843260b9c4d",
+      "zh": "825223f88479ed53"
+    },
+    "node.halts.title": {
+      "en": "47b66bf54cf4bdb1",
+      "it": "7e37e424fe26949f",
+      "es": "38dd6954183b7805",
+      "de": "029b4289cc66d24f",
+      "fr": "bfe27f620b4299b9",
+      "zh": "12bce7e981737e05"
+    },
+    "node.halts.none": {
+      "en": "cc4edf041d52488d",
+      "it": "db367ec5e10c8ed0",
+      "es": "04f8da277d670f5f",
+      "de": "1c108ca6978690b5",
+      "fr": "f7f1a1db60e029ed",
+      "zh": "2a5f933eb52e26c3"
+    },
+    "node.logNote": {
+      "en": "3018d37b0594272e",
+      "it": "3018d37b0594272e",
+      "es": "3018d37b0594272e",
+      "de": "3018d37b0594272e",
+      "fr": "9f6826997aafae38",
+      "zh": "621caf12e56c21a2"
+    },
+    "node.logFailed": {
+      "en": "122d06f57b3153ff",
+      "it": "732a8d9cc0dbf05a",
+      "es": "528abde86ce451aa",
+      "de": "6412b2cd6c2a2441",
+      "fr": "20e63e3c4b6f3be1",
+      "zh": "83a5489cf029eb7c"
+    },
+    "node.log.title": {
+      "en": "b5472f224218474f",
+      "it": "ee932cc8d70d420c",
+      "es": "cef9eaa078491d5d",
+      "de": "023d16f152817a67",
+      "fr": "3c07ac399740cf69",
+      "zh": "fb3333d6f3f7d61c"
     },
     "onboarding.actorChoice.body": {
       "en": "fe39e6b5afd25aff",
@@ -6234,18 +7034,18 @@
       "zh": "11798add56213c36"
     },
     "settings.recovery.exitBody": {
-      "en": "bf2b63357c5191fa",
-      "it": "ce66b882853cf7e7",
-      "es": "a7916dbdc0de170e",
-      "de": "4a2cbe3686646b62",
-      "fr": "89ab3357f92b83e7",
-      "zh": "e914316035512cf9"
+      "en": "b8417c71d3a0e286",
+      "it": "af514a8f70fdc2a0",
+      "es": "23576e20a8b095ed",
+      "de": "a31fe4c58a277447",
+      "fr": "824a67c724833f67",
+      "zh": "922ff1fd3ecc9b9d"
     },
     "settings.recovery.exitBalance": {
       "en": "a9ebb350d12b51bb",
       "it": "6ed0f936af747725",
       "es": "0a84afbb5def6a70",
-      "de": "f75c04bdf8d3d742",
+      "de": "acb64baec83b99a7",
       "fr": "5f5d006c9b17d35b",
       "zh": "3b370846f4dab24e"
     },
@@ -6275,7 +7075,7 @@
     },
     "settings.recovery.pendingTitle": {
       "en": "7bbb547c3a2545a6",
-      "it": "c6ad9596b8824a6e",
+      "it": "2b8829422a0ef174",
       "es": "bd37b28250feb184",
       "de": "50d5875d10e7b86d",
       "fr": "823e067ff31e415b",
@@ -6352,6 +7152,62 @@
       "de": "40ac3393989b4e54",
       "fr": "c361b0ca57fce96f",
       "zh": "ef579afad3ed03d3"
+    },
+    "settings.recovery.exitDue": {
+      "en": "e928793ac43cdab7",
+      "it": "fafd085b3ee109c1",
+      "es": "6106cc85bd7aaa62",
+      "de": "a3738ba8fc3f9430",
+      "fr": "c3752707d6da01b2",
+      "zh": "7ac3e6bf40721374"
+    },
+    "settings.recovery.exitPending": {
+      "en": "ad32518569992f1e",
+      "it": "bdab0bd82724ad78",
+      "es": "ed34e7a865dde952",
+      "de": "b0959dab160d86b9",
+      "fr": "83184292c4c21cb2",
+      "zh": "60428d859c47f20d"
+    },
+    "settings.recovery.exitWaiting": {
+      "en": "e3b71482cb28cc6c",
+      "it": "29bfabbae25932bf",
+      "es": "0472e4d1a9cd8a40",
+      "de": "82433f92a2d452e9",
+      "fr": "d2615905a98dad89",
+      "zh": "3807f0c09022649a"
+    },
+    "settings.recovery.exitAsk": {
+      "en": "75a9c9c8466a4a8c",
+      "it": "08628baacd228508",
+      "es": "001b187ac3bf861a",
+      "de": "5ddb8fedfc1e040e",
+      "fr": "7e956c432690d9aa",
+      "zh": "dfbb3264d8b213cd"
+    },
+    "settings.recovery.stay": {
+      "en": "08fd1de4b04df4a2",
+      "it": "8c6a61dfe11b4183",
+      "es": "48c9b2b2a2916a51",
+      "de": "a6a309a435034946",
+      "fr": "859cf65bf5a5f495",
+      "zh": "b2cae9cd92acbfc8"
+    },
+    "settings.recovery.exitAskTitle": {
+      "en": "a435f3809377f035",
+      "it": "615b81228cdeefa7",
+      "es": "ce5f2480c26f7934",
+      "de": "cceb58458124a339",
+      "fr": "b13fb52e9859e236",
+      "zh": "b2e60ec4523fea54"
+    },
+    "settings.recovery.exitAskBody": {
+      "en": "39ec826bc7239e61",
+      "it": "eb0706cae54556b0",
+      "es": "1ecf05edd7cc5255",
+      "de": "5045cc09caa7a6a0",
+      "fr": "d610fcaa557ba638",
+      "zh": "65bd68730dfed5e4"
     },
     "settings.theme": {
       "en": "efb52e7172b77731",
@@ -6528,6 +7384,158 @@
       "de": "6f2ac419592af3dc",
       "fr": "980eef4158f9b5c1",
       "zh": "66d42ffa032b07fd"
+    },
+    "settings.node.title": {
+      "en": "5d8a969ba7596f87",
+      "it": "4066d9c2cc3a7058",
+      "es": "75830bf5b1361618",
+      "de": "5e3d639601f7cfc7",
+      "fr": "8d64da8259fb06a9",
+      "zh": "cb025563d0e53eca"
+    },
+    "settings.node.summary": {
+      "en": "147c65fb4d4923e5",
+      "it": "829fcee799ea87ab",
+      "es": "d26812785096e82c",
+      "de": "55dff8b614705d3a",
+      "fr": "1596c9cec2fcdf87",
+      "zh": "274f8ab6c35a1f16"
+    },
+    "settings.node.detail": {
+      "en": "2c71e92250265ec3",
+      "it": "3db08016ddeb94c2",
+      "es": "29d05efaccbfdbbb",
+      "de": "84185ce4ae9be62c",
+      "fr": "172742ca686234a7",
+      "zh": "18444ce5bafc70c1"
+    },
+    "settings.node.unit": {
+      "en": "d677190e0a9990e7",
+      "it": "9b5ca3c31ad04283",
+      "es": "1efa3b455a06245e",
+      "de": "ecc4f77cf2131334",
+      "fr": "d677190e0a9990e7",
+      "zh": "ec309ab207ef7fa3"
+    },
+    "settings.node.system": {
+      "en": "c6e5d942441cdb00",
+      "it": "7d17e31f3884e4ec",
+      "es": "ce178358e4b54964",
+      "de": "c64bbef33a650dee",
+      "fr": "ead80b3bfb7942f9",
+      "zh": "fcbe414f0f1a2fe9"
+    },
+    "settings.node.user": {
+      "en": "2b8e34599b3be3a6",
+      "it": "0e5767d5162228c5",
+      "es": "5381009c6f268c3e",
+      "de": "bd9e9a368724e32f",
+      "fr": "7e98bc3fbcd4e68d",
+      "zh": "dc5b12ed17450603"
+    },
+    "settings.node.set": {
+      "en": "ce266e8e490919d7",
+      "it": "911bbc207dbe55e2",
+      "es": "137f51654c92e6fe",
+      "de": "12184d663289d86f",
+      "fr": "84d4f8f619b4025a",
+      "zh": "9873790f13d317a1"
+    },
+    "settings.node.statusLink": {
+      "en": "ece30522b4ee729e",
+      "it": "963b47ccf16113ca",
+      "es": "d41d9aa30d65d4fb",
+      "de": "a041034e2b432e39",
+      "fr": "34e93495fe868a6f",
+      "zh": "cad6a637c27c6e46"
+    },
+    "settings.node.removeTitle": {
+      "en": "29a2c3abf4c03eaa",
+      "it": "06285ef4afaf322d",
+      "es": "538105aea7b169c9",
+      "de": "6cc18010f442f65e",
+      "fr": "08af718bdfc8b080",
+      "zh": "0a7a20f929df359c"
+    },
+    "settings.node.removeBody": {
+      "en": "a666d9f06d97760a",
+      "it": "53310f965e49fc3f",
+      "es": "652ed03dc4575051",
+      "de": "909adc3c214eb8b4",
+      "fr": "dbfa353a1fd628b7",
+      "zh": "22cd540abb634719"
+    },
+    "settings.node.removeFailed": {
+      "en": "a6b3526edd4ff252",
+      "it": "531b82bd7a3374cc",
+      "es": "ff4afc1e46080d65",
+      "de": "db3895c89f496288",
+      "fr": "8cef8485abd4326d",
+      "zh": "6ce94a89d940261f"
+    },
+    "settings.node.refused.unitName": {
+      "en": "4d35ba5225d1fb78",
+      "it": "9ff3f6fcb402e763",
+      "es": "11829510c3782940",
+      "de": "c96ea3ee1ec74ca6",
+      "fr": "8c77d47628863e15",
+      "zh": "11c7e8aa1637196c"
+    },
+    "settings.node.refused.notFound": {
+      "en": "bbc8b4c94d4dd64a",
+      "it": "21625cfe38b6291d",
+      "es": "ae37b2f5717d74bb",
+      "de": "9cdc989ade7b8339",
+      "fr": "ed969bc8dd557e4b",
+      "zh": "ed8a6113ba670f0f"
+    },
+    "settings.node.refused.notNode": {
+      "en": "e2d0a793dd91e90a",
+      "it": "4fe836b963bde6f4",
+      "es": "8ca6a01470e5e218",
+      "de": "6177b48c55c8e098",
+      "fr": "4561a779bc69a6f8",
+      "zh": "de10e87d5c7164b1"
+    },
+    "settings.node.refused.noHome": {
+      "en": "9de24a942296f3cb",
+      "it": "9eb3cef81e7b056b",
+      "es": "52f53eabaef01b09",
+      "de": "16ab243210e26645",
+      "fr": "678165cc52a2100d",
+      "zh": "60fe8977c9c81d69"
+    },
+    "settings.node.refused.badValue": {
+      "en": "a0f722a4b1112431",
+      "it": "a676c59279302746",
+      "es": "3ea3517780f8729f",
+      "de": "dff882fbfec8b1d9",
+      "fr": "204edb959c36c062",
+      "zh": "5e6c99c650eccb0f"
+    },
+    "settings.node.refused.noClientPort": {
+      "en": "eb26869eb07f89c7",
+      "it": "31a49d11b1158887",
+      "es": "c57a18266127f803",
+      "de": "8facd6fc7bb93738",
+      "fr": "d3519246bc72cff2",
+      "zh": "6e6a6b5245f4cd08"
+    },
+    "settings.node.refused.home": {
+      "en": "667031e01765f268",
+      "it": "26063a132a8ea3c4",
+      "es": "35fe2f6b65598d53",
+      "de": "7a518dd0aa2a5096",
+      "fr": "fc8b734282e6692b",
+      "zh": "ab91a2c8c3eb07f4"
+    },
+    "settings.node.refused.other": {
+      "en": "95c1397199278346",
+      "it": "78eadbd0c43c8326",
+      "es": "a03f13e0580761a7",
+      "de": "f9920938575e5adc",
+      "fr": "5abad329a29efd44",
+      "zh": "43f108cac3d49812"
     },
     "support.addRow": {
       "en": "4a2a941085bff2dd",
@@ -7001,6 +8009,14 @@
       "fr": "9d618af038711be9",
       "zh": "3b7c0e674ec00acd"
     },
+    "transactions.notRead": {
+      "en": "6ec3b204f4d31063",
+      "it": "78c82d0d68cb9d07",
+      "es": "d79f1db9ba013815",
+      "de": "7edfc9586e0dc919",
+      "fr": "f7135e634738a26e",
+      "zh": "4e4924e4c7809795"
+    },
     "transactions.history": {
       "en": "9c5bb55474c0bb6b",
       "it": "4cbd886a18014130",
@@ -7128,6 +8144,14 @@
       "de": "6d9249ccaee63b33",
       "fr": "94699ebb8d5cb31f",
       "zh": "e1025238233ddd2b"
+    },
+    "transactions.purchaseSummaryOffline": {
+      "en": "d642bad0ceb82e7f",
+      "it": "bf27cc9784b2e76c",
+      "es": "86a394047ba2e718",
+      "de": "205026f1b13d105f",
+      "fr": "986593fbfdf23321",
+      "zh": "a5b87810748a3863"
     },
     "transactions.record": {
       "en": "64700f8f376fa6bd",
@@ -7345,6 +8369,54 @@
       "fr": "48742e1eac8295df",
       "zh": "d75059610d3c66a2"
     },
+    "transactions.offerBodyOffline": {
+      "en": "2f363cc4d2852599",
+      "it": "cf43bc4fed60c910",
+      "es": "619298f8e3aeef86",
+      "de": "6a7b0f7101e4afaa",
+      "fr": "cf230ee13a0b9f26",
+      "zh": "f129cb5faaebdd85"
+    },
+    "transactions.offerOfflineMark": {
+      "en": "d01c7b7af44fd496",
+      "it": "f3c0bb4ae15ab09c",
+      "es": "ee34a3f1daccdf41",
+      "de": "7d60623329ef770f",
+      "fr": "eb29a06f77e74c06",
+      "zh": "c8ce784ca177ec48"
+    },
+    "transactions.offerOfflineMarkNone": {
+      "en": "faee0b91f216e849",
+      "it": "517071dbd0a4461e",
+      "es": "1e8243d27d34bed7",
+      "de": "152ce4e402dcc730",
+      "fr": "b3f5e2eabfe280d5",
+      "zh": "ff7ccdf59bf60db5"
+    },
+    "transactions.offlineSummary": {
+      "en": "bbc46e02c9bdb020",
+      "it": "9b202aa77aac45db",
+      "es": "54bc88bc797f7d54",
+      "de": "2e8dcae960ed130e",
+      "fr": "c6b2e5f1e712ae8c",
+      "zh": "3f232d63bca983f2"
+    },
+    "transactions.offlineExplainer": {
+      "en": "792cf7a6c115e9d6",
+      "it": "bed49373db6a005f",
+      "es": "568bf493875dc6a9",
+      "de": "2da464c18c90e2ba",
+      "fr": "2d8ac7025f54aef3",
+      "zh": "38d822079b59ccd0"
+    },
+    "transactions.offerOfflineMarkNoPass": {
+      "en": "c4fdaaa012f76727",
+      "it": "41acc7ad76bb87ae",
+      "es": "ea4e1987188aae9f",
+      "de": "b486fd6ef7c3a443",
+      "fr": "ad96cd1a84ec88c8",
+      "zh": "e939a6651b241397"
+    },
     "txkind.arbAttest": {
       "en": "eb4e218221e818b3",
       "it": "425c239a8b942dba",
@@ -7370,12 +8442,12 @@
       "zh": "1932029ecf985edf"
     },
     "txkind.exit": {
-      "en": "a6e6a2e949fbc6d7",
-      "it": "7cf2858a6b863dad",
-      "es": "dd5afb81befd2e17",
-      "de": "2706ff3c4689182e",
-      "fr": "1d3e41f0c20a2b13",
-      "zh": "a9d7d9d6202a93f2"
+      "en": "e5a77f863ea9ced0",
+      "it": "c6f769ec82553fe2",
+      "es": "a6d4033ee253df9f",
+      "de": "b3dae2b8bf89d41f",
+      "fr": "6da50a6466fc4e9e",
+      "zh": "13ab774d01b6aec4"
     },
     "txkind.extend": {
       "en": "d64265a6333374c0",
@@ -7467,7 +8539,7 @@
     },
     "txkind.rotateVeto": {
       "en": "38a68dd698479845",
-      "it": "aa58a749f5d1fbb1",
+      "it": "782a1528d1e15334",
       "es": "791aa80374939ec2",
       "de": "44a7cbf9a58c26aa",
       "fr": "92bdb0b4d3092326",
@@ -7664,6 +8736,14 @@
       "de": "82010cd43fc32332",
       "fr": "7ccb399126792b59",
       "zh": "51ee8ea0569247ca"
+    },
+    "txkind.stay": {
+      "en": "289568a5d85383d9",
+      "it": "c2ed5b9cf383d1b3",
+      "es": "765ba5c447468b76",
+      "de": "a2ebf2157926020c",
+      "fr": "a95cb22fe8d7514e",
+      "zh": "73c8c6d6e3166155"
     },
     "waiting.requestTitle": {
       "en": "9f760ab207394414",
@@ -8361,6 +9441,14 @@
       "fr": "25d986bded99d6ee",
       "zh": "10fd1b361133f00e"
     },
+    "payment.balanceUnknownWhole": {
+      "en": "0d054741556c557d",
+      "it": "9814dee9fb900313",
+      "es": "7319d8a0ebf9f506",
+      "de": "1093c5a63e8d0a5f",
+      "fr": "eac46b71b7844e72",
+      "zh": "4e9ecccefd2cb566"
+    },
     "payment.balanceBuy": {
       "en": "d2d5f9b7397cf3a3",
       "it": "534ce3ac88bc898d",
@@ -8423,7 +9511,7 @@
       "es": "ceb1a59f4be46853",
       "de": "4867bbea27d1ac0b",
       "fr": "83d8c879cbb51c67",
-      "zh": "966484fab6ec41d5"
+      "zh": "5c0750a864d639b4"
     },
     "payment.coveredSell": {
       "en": "b2fead8baf08a044",
@@ -8431,7 +9519,7 @@
       "es": "18808f6a2955be98",
       "de": "1374bddc5dd776b1",
       "fr": "f6d37e267a20c849",
-      "zh": "613fe61e2e1be413"
+      "zh": "cfbc854342168afb"
     },
     "payment.iouBuy": {
       "en": "1d3482bc7bb409a5",
@@ -8503,7 +9591,7 @@
       "es": "439525ec53eb7b5d",
       "de": "9c38b76ff552ea74",
       "fr": "35af493c03efc551",
-      "zh": "30f0b67a24fe0dac"
+      "zh": "c66fabf3eddb0874"
     },
     "payment.coveredSellStood": {
       "en": "246fd651afe74564",
@@ -8616,6 +9704,62 @@
       "de": "0a07f659461970d8",
       "fr": "0a07f659461970d8",
       "zh": "ad9464da161a8d5a"
+    },
+    "payment.titleExpected": {
+      "en": "29b464b6ef11c165",
+      "it": "9d3f9b280d2e70d5",
+      "es": "c464556ae09c6ef6",
+      "de": "2f6923f98054bb9b",
+      "fr": "98c26e917f99357b",
+      "zh": "4cbcaac6483d0444"
+    },
+    "payment.coveredSellExpected": {
+      "en": "d4dd0287f7f8dd92",
+      "it": "70f97c3ba50ad7bf",
+      "es": "6bea6b40e876e24c",
+      "de": "6bb425e43d5af386",
+      "fr": "c78b42ddc893c1ee",
+      "zh": "a355414f0e8cf707"
+    },
+    "payment.paidInFullExpected": {
+      "en": "7171ba0d56ff2750",
+      "it": "e6bd9e170222df28",
+      "es": "2fb7d10d36f03f61",
+      "de": "555f1d880a8aba79",
+      "fr": "178a4904ec4a5067",
+      "zh": "eab143471c1a18f7"
+    },
+    "payment.expectedNoPassBuy": {
+      "en": "93ab29987a30d703",
+      "it": "020047c053c20c2f",
+      "es": "b346ea2ec9f99d84",
+      "de": "7c5a3afd40d24fa1",
+      "fr": "5ba3ca11dbaba462",
+      "zh": "1119879964ea7ad2"
+    },
+    "payment.expectedNoPassSell": {
+      "en": "1546d458dd349a79",
+      "it": "3bc17e92062d2130",
+      "es": "bd9f295350deb15f",
+      "de": "24257279ad0f9d3e",
+      "fr": "c68225f1a5a89d43",
+      "zh": "0f827c5254eea96a"
+    },
+    "payment.expectedBuy": {
+      "en": "f5ecceda80de2bfb",
+      "it": "6ab586077b5dfead",
+      "es": "d8971c76f0ac10f4",
+      "de": "cda596fcbd8fb8bf",
+      "fr": "54bb923a8e6f694f",
+      "zh": "f545db18b9afe427"
+    },
+    "payment.expectedSell": {
+      "en": "5bcf69e657a9c2d8",
+      "it": "722a77184755f33c",
+      "es": "78630e9f4d966721",
+      "de": "b34963847d342f56",
+      "fr": "4513880395ff357e",
+      "zh": "ff8c9c4a2dc828f7"
     },
     "risk.noHistory": {
       "en": "86d9ea452df7f0a6",
@@ -8802,12 +9946,12 @@
       "zh": "ba75b7d76902be53"
     },
     "reauth.act.exit": {
-      "en": "2c62d1ed3e1962cc",
-      "it": "c955a6b7e7a10539",
-      "es": "cd02064d6a92150f",
-      "de": "9e089e4597216674",
-      "fr": "e8eb4e2374c92e3b",
-      "zh": "e489fa72592a300f"
+      "en": "43162de1b1196c73",
+      "it": "64df82a614d2f4c1",
+      "es": "0fa381820ee0c2ce",
+      "de": "5e9972669eca6ba4",
+      "fr": "4384ddcd6d715faf",
+      "zh": "2b3104feba4e640c"
     },
     "reauth.act.recovery": {
       "en": "a31d4aa7993cf9a8",
@@ -9879,7 +11023,7 @@
       "es": "f321f77e7c4f0902",
       "de": "d0ddd5adfe211e37",
       "fr": "b7b8a02bd8388024",
-      "zh": "0a2c5cec8ed063c4"
+      "zh": "3b95881b514f5d29"
     },
     "glossary.iou.term": {
       "en": "97a61b687155ba36",
@@ -10269,7 +11413,7 @@
       "en": "e392a3891c070abe",
       "it": "743f8e855e9f4907",
       "es": "6d0de22751da62ef",
-      "de": "45f96e916050cd8a",
+      "de": "acc4f6d0d5adf8b8",
       "fr": "ff129984f4a1c755",
       "zh": "14c6b21cb844d8b8"
     },
@@ -10277,7 +11421,7 @@
       "en": "253b5f80e747515c",
       "it": "ca6379710b2a9d56",
       "es": "657f5386dd449378",
-      "de": "6032f504c0ad37b4",
+      "de": "8394cc85446d4493",
       "fr": "132a2429130bf7f0",
       "zh": "42aefb83b204e58f"
     },
@@ -10344,6 +11488,342 @@
       "de": "4b65d6cac6dc64a0",
       "fr": "2ad03108afda4390",
       "zh": "2c8a0878ad362201"
+    },
+    "glossary.pass.term": {
+      "en": "ebdf8cc00bc4d9ce",
+      "it": "90634ae4a75388a1",
+      "es": "0f2360ffa9ded47e",
+      "de": "ebdf8cc00bc4d9ce",
+      "fr": "8a76639fd66f6f01",
+      "zh": "58e9e3bf8b94916d"
+    },
+    "glossary.pass.definition": {
+      "en": "ea6e90527dbb53e0",
+      "it": "630dd1960da0d6ba",
+      "es": "a87683a83b7a656d",
+      "de": "6981b7310735e305",
+      "fr": "8e98580071de5242",
+      "zh": "eff01923d2d30ef9"
+    },
+    "glossary.count.term": {
+      "en": "37bac4952becf21a",
+      "it": "753281c627138a6c",
+      "es": "2b4ae70650ec4eea",
+      "de": "6ba22875a65e8f18",
+      "fr": "6a6f93696917c064",
+      "zh": "21179deb9a747f5f"
+    },
+    "glossary.count.definition": {
+      "en": "bd6feb1bda43182c",
+      "it": "25f2f1bbe788b2a1",
+      "es": "8a6eecc4b48fac4d",
+      "de": "d7d36cca1df5dad1",
+      "fr": "b2708de457426f47",
+      "zh": "44d8acddf4ebffcb"
+    },
+    "glossary.coverWindow.term": {
+      "en": "7a9b575ede70b13e",
+      "it": "72e7591b139756fa",
+      "es": "af8c92f68d3bf738",
+      "de": "e397d325164f0b2b",
+      "fr": "615e7237ee58681c",
+      "zh": "2d7a798da91ab7e3"
+    },
+    "glossary.coverWindow.definition": {
+      "en": "7d06aea3775a40a7",
+      "it": "27685d85683870b7",
+      "es": "5a828aa9e1c98a2d",
+      "de": "273206ea10315249",
+      "fr": "ced00f49a2e3b459",
+      "zh": "081f99c95222c49b"
+    },
+    "cosigned.title": {
+      "en": "7cc924c34f798b84",
+      "it": "6fdd8738d5defdd3",
+      "es": "02c75237e83a80cb",
+      "de": "4c69528362eac83f",
+      "fr": "656d8c33456156b3",
+      "zh": "b06b4a2c4164e0bb"
+    },
+    "cosigned.summary": {
+      "en": "75d3adcb4b93c4fb",
+      "it": "0fda4bb531592c01",
+      "es": "2c3e29fd19b7c72f",
+      "de": "5d77d765f8f9c73f",
+      "fr": "3175d15c76bc1861",
+      "zh": "2a38016fb96fd8d6"
+    },
+    "cosigned.summaryOffline": {
+      "en": "642b3de034be006f",
+      "it": "00d96bd659370735",
+      "es": "b2a99f306e8c5142",
+      "de": "7b0f13936c1278b7",
+      "fr": "297e39a1a7baa3f2",
+      "zh": "1bf09bad61d3e771"
+    },
+    "cosigned.intro": {
+      "en": "d66c6b88663721d2",
+      "it": "b6e8ef493109006e",
+      "es": "7f173f15d14c512f",
+      "de": "dc0269bbdf1f4023",
+      "fr": "e7e69681c09520ca",
+      "zh": "da80aae92da9384c"
+    },
+    "cosigned.buying": {
+      "en": "60d208bd307fa2a6",
+      "it": "bf4033ad02f8abf7",
+      "es": "447d0da53fbd8443",
+      "de": "0188b995b0f3b59a",
+      "fr": "c9a7d0859fff6b90",
+      "zh": "7251dd9100d6d7ec"
+    },
+    "cosigned.selling": {
+      "en": "47659b55b5a0df06",
+      "it": "11f1c409f368dfee",
+      "es": "b17426329d0afb66",
+      "de": "ffafd8a8c882919e",
+      "fr": "6ddb794871abaf4a",
+      "zh": "34e8748337a018ff"
+    },
+    "cosigned.replayed": {
+      "en": "e40d58e473e8f7e7",
+      "it": "b400e848cb6dad11",
+      "es": "266703ef2ebafef2",
+      "de": "9137ce8a17ed8c0d",
+      "fr": "64ee8d974b875a33",
+      "zh": "a599bb5bcf839b7d"
+    },
+    "cosigned.refusedLine": {
+      "en": "50973a8cfdb8d75b",
+      "it": "10962a43a835a872",
+      "es": "5647bce5b63766c1",
+      "de": "2ec39c7ce0fa2e8e",
+      "fr": "3a2a58111b63a842",
+      "zh": "9fc9d7a861658a8b"
+    },
+    "cosigned.expiredLine": {
+      "en": "a74ff138f263b3d0",
+      "it": "498db6f3236ae6d3",
+      "es": "6095a858225529a4",
+      "de": "146f65267dff9be6",
+      "fr": "2eb135180b57a763",
+      "zh": "faa29a1c2efd2ee7"
+    },
+    "cosigned.sendBy": {
+      "en": "408847ad56cbd717",
+      "it": "437d54f28470ffef",
+      "es": "38ffda8663861c5b",
+      "de": "ef05ee9e6cb18275",
+      "fr": "ab7eb8a46e4fc220",
+      "zh": "3fa337b5df0bf90c"
+    },
+    "cosigned.dismiss": {
+      "en": "48845bff334a50a5",
+      "it": "9d0dbb55001d7893",
+      "es": "1a878a55c594b0f7",
+      "de": "594ca889c4421b84",
+      "fr": "bd36bfee6876a758",
+      "zh": "6135d4159e892541"
+    },
+    "cosigned.sold": {
+      "en": "b65f4d1ae43dcf5c",
+      "it": "9fb3be5a2768f892",
+      "es": "b02ca153c008fbd2",
+      "de": "c4c1a3bb2c80ceea",
+      "fr": "a82c13bd5ba450a0",
+      "zh": "52ec04356bcda452"
+    },
+    "cosigned.soldRefused": {
+      "en": "03f8461a270864b3",
+      "it": "a3b432badb3d3bf6",
+      "es": "526e5d952860d11b",
+      "de": "0431a31d03ddf2b6",
+      "fr": "5aa65585333ed9ee",
+      "zh": "396e653ec3edb5fc"
+    },
+    "cosigned.expectedBuy": {
+      "en": "783d0395d1789887",
+      "it": "c4a81f5b22d67b5b",
+      "es": "877fd4274214728e",
+      "de": "224d376792608369",
+      "fr": "aaa52bddbde76aea",
+      "zh": "760f78d82d52f509"
+    },
+    "cosigned.expectedBuyNone": {
+      "en": "240e83f26eef9894",
+      "it": "314cf0b98f1d2aed",
+      "es": "7da3e7b88335352a",
+      "de": "917c78290c806044",
+      "fr": "cd177a6ab45f0bc9",
+      "zh": "939be330e8eb5dd7"
+    },
+    "cosigned.expectedSell": {
+      "en": "81219e5028594eeb",
+      "it": "dffbb2ffb18071e6",
+      "es": "06b385f95d56a7dd",
+      "de": "94c24806388a0657",
+      "fr": "3566c6ab0b75719f",
+      "zh": "7d0b3979689ec71e"
+    },
+    "cosigned.expectedSellNone": {
+      "en": "3f1213b0eecf7504",
+      "it": "836436273d0c04e8",
+      "es": "dc5db5866ad980e8",
+      "de": "5a6e65bee370c653",
+      "fr": "55a5787e0eb86fc7",
+      "zh": "3b9f5015970034ee"
+    },
+    "cosigned.expectedNone": {
+      "en": "cfe830d8a7330077",
+      "it": "da500678fd692111",
+      "es": "28dcdd4dea86efc1",
+      "de": "bb29784aa32e9752",
+      "fr": "a4bbed8eef696629",
+      "zh": "ebf842e5311d9d41"
+    },
+    "cosigned.sentLine": {
+      "en": "1658f50929aeaabe",
+      "it": "b2dbacea8a544aaf",
+      "es": "c8e3dbc35c168d24",
+      "de": "3d6096a3d8e28373",
+      "fr": "483665355a81667c",
+      "zh": "ca29a97592e1cd67"
+    },
+    "cosigned.laterLine": {
+      "en": "c27af61ab77377ce",
+      "it": "de7aa7272d29432c",
+      "es": "3482b9b16dc92308",
+      "de": "5a2f8780e12f864c",
+      "fr": "e5a385c241b296c0",
+      "zh": "044de6f0bbc4bc3e"
+    },
+    "cosigned.sentBuy": {
+      "en": "234208decff3d383",
+      "it": "7499c7c839a5b21e",
+      "es": "5cd586f7588ae64d",
+      "de": "23c02829d24d9e8b",
+      "fr": "424c7fefe749d1e7",
+      "zh": "ccf2519d1f5c1833"
+    },
+    "cosigned.sentSell": {
+      "en": "32dffb4986e0e483",
+      "it": "8504e4d6b695c1fa",
+      "es": "aa0fd75904811c56",
+      "de": "c9aa66b076e0cee2",
+      "fr": "626caa30620309d0",
+      "zh": "8e825fde1c1b0707"
+    },
+    "cosigned.sentPaidBuy": {
+      "en": "30223cc315343379",
+      "it": "3307472ec3d808ea",
+      "es": "3dccbec86aa99be9",
+      "de": "43ef35b585851da4",
+      "fr": "aa41fac3925b21d4",
+      "zh": "69bfe1e446489d99"
+    },
+    "cosigned.sentPaidSell": {
+      "en": "5389f3b0a7c1eb83",
+      "it": "42f22827c01cd0c5",
+      "es": "ab4914950bf8def7",
+      "de": "59b40b906e704274",
+      "fr": "8293cbc546f883a7",
+      "zh": "f895d45d3a30a099"
+    },
+    "cosigned.lessCoveredWindow": {
+      "en": "7bc3bf04657cd4ac",
+      "it": "0bc7b7980d8bfdcd",
+      "es": "20ce2a45cb43b3a4",
+      "de": "54d7274a57aebddb",
+      "fr": "3e901d290f8289a2",
+      "zh": "33ff71d6066112f2"
+    },
+    "cosigned.lessCoveredFirst": {
+      "en": "ee32da13e3eb1afd",
+      "it": "7b10694ee0bf4b15",
+      "es": "9d94c5ade396e3a9",
+      "de": "60fadf1c6f0020f0",
+      "fr": "8522c1982383559a",
+      "zh": "37a51514ce11b6ee"
+    },
+    "cosigned.later": {
+      "en": "ef832898861dd4a1",
+      "it": "297afaf3b512749e",
+      "es": "f26077c949ed70f3",
+      "de": "a53c724906a7d0df",
+      "fr": "1a288dbdb1d3e4ec",
+      "zh": "4c2572bd0cca51f8"
+    },
+    "pass.held": {
+      "en": "3a329a6cfe73a90d",
+      "it": "9dfbce348e16bdb0",
+      "es": "a5ccb8afc76a5c42",
+      "de": "feea5054d9a6485e",
+      "fr": "0bd05c144274084b",
+      "zh": "d8a832f1f1d4105a"
+    },
+    "pass.none.unread": {
+      "en": "3cbc8d4c17623b0a",
+      "it": "111468b0f55d32d4",
+      "es": "e2c66eeec1d8b729",
+      "de": "ea31b42d5c56bd02",
+      "fr": "2e63405bb9d5fb8c",
+      "zh": "632a33289f8bcb23"
+    },
+    "pass.none.ended": {
+      "en": "d37b5957ada398c1",
+      "it": "78e69d0c89d5251c",
+      "es": "4968ab58a5cb1690",
+      "de": "66ff61d5a9f5763b",
+      "fr": "04a84d9e0ada09e9",
+      "zh": "81c575ecad279d19"
+    },
+    "pass.none.notActive": {
+      "en": "0459e0e113c32c71",
+      "it": "d3d676765dbe51eb",
+      "es": "1826aa8ed50fa3e6",
+      "de": "3b9f7a89bf074553",
+      "fr": "2bf4f9b6cf39b725",
+      "zh": "b79166d70879af68"
+    },
+    "pass.none.leaving": {
+      "en": "2c3edd2f9612e53a",
+      "it": "d4808d72ad19350d",
+      "es": "28cf07a8fc4f6d48",
+      "de": "5deacc5d199e31c7",
+      "fr": "cd46dce6dff8d088",
+      "zh": "e7872234105fef7b"
+    },
+    "pass.none.empty": {
+      "en": "e9713ccb13ce30ff",
+      "it": "08e2f6d3e55941ab",
+      "es": "3975753c6e917f55",
+      "de": "b0ab61fa2a733741",
+      "fr": "5a7350de00c992d9",
+      "zh": "b9e51a645baab9b8"
+    },
+    "pass.none.rotation": {
+      "en": "2a91062f7bb8f85e",
+      "it": "a73b172a6dacbcf7",
+      "es": "3a1f46e58e787c38",
+      "de": "f7edca04d29c9f9d",
+      "fr": "801dc348c0fbf3f7",
+      "zh": "04a2138a0a9cb8e4"
+    },
+    "pass.none.keys": {
+      "en": "78619561042ae1d8",
+      "it": "481e8524be7b72e9",
+      "es": "b11f6717753f10f5",
+      "de": "f2d8444aa7fd7e3a",
+      "fr": "85d2112c9801ace9",
+      "zh": "457dd2a83f270d2c"
+    },
+    "pass.none.unanswered": {
+      "en": "307684470c5264db",
+      "it": "61128941d873fab8",
+      "es": "c2a3aaf01405a6fa",
+      "de": "bbab36e368d959c0",
+      "fr": "dcdcae756f4a61c8",
+      "zh": "161938db2dd14185"
     }
   }
 }

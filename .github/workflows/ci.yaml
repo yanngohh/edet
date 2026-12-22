@@ -11,7 +11,9 @@ name: ci
 # measures the compiled code and the libm path, not a CPU's FPU; the job
 # below runs on x86_64, and an ARM runner is not used.
 
-# This workflow runs `just ci` and nothing else, on purpose.
+# This workflow runs the four parts `just ci` is made of and nothing else, on
+# purpose: a job each, side by side, because a hosted runner takes longer over
+# the whole list than one job is given.
 #
 # A gate list written twice drifts: a fix to "CI" lands in the justfile and a
 # workflow with its own copy goes on running the old list — clippy skipping
@@ -19,8 +21,9 @@ name: ci
 # never resolved, the engine BUILT but never RUN, which is the hole a failing
 # byzantine test and a broken log format walk through.
 #
-# One list, in the justfile, invoked from here. A gate added there is a gate
-# that runs on push, with no second place to remember.
+# One list, in the justfile, invoked from here. A gate added to a part there is
+# a gate that runs on push. The parts' names are the one thing written twice,
+# and `just toolchain-check` fails when the two differ.
 #
 # Every action is pinned by commit, its version in the comment beside it (the
 # release workflow's rule): a tag is a pointer whoever owns it can move to code
@@ -36,11 +39,18 @@ on:
 
 jobs:
   ci:
+    name: ${{ matrix.part }}
     runs-on: ubuntu-latest
-    # `engine-test` and `e2e` start real multi-node clusters over loopback TCP
-    # and are the slowest lines by far (~3 min between them). The cap is
-    # generous enough for a loaded runner and short enough that a consensus
-    # hang fails instead of burning time.
+    strategy:
+      # A red part says nothing about the others: let each finish and report.
+      fail-fast: false
+      matrix:
+        part: [ci-checks, ci-engine-1, ci-engine-2, ci-rest]
+    # Four hours a part, under the six GitHub gives a job on a hosted runner: the
+    # runner has a few cores, `engine-test` and `e2e` start real multi-node
+    # clusters over loopback TCP, and `arm-pins` runs its suites under qemu.
+    # The cap is not what stops a consensus hang: an engine probe's wait fails
+    # by itself once nothing has moved for `common::HANG`.
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -51,6 +61,9 @@ jobs:
       - name: Rust toolchain
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          # The parts build different things: a cache each, not one they race for.
+          key: ${{ matrix.part }}
 
       # `just sim` cross-pins the kernel against an independent scipy/numpy
       # reference; `just ui-check`/`ui-test`/`e2e` need the node toolchain.
@@ -62,7 +75,9 @@ jobs:
           node-version: "24"
       - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
 
+      # What only the last part's gates use is installed for that part alone.
       - name: Simulation dependencies
+        if: matrix.part == 'ci-rest'
         run: pip install -r sim/requirements.txt
 
       # Every Rust gate in `just ci` runs through `cargo nextest run`, so
@@ -77,6 +92,7 @@ jobs:
       # absent, so installing it here is what makes the Rust advisory check
       # actually run in CI rather than quietly pass.
       - name: cargo-audit
+        if: matrix.part == 'ci-rest'
         run: cargo install cargo-audit --version '=0.22.2' --locked
 
       # `just tauri-check` compiles the desktop/mobile client, which links
@@ -86,6 +102,7 @@ jobs:
       # close. Same reason as cargo-audit above: the install is what makes
       # the check real.
       - name: Tauri client system libraries
+        if: matrix.part == 'ci-rest'
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev \
@@ -93,15 +110,19 @@ jobs:
 
       # `just arm-pins` runs aarch64 test binaries under user-mode qemu; the
       # target itself is `rust-toolchain.toml`'s, installed with the compiler.
-      # Without the emulator the gate fails, never skips.
+      # Without the emulator the gate fails, never skips. The package is
+      # `qemu-user`, which ships `qemu-aarch64`: on Ubuntu 26.04
+      # `qemu-user-static` is only a name two binfmt packages provide, and apt
+      # installs neither ("has no installation candidate").
       - name: aarch64 emulator
+        if: matrix.part == 'ci-rest'
         run: sudo apt-get install -y qemu-user
 
       # The engine's multi-node tests bind fixed consensus ports from a base
       # (default 26600). Nothing else should hold them on a fresh runner, but
       # naming the base here documents the dependency and gives one place to
       # move it if a hosted image ever does.
-      - name: just ci
-        run: just ci
+      - name: just ${{ matrix.part }}
+        run: just ${{ matrix.part }}
         env:
           EDET_CONSENSUS_BASE_PORT: "26600"

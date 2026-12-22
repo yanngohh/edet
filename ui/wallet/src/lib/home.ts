@@ -40,7 +40,7 @@ export function homeCards(me: Pick<MemberDetail, 'operation_bond'> | null | unde
  * due first (`due.ts::nextDue`), the same two figures the Debt card shows,
  * said once in words. Below zero the community owes the member; above zero
  * they owe, and the first date is named — for the whole of it, or for the
- * part of it that row holds.
+ * part of it the rows falling due that day hold (`dueTotal`).
  *
  * `left` is the epochs until that row's maturity, null where the clock is
  * not known yet, so the caller names its date instead.
@@ -54,7 +54,12 @@ export type Standing =
 
 export function standing(
     debt: number,
-    first: { contract: Pick<ContractView, 'outstanding' | 'maturity_epoch'>; past: boolean; pastTotal?: number } | null,
+    first: {
+        contract: Pick<ContractView, 'outstanding' | 'maturity_epoch'>;
+        past: boolean;
+        pastTotal?: number;
+        dueTotal?: number;
+    } | null,
     epoch: number | null | undefined,
 ): Standing {
     if (debt < 0) return { kind: 'owed', amount: -debt };
@@ -65,7 +70,8 @@ export function standing(
         const past = first.pastTotal ?? first.contract.outstanding;
         return { kind: 'past', amount: debt, due: past, whole: toMinor(past) >= toMinor(debt) };
     }
-    const due = first.contract.outstanding;
+    // Due that day is every row falling due on it, not the first one's part.
+    const due = first.dueTotal ?? first.contract.outstanding;
     const whole = toMinor(due) >= toMinor(debt);
     const left = typeof epoch === 'number' && Number.isFinite(epoch) ? Math.max(0, first.contract.maturity_epoch - epoch) : null;
     return { kind: 'due', amount: debt, due, whole, maturity: first.contract.maturity_epoch, left };

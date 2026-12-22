@@ -46,9 +46,17 @@ account. It also checks the structural facts no cut expresses:
   \item a row stood behind names a member other than itself and no corridor row, and has
         bought nothing;
   \item a validator is an active member;
+  \item a count's recorded stretches claim something, rise from its settled floor without
+        overlapping, stay below the highest count and name passes read no later than
+        today, and a corridor row records none; an epoch of suspension stands only beside a suspension;
+  \item a pending exit stands on a row that can leave, due no later than a request made today
+        would be;
   \item arbitration attestations come only from the pinned panel;
-  \item the key index round-trips, a retired key indexed to the account it left and signing
-        nothing;
+  \item the key index round-trips, a retired key indexed to the account it left and none of
+        the keys it signs with, and a last rotation asked for no later than today and naming
+        only keys it retired;
+  \item an empty row's wait stands on a member row, found no later than today and less than
+        an exit delay ago;
   \item a keyed row's address never moves;
   \item no consensus key belongs to two members, and no validator holds more power than the
         ceiling consensus sums under;
@@ -181,9 +189,9 @@ Each claim has a probe that fails if the property regresses. Probe files are und
   & \texttt{alphabet.rs} \\
 \emph{A row is a stock (Cor.~\ref{cor:seats}).} A farm behind one edge of $500.00$ holds $50$ rows after $5$ ticks and after $300$, and $499$ behind ten times the edge, the seat ceiling refusing the rest; an honest community's newcomers never meet its own ceiling
   & \texttt{swarm/tests/\allowbreak archetypes.rs} \\
-\emph{A sponsor stays while its rows live.} Retired at the boundary after its last row; earlier, the sweep's block fails the audit
+\emph{A sponsor stays while its rows live.} Found empty at the boundary after its last row is retired, and retired an exit delay later; earlier, the sweep's block fails the audit
   & \texttt{retirement.rs} \\
-\emph{A stake under the floor names nobody.} A row seated on one purchase of $100.00$ retires at the first boundary past its year; stakes of $50.00$ and $49.99$ keep one row, not the other
+\emph{A stake under the floor names nobody.} A row seated on one purchase of $100.00$ is found empty at the first boundary past its year; stakes of $50.00$ and $49.99$ keep one row, not the other
   & \texttt{retirement.rs} \\
 \emph{A row is priced by the seat unit (Prop.~\ref{prop:seat}).} A founder of $2{,}500$ seats $250$ rows at a seat fraction of a hundredth, $125$ at two and $500$ at half of one; the bond fraction moves no seat
   & \texttt{seats.rs} \\
@@ -237,7 +245,7 @@ Each claim has a probe that fails if the property regresses. Probe files are und
   & \texttt{corridor.rs} \\
 \emph{A page is read only on its own stamp.} A sends page served under another protocol or naming none is refused, and so is a mirrors page served under another
   & \texttt{corridor.rs} \\
-\emph{An account is one ledger's (\S\ref{sec:oneledger}).} One key seated on two ledgers holds two addresses; a rotation keeps the address; the key it retires names the account, signs nothing, seats nobody and is never rotated onto; a row that rotated is never retired; a send to a retired key is mirrored to its account
+\emph{An account is one ledger's (\S\ref{sec:oneledger}).} One key seated on two ledgers holds two addresses; a rotation keeps the address; the key it retires names the account, signs nothing but the buyer's side of a purchase under a pass read by the request's epoch, seats nobody and is never rotated onto; a row that rotated is never retired; a send to a retired key is mirrored to its account
   & \texttt{identity.rs}, \texttt{corridor.rs} \\
 \emph{The forwarding dial is a switch above the half (\S\ref{sec:governance}).} The opening and the repointing carry it; more than half of the seed turns it off and half does not, back with no cooldown
   & \texttt{corridor.rs} \\
@@ -245,7 +253,7 @@ Each claim has a probe that fails if the property regresses. Probe files are und
   & \texttt{corridor.rs} \\
 \emph{A corridor is a leaf of the root keyed by its row (\S\ref{sec:implementation}).} A send patches its leaf and an opening appends one; the incremental root is the definition's
   & \texttt{corridor.rs} \\
-\emph{The alphabet is appended to, and the protocol is the twenty-fourth.} No earlier variant moves in the encoding; the stamp is $24$, on the state shape of $20$; exactly eight transitions are permissionless
+\emph{The alphabet is appended to, and the protocol is the twenty-sixth.} No earlier variant moves in the encoding; the stamp is $26$, on the state shape of $25$; exactly eight transitions are permissionless
   & \texttt{corridor.rs}, \texttt{alphabet.rs} \\
 \emph{Two ledgers carry a payment (\S\ref{sec:corridor-service}).} Two one-validator chains as processes: payments to a member and to a stranger the mirror seats settle mirrored; two unsigned sends are refused and refunded three calendar days on
   & \texttt{node/tests/\allowbreak malachite\_\allowbreak corridor.rs} \\
@@ -259,6 +267,16 @@ Each claim has a probe that fails if the property regresses. Probe files are und
   & \texttt{node/src/\allowbreak serve/\allowbreak tests/\allowbreak corridors/\allowbreak settle.rs}, \texttt{node/src/\allowbreak serve/\allowbreak tests/\allowbreak corridors/\allowbreak routes.rs} \\
 \emph{A payment crosses two corridors through a hub.} Three chains as processes, the middle a hub: a payment from the first to the third is forwarded, mirrored and settled back, and a refused one refunded on the hub and on the first chain
   & \texttt{node/tests/\allowbreak malachite\_\allowbreak corridor\_\allowbreak hop.rs} \\
+\emph{The count orders a member's offline promises (\S\ref{sec:count}).} The seller promised first keeps the cover whichever purchase arrives first; two overlapping stretches are booked on what no recorded stretch claims, the same cover drawn in either order; a stretch caps the cover whatever room the buyer has; one signed as an IOU stays one; an accomplice's stretch above an honest seller's takes none of its cover; a purchase made online draws cover first come, leaving the offline promise it outran an IOU; over random orders an honest offline seller is covered its stretch less only what others drew
+  & \texttt{count.rs} \\
+\emph{The cover window frees what a pass promised, and nobody is sanctioned (\S\ref{sec:count}).} Inside the window an offline purchase is covered, past it booked as an IOU claiming nothing; what a lapsed promise held is free once the window above it has passed, with no act; a stretch below the floor is an IOU, never a refusal; over random orders an honest single device's promise inside its window never starts below the floor, and nobody is suspended; a buyer a vote suspended after its pass is booked with no cover, its seller paying the bond
+  & \texttt{count.rs} \\
+\emph{Every exit waits out the passes read before it (\S\ref{sec:model}).} Over $96$ draws of passes, purchases, windows and the second \texttt{Exit}, every offline purchase signed under a pass read before the request is booked, and the second \texttt{Exit} leaves only where none was; a call-off is bonded and refuses its second
+  & \texttt{exit.rs} \\
+\emph{Every retirement waits out the passes read before it (\S\ref{sec:count}).} A buyer and a seller that empty after the pass are kept until the purchase arrives, a mark cleared by a trade; a key retired after the pass signs the buyer's side of it, and node and ledger take it; an offline purchase names a term whatever it books, so its fate does not turn on what the buyer spends after the pass, and names no panel
+  & \texttt{retirement.rs}, \texttt{identity.rs}, \texttt{count.rs}, \texttt{node/src/\allowbreak serve/\allowbreak tests/\allowbreak one\_\allowbreak account.rs} \\
+\emph{A pass is its member's own read, and a seller verifies it with no node.} Issued to an active member with no exit or rotation pending and its row not found empty, refused to anybody else and by a node that signs for no validator; one encoding, every byte signed
+  & \texttt{node/src/\allowbreak pass.rs}, \texttt{node/src/\allowbreak serve/\allowbreak tests/\allowbreak pass.rs}, \texttt{node/src/\allowbreak serve/\allowbreak views/\allowbreak tests/\allowbreak pass.rs} \\
 \emph{An amendment answers to the seed (\S\ref{sec:seed-amendments}).} Joiners' capacity buys no declaration, vote or headroom; an endorsed $100$ covers $100$
   & \texttt{seed.rs} \\
 \emph{The sanctioned vote on reinstatement only.} Three fifths of the seed, suspended, reinstate themselves; two fifths cannot
@@ -312,7 +330,7 @@ Each claim has a probe that fails if the property regresses. Probe files are und
 
 \subsection{Status and method}
 
-The model is specified and built (\S\ref{sec:implementation}): all twenty-three transitions
+The model is specified and built (\S\ref{sec:implementation}): all twenty-four transitions
 run under this audit in one node binary beside consensus and the state root, and custody in a
 wallet client. Nothing here claims production readiness: there is no external audit and no
 pilot genesis with people, and custody has run on one Android handset.

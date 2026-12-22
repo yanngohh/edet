@@ -30,13 +30,14 @@ pub use governance::{adoption_threshold, silence_wait_epochs, takes_effect_at};
 use governance::{assent, propose, withdraw};
 pub(crate) use helpers::{
     contract, contract_mut, debt_after, discharge_credit, horizon, key_is_claimed, member, member_mut, rehold_public,
-    require_active, require_signed, Conferrable,
+    require_active, require_buyer_signed, require_signed, Conferrable,
 };
 use membership::{
-    declare_seed, exit, register_guardians, rotate_finalize, rotate_request, rotate_veto, set_consensus_key,
+    declare_seed, exit, register_guardians, rotate_finalize, rotate_request, rotate_veto, set_consensus_key, stay,
 };
 pub use rings::ring_sweep_visits;
-pub use signer::authorises;
+pub(crate) use signer::signs_as_buyer;
+pub use signer::{authorises, retired_key_signs_as_buyer};
 
 /// Apply one transaction. `signers` are the keys whose signatures the driver
 /// has already verified over this transaction. `tx_id` is the caller-computed
@@ -127,7 +128,7 @@ pub fn apply_with_cache(
     let subject = crate::bond::self_act_subject(&tx);
     let forward = matches!(tx, Tx::CorridorForward { .. });
     state.record_applied(tx_id, not_after_epoch);
-    let outcome = dispatch(state, tx, signers, sponsor);
+    let outcome = dispatch(state, tx, signers, sponsor, not_after_epoch);
     // What its listing relieved is staked by the next transaction a member signs
     // (`sale::stake_relieved`): only once this one has succeeded.
     if outcome.is_ok() {
@@ -285,7 +286,8 @@ pub fn names_issued_ids(state: &State, tx: &Tx) -> Res<()> {
         | Tx::SetConsensusKey { member: m, .. }
         | Tx::Exit { member: m }
         | Tx::DeclareSeed { member: m, .. }
-        | Tx::ForfeitBonds { member: m } => member(*m),
+        | Tx::ForfeitBonds { member: m }
+        | Tx::Stay { member: m } => member(*m),
         Tx::ListBeneficiaries { supporter, entries } => {
             member(*supporter)?;
             entries.iter().try_for_each(|&(b, _)| member(b))
@@ -377,7 +379,9 @@ fn refund(state: &mut State, charged: Charged) {
 /// `sponsor` is the member whose seat reach the gate charged, for the one
 /// transition class that can seat a row. `None` everywhere else — and a `None`
 /// reaching `seat` with a fresh party to write is a refusal, not a free row.
-fn dispatch(state: &mut State, tx: Tx, signers: &[Key], sponsor: Option<Sponsor>) -> Res<()> {
+/// `not_after_epoch` is the envelope's window, which an offline purchase's
+/// terms bound (`sale::count::screen`).
+fn dispatch(state: &mut State, tx: Tx, signers: &[Key], sponsor: Option<Sponsor>, not_after_epoch: u64) -> Res<()> {
     match tx {
         Tx::RegisterGuardians { member, guardians, threshold, veto_window_epochs } => {
             register_guardians(state, member, guardians, threshold, veto_window_epochs, signers)
@@ -390,9 +394,18 @@ fn dispatch(state: &mut State, tx: Tx, signers: &[Key], sponsor: Option<Sponsor>
         Tx::Extend { contract, new_maturity_epoch } => extend(state, contract, new_maturity_epoch, signers),
         Tx::MarkExpired { contract } => mark_expired(state, contract),
         Tx::ListBeneficiaries { supporter, entries } => list_beneficiaries(state, supporter, entries, signers),
-        Tx::Sale { seller, buyer, amount, maturity_epochs, arb } => {
-            crate::sale::sale(state, seller, buyer, amount, maturity_epochs, arb, signers, sponsor)
-        }
+        Tx::Sale { seller, buyer, amount, maturity_epochs, arb, offline } => crate::sale::sale(
+            state,
+            seller,
+            buyer,
+            amount,
+            maturity_epochs,
+            arb,
+            offline,
+            not_after_epoch,
+            signers,
+            sponsor,
+        ),
         Tx::ArbAttest { contract, arbiter, amount } => arb_attest(state, contract, arbiter, amount, signers),
         Tx::Exit { member } => exit(state, member, signers),
         Tx::Propose { author, kind } => propose(state, author, kind, signers),
@@ -410,6 +423,7 @@ fn dispatch(state: &mut State, tx: Tx, signers: &[Key], sponsor: Option<Sponsor>
         Tx::CorridorForward { partner, n, evidence } => crate::corridor::forward(state, &partner, n, &evidence),
         Tx::CorridorSetUpdate { partner, evidence } => crate::corridor::set_update(state, &partner, &evidence),
         Tx::CorridorPartnerUnit { partner, evidence } => crate::corridor::partner_unit(state, &partner, &evidence),
+        Tx::Stay { member } => stay(state, member, signers),
     }
 }
 
@@ -458,17 +472,6 @@ pub(crate) fn resolve(state: &State, party: &Party, signers: &[Key]) -> Res<Reso
             None => Ok(Resolved::Fresh(*k)),
         },
     }
-}
-
-/// Consent and status for a party that already exists. A `Fresh` one signed to
-/// get through `resolve` and is `Active` by construction, so there is nothing
-/// left to ask it.
-pub(crate) fn require_party(state: &State, party: Resolved, signers: &[Key]) -> Res<()> {
-    if let Resolved::Existing(id) = party {
-        require_signed(state, id, signers)?;
-        require_active(state, id)?;
-    }
-    Ok(())
 }
 
 /// Give a trade's two resolved parties their ids, creating an account for each
@@ -567,7 +570,7 @@ pub(crate) fn seat_pair(
 /// into `key_index` for a headroom spend of ZERO, because the guardians' free
 /// allowance covers the one bond — a bond is charged per transaction and says
 /// nothing about the size of its payload.
-pub(crate) const MAX_KEYS_PER_ACCOUNT: usize = 8;
+pub const MAX_KEYS_PER_ACCOUNT: usize = 8;
 
 /// Forfeit the encumbered bonds of a member in sustained exhaustion.
 ///

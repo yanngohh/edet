@@ -594,7 +594,8 @@ export interface Decision {
  *     paid from the buyer's balance or be refused (`sale::sale` refuses one
  *     that books with a term below the minimum), so whatever the book turns
  *     out to be at commit, it never books credit this member would be
- *     granting;
+ *     granting. A purchase made with no node answering always names a term
+ *     (`buyform.ts::saleTerm`), so it is never signed here as a repayment;
  *   - no panel, which would bind this member to a remedy nobody read;
  *   - and on `me`'s own book, read the ledger's way, a free REPAYMENT: it nets
  *     only the IOUs `me` owes the buyer (`ContractView.creditor_part`),
@@ -674,6 +675,13 @@ export function judgeEntry(
     drawn = 0,
     via: string | null = null,
 ): Decision | { held: HoldReason; risk?: number } | null {
+    // **A purchase made with no node answering is the member's own to sign**:
+    // it carries its buyer's pass and a stretch of its count, and what it is
+    // expected to book rests on them, which the card shows the member
+    // (`ScannedOfferCard`, `submit.ts::offlineReading`), not on the figures a
+    // node serves now. Both its signatures are on it before any node sees it,
+    // so it never reaches this rule from the pool; one that did is left alone.
+    if (tx?.Sale?.offline) return null;
     const debtor = scoredDebtor(tx, me);
     if (debtor === null) return null;
     // **A mirror's buyer is the corridor to its partner, in the reading

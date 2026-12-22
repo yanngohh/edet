@@ -38,7 +38,7 @@
 use std::path::Path;
 
 mod common;
-use common::{await_height, heights, node_log, observe, run_cli_env, scratch, spawn_env, Budget};
+use common::{await_height, heights, node_log, observe, run_cli_env, scratch, spawn_env, Budget, HANG};
 
 const CONSENSUS: u16 = 28600;
 const METRICS: u16 = 29946;
@@ -96,8 +96,8 @@ fn await_a_locked_value(home: &Path) -> String {
             }
         }
         assert!(
-            start.elapsed() < std::time::Duration::from_secs(120),
-            "A, B and C never locked a value in two minutes (heights {:?})\nA:\n{a}",
+            start.elapsed() < HANG,
+            "A, B and C never locked a value (heights {:?})\nA:\n{a}",
             heights(home, &[A, B, C])
         );
         std::thread::sleep(std::time::Duration::from_millis(250));

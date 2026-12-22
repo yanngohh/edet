@@ -262,6 +262,7 @@ pub(super) fn capacity_invariants(state: &State, mut cache: Option<&mut AuditCac
     let live_rows: Vec<&crate::types::Contract> = state
         .contracts
         .values()
+        .map(|c| &**c)
         .filter(|c| c.covered && matches!(c.status, ContractStatus::Active | ContractStatus::Expired))
         .collect();
     for c in state.contracts.values() {
@@ -289,7 +290,7 @@ pub(super) fn capacity_invariants(state: &State, mut cache: Option<&mut AuditCac
     // overflow under `overflow-checks` before it reports. The delta path adds
     // with `checked_add` and falls back to this one, so this is where such a
     // state ends up.
-    fn same<K: Ord>(want: &BTreeMap<K, u128>, have: &BTreeMap<K, u64>) -> bool {
+    fn same<'a, K: Ord + 'a>(want: &BTreeMap<K, u128>, have: impl ExactSizeIterator<Item = (&'a K, &'a u64)>) -> bool {
         want.len() == have.len() && want.iter().zip(have).all(|((a, x), (b, y))| a == b && *x == *y as u128)
     }
     let total = |m: &BTreeMap<usize, u64>| m.values().map(|&v| v as u128).sum::<u128>();
@@ -311,14 +312,14 @@ pub(super) fn capacity_invariants(state: &State, mut cache: Option<&mut AuditCac
     }
     want_reserved.retain(|_, v| *v > 0);
     want_committed.retain(|_, v| *v > 0);
-    if !same(&want_reserved, &state.reserved) {
+    if !same(&want_reserved, state.reserved.iter()) {
         return Err(Violation(format!(
             "invariant 2: reserved is {} arcs against {} the obligations hold",
             state.reserved.len(),
             want_reserved.len()
         )));
     }
-    if !same(&want_committed, &state.committed) {
+    if !same(&want_committed, state.committed.iter()) {
         return Err(Violation(format!(
             "invariant 2: committed {} against {} the obligations hold",
             total(&state.committed),
@@ -454,14 +455,14 @@ pub(super) fn capacity_invariants(state: &State, mut cache: Option<&mut AuditCac
     }
     want_seat_reserved.retain(|_, v| *v > 0);
     want_seat_committed.retain(|_, v| *v > 0);
-    if !same(&want_seat_reserved, &state.seat_reserved) {
+    if !same(&want_seat_reserved, state.seat_reserved.iter()) {
         return Err(Violation(format!(
             "invariant 7: seat_reserved is {} arcs against {} the seats hold",
             state.seat_reserved.len(),
             want_seat_reserved.len()
         )));
     }
-    if !same(&want_seat_committed, &state.seat_committed) {
+    if !same(&want_seat_committed, state.seat_committed.iter()) {
         return Err(Violation(format!(
             "invariant 7: seat_committed {} against {} the seats hold",
             total(&state.seat_committed),

@@ -48,6 +48,7 @@ fn sell(c: &mut Chain, seller: MemberId, buyer: MemberId, amount: f64, term: u64
             amount,
             maturity_epochs: term,
             arb: None,
+            offline: None,
         },
         &[key(seller as usize), key(buyer as usize)],
     );
@@ -76,7 +77,7 @@ fn legs(c: &Chain, m: MemberId) -> u64 {
         .values()
         .filter(|x| x.debtor == m && x.owed == Owed::Community)
         .filter(|x| matches!(x.status, ContractStatus::Active | ContractStatus::Expired))
-        .map(Contract::community_part)
+        .map(|x| x.community_part())
         .sum()
 }
 
@@ -287,6 +288,7 @@ fn what_the_seller_lent_past_the_cover_stays_its_claim_due_when_it_was() {
                 window_epochs: 2 * TERM,
                 award_cap: 300.0,
             }),
+            offline: None,
         },
         &[key(s as usize), key(d as usize)],
     );
@@ -429,7 +431,14 @@ fn a_first_purchase_carried_keeps_its_guarantee_and_its_loss_lands_on_the_invite
     let nk = stranger_key(1);
     let row = c.st.next_contract;
     c.ok(
-        Tx::Sale { seller: Party::Member(i), buyer: Party::Key(nk), amount: 200.0, maturity_epochs: TERM, arb: None },
+        Tx::Sale {
+            seller: Party::Member(i),
+            buyer: Party::Key(nk),
+            amount: 200.0,
+            maturity_epochs: TERM,
+            arb: None,
+            offline: None,
+        },
         &[nk, key(i as usize)],
     );
     let r = c.st.contracts[&row].clone();
@@ -441,6 +450,7 @@ fn a_first_purchase_carried_keeps_its_guarantee_and_its_loss_lands_on_the_invite
     let carried = c.st.contracts[&row].clone();
     assert!(carried.carried() && carried.creditor == h, "carried by H: {carried:?}");
     assert_eq!(carried.guarantor, Some(i), "I still stands behind it");
+    c.ask_to_leave(i, &[key(i as usize)]);
     c.err(Tx::Exit { member: i }, &[key(i as usize)], ET_SED_GUARANTOR);
     c.goto(carried.maturity_epoch + 1);
     let r = c.st.contracts[&row].clone();
@@ -465,6 +475,7 @@ fn a_holder_that_leaves_mid_carry_leaves_what_it_is_owed_to_the_reserve() {
     let y = 5u64;
     c.goto(c.st.contracts[&row].maturity_epoch + 1);
     assert!(c.st.contracts[&row].carried() && pos(&c, h) == 0, "H's whole holding carries it");
+    c.ask_to_leave(h, &[key(h as usize)]);
     c.ok(Tx::Exit { member: h }, &[key(h as usize)]);
     c.back(0, y, 500.0);
     sell(&mut c, d, y, 100.0, LONG);

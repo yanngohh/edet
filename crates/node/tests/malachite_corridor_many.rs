@@ -64,7 +64,8 @@ use serde_json::{json, Value};
 
 mod common;
 use common::{
-    await_epoch_settled, await_health, heights, node_log, run_cli, run_cli_out, scratch, spawn_env, Budget, Cluster,
+    await_epoch_settled, await_health, heights, node_log, run_cli, run_cli_out, scratch, spawn_env, tail_of, Budget,
+    Cluster, Patience,
 };
 
 const CHAIN_A: &str = "edet-many-a";
@@ -378,38 +379,20 @@ where
     F: FnMut() -> Fut,
     Fut: Future<Output = bool>,
 {
-    let start = Instant::now();
+    let mut patience = Patience::new(budget);
     let nodes: Vec<(&Chain, usize)> = chains.iter().flat_map(|c| (0..c.ports.len()).map(move |i| (*c, i))).collect();
-    let mut best = vec![0u64; nodes.len()];
-    let mut moved: Option<Instant> = None;
     loop {
         if cond().await {
             return;
         }
-        let now = Instant::now();
-        for (slot, (chain, i)) in nodes.iter().enumerate() {
-            let h = heights(&chain.dir, &[*i])[0];
-            if h > best[slot] {
-                best[slot] = h;
-                moved = Some(now);
-            }
+        let at: Vec<u64> = nodes.iter().map(|(c, i)| heights(&c.dir, &[*i])[0]).collect();
+        if let Some(why) = patience.spent(&at) {
+            let logs: String = nodes
+                .iter()
+                .map(|(c, i)| format!("--- {} node {i} ---\n{}\n", c.name, tail_of(&node_log(&c.dir, *i), 20)))
+                .collect();
+            panic!("{what}: {why}\n{logs}");
         }
-        let logs: String = nodes
-            .iter()
-            .map(|(c, i)| {
-                let log = node_log(&c.dir, *i);
-                let tail: Vec<&str> = log.lines().rev().take(20).collect();
-                format!("--- {} node {i} ---\n{}\n", c.name, tail.into_iter().rev().collect::<Vec<_>>().join("\n"))
-            })
-            .collect();
-        if let Some(m) = moved {
-            assert!(now.duration_since(m) <= budget.stall, "{what}: stalled at heights {best:?}\n{logs}");
-        }
-        assert!(
-            now.duration_since(start) <= budget.ceiling,
-            "{what}: slow, still at heights {best:?} after {:?}\n{logs}",
-            now.duration_since(start)
-        );
         tokio::time::sleep(Duration::from_millis(700)).await;
     }
 }
@@ -441,7 +424,7 @@ async fn commit_with(client: &reqwest::Client, chain: &Chain, tx: Tx, secrets: &
         return Err(format!("not queued: {queued}"));
     }
     let hash = hex32(&stx.hash().expect("a hash"));
-    let start = Instant::now();
+    let mut patience = Patience::within(120);
     loop {
         let v = outcome(client, chain, &hash).await;
         match v["status"].as_str() {
@@ -449,7 +432,9 @@ async fn commit_with(client: &reqwest::Client, chain: &Chain, tx: Tx, secrets: &
             Some("rejected") => return Err(format!("rejected: {}", v["code"])),
             _ => {}
         }
-        assert!(start.elapsed() < Duration::from_secs(120), "{} never committed {hash}: {v}", chain.name);
+        if let Some(why) = patience.spent(&heights(&chain.dir, &[0])) {
+            panic!("{} never committed {hash}: {v}: {why}", chain.name);
+        }
         tokio::time::sleep(Duration::from_millis(300)).await;
     }
 }
@@ -658,9 +643,9 @@ async fn a_corridor_to_three_validators_pools_heights_outvotes_a_liar_and_follow
     let client = common::client();
     let mut ports = vec![CLIENT_A];
     ports.extend(CLIENT_B);
-    await_health(&client, &ports, Duration::from_secs(90)).await;
+    await_health(&client, &ports).await;
     for chain in [&a, &b] {
-        await_epoch_settled(&client, chain.ports[0], Duration::from_secs(120)).await;
+        await_epoch_settled(&client, chain.ports[0]).await;
     }
     for chain in [&a, &b] {
         let network = get(&client, chain, "/network").await;
@@ -689,7 +674,7 @@ async fn a_corridor_to_three_validators_pools_heights_outvotes_a_liar_and_follow
     // B stands still while it is down: three of three are its quorum.
     drop(std::mem::replace(&mut run_b[LAGGARD], Cluster(Vec::new())));
     run_b[LAGGARD] = b.start(LAGGARD, &env_b(LAGGARD, false, true));
-    await_health(&client, &[CLIENT_B[LAGGARD]], Duration::from_secs(90)).await;
+    await_health(&client, &[CLIENT_B[LAGGARD]]).await;
 
     // A's account for key 2 earns standing: founder 0 lends to it and it
     // repays, the one way a member comes to carry cover.
@@ -702,6 +687,7 @@ async fn a_corridor_to_three_validators_pools_heights_outvotes_a_liar_and_follow
             amount: 1000.0,
             maturity_epochs: TERM,
             arb: None,
+            offline: None,
         },
         &[0, 2],
     )
@@ -808,7 +794,7 @@ async fn a_corridor_to_three_validators_pools_heights_outvotes_a_liar_and_follow
     run_a = a.start(0, std::slice::from_ref(&skew));
     run_b = (0..3).map(|i| b.start(i, &env_b(i, true, true))).collect();
     let client = common::client();
-    await_health(&client, &ports, Duration::from_secs(90)).await;
+    await_health(&client, &ports).await;
     until("B refuses the declined number", &both, Budget::within(240), || async {
         as_validator(&client, &b, &format!("/corridor/{CHAIN_A}/mirror/1"), &a.consensus[0])
             .await

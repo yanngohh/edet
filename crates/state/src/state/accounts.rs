@@ -9,7 +9,8 @@ use super::{State, ADDRESS_DOMAIN};
 
 impl State {
     /// The account a key NAMES: one it signs with, or one a rotation retired,
-    /// which still names the account and signs nothing. For an address lookup,
+    /// which still names the account and signs nothing but the buyer's side of
+    /// a purchase under a pass (`Member::signs_under_pass`). For an address lookup,
     /// a party named by key and the claim a key lays on a seating. Whoever a
     /// signature is billed to, seated on or stamped for is `member_signing`.
     pub fn member_of_key(&self, key: &Key) -> Option<MemberId> {
@@ -157,7 +158,13 @@ impl State {
                 last_signed_epoch: 0,
                 sold: Sold::default(),
                 corridor: None,
-            },
+                count: Default::default(),
+                suspended_at: None,
+                exit_at: None,
+                empty_since: None,
+                last_rotation: None,
+            }
+            .into(),
         );
         id
     }
@@ -192,8 +199,8 @@ impl State {
         }
         let holds = |m: &Member| crate::journal::claimed_by(m).any(|k| k == *key);
         match self.claimed.holders(key) {
-            Some(mut ids) => ids.any(|id| self.members.get(&id).is_some_and(holds)),
-            None => self.members.values().any(holds),
+            Some(mut ids) => ids.any(|id| self.members.get(&id).is_some_and(|m| holds(m))),
+            None => self.members.values().any(|m| holds(m)),
         }
     }
 

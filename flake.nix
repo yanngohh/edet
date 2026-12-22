@@ -20,7 +20,7 @@
 
         # Pinned Rust toolchain. >=1.87 is required (int is_multiple_of).
         # The aarch64 target is `just arm-pins`' (with `qemu-user` below).
-        rust = pkgs.rust-bin.stable."1.90.0".default.override {
+        rust = pkgs.rust-bin.stable."1.100.1".default.override {
           extensions = [ "rust-src" "rustfmt" "clippy" "rust-analyzer" ];
           targets = [ "aarch64-unknown-linux-musl" ];
         };
@@ -58,7 +58,7 @@
 
         # The same pinned toolchain plus the four Android rust-std targets
         # (`cargo tauri android build` defaults to building all four ABIs).
-        rustAndroid = pkgs.rust-bin.stable."1.90.0".default.override {
+        rustAndroid = pkgs.rust-bin.stable."1.100.1".default.override {
           extensions = [ "rust-src" "rustfmt" "clippy" ];
           targets = [
             "aarch64-linux-android"

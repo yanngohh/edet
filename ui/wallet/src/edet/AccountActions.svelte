@@ -15,12 +15,19 @@
    *   the identity in it, and the removal spends the proof
    *   (`actors.ts::forgetSecret`, `clearPendingSecret`). Holding none, it
    *   only opens the choice.
-   * - **Exit membership** ends the membership on the ledger: what it gives
-   *   up is said before the proof is asked — the IOUs others still owe the
-   *   member (`repay.ts::iousHeldBy`), whose payments go to the community's
-   *   reserve once it has left, and, for a suspended member, the negative
-   *   debt it holds and may not spend, which its exit sweeps into the reserve
-   *   (`apply::exit`; an active member is refused until it spends it) — and
+   * - **Leaving takes two acts** (`apply::exit`). The first asks to leave:
+   *   free, confirmed here, and dated `EXIT_DELAY_EPOCHS` ahead
+   *   (`MemberDetail.exit_at`), so every purchase signed against the account
+   *   with no node answering reaches the ledger first; meanwhile the member
+   *   trades as before, the validators give it no pass, and **Stay** calls it
+   *   off (`tx.stay`, bonded). Once the day has come, the second act leaves
+   *   the community: what it gives up is said before the proof is asked — the
+   *   IOUs others still owe the member (`repay.ts::iousHeldBy`), whose
+   *   payments go to the community's reserve once it has left, and, for a
+   *   suspended member, the negative debt it holds and may not spend, which
+   *   its exit sweeps into the reserve (an active member is refused until it
+   *   spends it), and purchases still waiting on this device for the ledger
+   *   (`cosigned.ts`), which it would refuse once the member has left — and
    *   the plan spends the proof (`guarded.ts::exitPlan`).
    */
   import { _ } from 'svelte-i18n';
@@ -36,14 +43,29 @@
   import { bytesToHex, derivePublicKey } from '../lib/crypto';
   import { memberName } from '../lib/display';
   import { exitPlan } from '../lib/guarded';
-  import { myMember } from '../lib/node';
+  import { myMember, networkView } from '../lib/node';
+  import { tx } from '../lib/api';
+  import { stillWaiting, waitingPurchases } from '../lib/cosigned';
+  import { epochDate } from '../lib/epoch';
+  import { EXIT_DELAY_EPOCHS } from '../lib/pass';
   import { acceptancePolicy } from '../lib/policy';
   import { relockNow } from '../lib/relock';
   import { iousHeldBy } from '../lib/repay';
   import { send } from '../lib/submit';
 
   let asking = false;
+  /** The first act's confirmation is open. */
+  let askingToLeave = false;
+  let leaving = false;
   let reauth: ReauthDialog;
+
+  /** The day a pending exit falls due, or null with none asked for (or none served). */
+  $: exitAt = typeof $myMember?.exit_at === 'number' ? $myMember.exit_at : null;
+  $: epoch = $networkView?.epoch;
+  /** The second act's day has come. */
+  $: exitDue = exitAt !== null && typeof epoch === 'number' && epoch >= exitAt;
+  /** Purchases signed with no node answering that have not reached the ledger. */
+  $: waitingHere = $waitingPurchases.filter(stillWaiting).length;
 
   $: givenUp = iousHeldBy($myMember?.owed, $currentActorId);
   /** The negative debt a suspended member gives up by leaving: it may not
@@ -86,6 +108,32 @@
     resumeActorChoice();
   }
 
+  /** The first act: ask to leave, once confirmed. Free, and Stay undoes it. */
+  async function askToLeave(): Promise<void> {
+    const id = $currentActorId;
+    askingToLeave = false;
+    if (id === null) return;
+    leaving = true;
+    try {
+      await send(tx.exit(id));
+    } finally {
+      leaving = false;
+    }
+  }
+
+  /** Call the exit off. */
+  async function stay(): Promise<void> {
+    const id = $currentActorId;
+    if (id === null) return;
+    leaving = true;
+    try {
+      await send(tx.stay(id));
+    } finally {
+      leaving = false;
+    }
+  }
+
+  /** The second act, once its day has come: a fresh proof, then the exit. */
   async function exitMembership(): Promise<void> {
     const id = $currentActorId;
     if (id === null) return;
@@ -107,8 +155,8 @@
     >
       <p class="explain-part">
         {$_('settings.recovery.exitBody', {
-          default:
-            "You must carry no debt and no open default, hold no negative debt while you are active — spend it first; if you are suspended, what you hold goes to the community's reserve — have no bond of yours still set aside, have no arbitration panel of yours still open, stand behind no newcomer's first purchase that is still open, you must have withdrawn any seed you declared, and the community must still have enough validators without you. Anything owed back to you from the community's operations is given up when you leave. Your history stays on the ledger. A key that has left cannot rejoin as itself; an account retired for being empty can.",
+          values: { days: EXIT_DELAY_EPOCHS },
+          default: `Leaving takes two steps, ${EXIT_DELAY_EPOCHS} days apart. First you ask to leave: it is free, you trade as before meanwhile, and Stay calls it off; but the validators give you no new pass while you wait, so once the one you hold ends, the community covers nothing you buy with no node answering. The wait lets every purchase signed against your account with no node answering reach the ledger first. Then you leave: you must carry no debt and no open default, hold no negative debt while you are active — spend it first; if you are suspended, what you hold goes to the community's reserve — have no bond of yours still set aside, have no arbitration panel of yours still open, stand behind no newcomer's first purchase that is still open, you must have withdrawn any seed you declared, and the community must still have enough validators without you. Anything owed back to you from the community's operations is given up when you leave, and so is any IOU still owed to you: what its debtor pays on it goes to the community's reserve. Your history stays on the ledger. A key that has left cannot rejoin as itself; an account retired for being empty can.`,
         })}
       </p>
       <p class="explain-part">
@@ -146,10 +194,40 @@
       })}
     </p>
   {/if}
+  {#if exitAt !== null}
+    <p class="exit-pending">
+      {#if exitDue}
+        {$_('settings.recovery.exitDue', { default: 'You asked to leave, and the wait is over: you can leave now, or stay.' })}
+      {:else}
+        {$_('settings.recovery.exitPending', {
+          values: { date: $epochDate(exitAt) },
+          default: `You asked to leave. You can leave from ${$epochDate(exitAt)}; until then, Stay calls it off.`,
+        })}
+      {/if}
+    </p>
+    {#if exitDue && waitingHere > 0}
+      <p class="exit-ious">
+        {$_('settings.recovery.exitWaiting', {
+          default: 'Purchases signed with no node answering still wait on this device: if you leave before they reach the ledger, it refuses them.',
+        })}
+      </p>
+    {/if}
+  {/if}
   <div class="button-stack">
-    <Button variant="outlined" onclick={exitMembership} disabled={$currentActorId === null}>
-      <Label>{$_('settings.recovery.exit', { default: 'Leave the community' })}</Label>
-    </Button>
+    {#if exitAt === null}
+      <Button variant="outlined" onclick={() => (askingToLeave = true)} disabled={$currentActorId === null || leaving}>
+        <Label>{$_('settings.recovery.exitAsk', { default: 'Ask to leave' })}</Label>
+      </Button>
+    {:else}
+      <Button variant="outlined" onclick={stay} disabled={$currentActorId === null || leaving}>
+        <Label>{$_('settings.recovery.stay', { default: 'Stay' })}</Label>
+      </Button>
+      {#if exitDue}
+        <Button variant="outlined" onclick={exitMembership} disabled={$currentActorId === null || leaving}>
+          <Label>{$_('settings.recovery.exit', { default: 'Leave the community' })}</Label>
+        </Button>
+      {/if}
+    {/if}
     <Button variant="outlined" onclick={changeIdentity}>
       <Label>
         {#if holdsAny}
@@ -164,6 +242,28 @@
     </Button>
   </div>
 </div>
+
+{#if askingToLeave && typeof epoch === 'number'}
+  <div class="lock-overlay" role="alertdialog" aria-modal="true" aria-labelledby="exit-title" aria-describedby="exit-body">
+    <div class="lock-shell">
+      <h3 id="exit-title" class="lock-title">{$_('settings.recovery.exitAskTitle', { default: 'Ask to leave?' })}</h3>
+      <p id="exit-body" class="lock-body">
+        {$_('settings.recovery.exitAskBody', {
+          values: { date: $epochDate(epoch + EXIT_DELAY_EPOCHS) },
+          default: `You can leave from ${$epochDate(epoch + EXIT_DELAY_EPOCHS)}. Until then you trade as before, and Stay calls it off; but the validators give you no new pass, so once the one you hold ends, the community covers nothing you buy with no node answering.`,
+        })}
+      </p>
+      <div class="button-stack">
+        <Button variant="outlined" onclick={() => (askingToLeave = false)}>
+          <Label>{$_('common.cancel', { default: 'Cancel' })}</Label>
+        </Button>
+        <Button variant="raised" onclick={askToLeave}>
+          <Label>{$_('settings.recovery.exitAsk', { default: 'Ask to leave' })}</Label>
+        </Button>
+      </div>
+    </div>
+  </div>
+{/if}
 
 {#if asking}
   <div class="lock-overlay" role="alertdialog" aria-modal="true" aria-labelledby="lock-title" aria-describedby="lock-body">
@@ -212,6 +312,11 @@
   .explain-part {
     margin: 0 0 8px;
   }
+  .exit-pending {
+    margin: 0 0 12px;
+    font-size: 0.9rem;
+    line-height: 1.45;
+  }
   .exit-ious {
     margin: 0 0 12px;
     font-size: 0.9rem;
@@ -230,6 +335,8 @@
     align-items: center;
     justify-content: center;
     padding: 16px;
+    /* Below the offline ribbon, which is above this layer (`lib/ribbon.ts`). */
+    padding-top: calc(16px + var(--edet-ribbon, 0px));
   }
   .lock-shell {
     background: var(--mdc-theme-surface, #fff);

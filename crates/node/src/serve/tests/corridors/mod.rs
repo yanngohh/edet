@@ -407,7 +407,13 @@ fn with_sends_in_flight(numbers: impl IntoIterator<Item = u64>, honest: &Signing
 async fn partner_node(mut partner: State, height: u64, attestor: &SigningKey) -> (Arc<Node>, String) {
     partner.chain_id = PARTNER.to_string();
     let (node, port) = start_solo(partner).await;
-    node.lock().replica.height = height;
+    {
+        // Written behind what the commit publishes, so said (`moved`): a read
+        // is attested at the published height.
+        let mut core = node.lock();
+        core.replica.height = height;
+        core.moved();
+    }
     let key = attestor.clone();
     let _ = node
         .attestor

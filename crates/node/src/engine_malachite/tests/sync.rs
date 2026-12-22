@@ -481,7 +481,14 @@ fn a_validator_set_changed_at_a_boundary_reaches_consensus_as_one_changed_in_a_b
 fn a_node_that_stops_right_after_writing_a_block_resumes_on_the_set_that_block_left() {
     let dir = std::env::temp_dir().join(format!("edet-test-set-after-crash-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    let mut r = Replica::open(&dir, founded_state(4), 1_000).expect("open");
+    // Member 3 asked to leave long enough ago that its exit falls due
+    // (`apply::exit`): the `Exit` below is the second act.
+    let genesis = || {
+        let mut st = founded_state(4);
+        st.members.get_mut(&3).expect("member 3").exit_at = Some(0);
+        st
+    };
+    let mut r = Replica::open(&dir, genesis(), 1_000).expect("open");
     commit_all(
         &mut r,
         vec![
@@ -501,7 +508,7 @@ fn a_node_that_stops_right_after_writing_a_block_resumes_on_the_set_that_block_l
         }
     }
 
-    let reopened = Replica::open(&dir, founded_state(4), 1_000).expect("reopen");
+    let reopened = Replica::open(&dir, genesis(), 1_000).expect("reopen");
     assert_eq!(reopened.height, 1);
     let set = next_validator_set(&reopened).expect("a set");
     assert_eq!(set.count(), 3, "the set the replayed ledger holds, not the one the block replaced");

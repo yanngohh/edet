@@ -69,8 +69,9 @@ pub struct Config {
     /// **How far back the WAL is kept**, in blocks — and therefore how long
     /// this validator may be down and still rejoin from a peer rather than
     /// from an operator carrying a snapshot. `crate::replica::
-    /// DEFAULT_PRUNE_MARGIN_BLOCKS` is one day at the pace an empty block is
-    /// held to; `--prune-margin-blocks` moves it, and it is floored at two
+    /// DEFAULT_PRUNE_MARGIN_BLOCKS` is a day at the pace an empty block is
+    /// held to and less on a busy chain, whose blocks with transactions are
+    /// not held; `--prune-margin-blocks` moves it, and it is floored at two
     /// snapshot intervals whatever it says.
     pub prune_margin_blocks: u64,
     /// Bind the HTTP listener on every interface (`0.0.0.0`) instead of

@@ -28,6 +28,10 @@ pub struct Node {
     /// the same second is bounded beside each party's own bucket.
     heavy: Arc<tokio::sync::Semaphore>,
     pub core: Mutex<NodeCore>,
+    /// **What a read is answered from without the node lock**
+    /// (`super::core::ReadSide`), the core's own: a route that only reads
+    /// takes this, never `core`.
+    pub reads: Arc<super::core::ReadSide>,
     /// The gossip client, every call bounded in time (`gossip_client`).
     pub client: reqwest::Client,
     /// Gossip posts in flight, per peer URL, bounded (`broadcast_wire`).
@@ -126,9 +130,10 @@ impl Drop for NodeGuard<'_> {
 /// node lock**, counted where the one verification function runs
 /// (`pending::ed25519_verify`) and where a listing builds a row
 /// (`views::contracts_page`, `views::members_page`) — a count a probe reads at
-/// any speed, on any box, where a timing would be a figure. And how many
-/// whole-ledger copies were taken (`NodeCore::generation_copy`), the one walk
-/// of the ledger a read may make under the lock, once per generation.
+/// any speed, on any box, where a timing would be a figure. And how many times
+/// the node lock was taken, and how many whole-ledger copies were published
+/// (`NodeCore::publish`): once per block that wrote, at its commit, or by the
+/// first read where none was.
 ///
 /// Per thread, like the lock it watches: a guard is never held across an
 /// await, so whatever runs under one does so on the thread holding it, and
@@ -145,10 +150,17 @@ pub(crate) mod lock_probe {
         static ROWS: Cell<usize> = const { Cell::new(0) };
         static ROWS_UNDER_LOCK: Cell<usize> = const { Cell::new(0) };
         static COPIES: Cell<usize> = const { Cell::new(0) };
+        static TAKEN: Cell<usize> = const { Cell::new(0) };
     }
 
     pub(super) fn enter() {
         HELD.with(|h| h.set(h.get() + 1));
+        TAKEN.with(|t| t.set(t.get() + 1));
+    }
+
+    /// How many times the node lock was taken on this thread so far.
+    pub(crate) fn taken() -> usize {
+        TAKEN.with(|t| t.get())
     }
 
     pub(super) fn leave() {
@@ -200,6 +212,18 @@ impl Node {
     /// guard's inner value rather than propagating the poison. The state
     /// machine's `apply` never panics, so a poisoned core is never left
     /// mid-mutation.
+    /// **What a read builds its answer from, with no node lock**: the copy of
+    /// the ledger the last commit that wrote published and the figures of the
+    /// last commit (`ReadSide::base`). Only where no copy of the published
+    /// generation was taken yet — a node just opened, a test that wrote its
+    /// ledger itself — is one taken, under the lock (`NodeCore::read_base`).
+    pub fn read_base(&self) -> super::core::ReadBase {
+        match self.reads.base() {
+            Some(base) => base,
+            None => self.lock().read_base(),
+        }
+    }
+
     pub fn lock(&self) -> NodeGuard<'_> {
         let guard = self.core.lock().unwrap_or_else(|e| e.into_inner());
         #[cfg(test)]
@@ -212,6 +236,7 @@ impl Node {
         let permits = cfg.dry_run_permits.max(1);
         let targets = gossip_targets(&cfg.peers, cfg.listen_port);
         Arc::new(Node {
+            reads: core.reads.clone(),
             core: Mutex::new(core),
             heavy: Arc::new(tokio::sync::Semaphore::new(permits)),
             client: gossip_client(),
@@ -237,7 +262,7 @@ impl Node {
     /// Build a node, opening a durable replica under `cfg.data_dir` when set
     /// instead of always starting in-memory like `new`.
     pub fn open(cfg: Config, genesis: edet_state::State) -> Result<Arc<Node>, crate::replica::ReplicaError> {
-        let core = NodeCore::open(
+        let mut core = NodeCore::open(
             cfg.index,
             genesis,
             cfg.data_dir.as_deref(),
@@ -245,9 +270,14 @@ impl Node {
             cfg.prune_margin_blocks,
         )?
         .with_ipv6_coarse_factor(cfg.ipv6_coarse_factor);
+        // **The node writes each snapshot beside the commit**, so the commit
+        // at a snapshot height holds the node lock for no encode and no write
+        // (`Replica::snapshot_beside`).
+        core.replica.write_snapshots_beside();
         let permits = cfg.dry_run_permits.max(1);
         let targets = gossip_targets(&cfg.peers, cfg.listen_port);
         Ok(Arc::new(Node {
+            reads: core.reads.clone(),
             core: Mutex::new(core),
             heavy: Arc::new(tokio::sync::Semaphore::new(permits)),
             client: gossip_client(),
@@ -286,15 +316,15 @@ impl Node {
     /// dry-run check endpoint (`/tx/check`) evaluates a transaction at the
     /// same clock the block including it would.
     ///
-    /// Real time, floored by the last committed block's timestamp so a
-    /// device with a slow or skewed clock never reads back a moment that
-    /// moves backward. The economic constants are denominated in wall-clock
+    /// Real time, floored by the last committed block's timestamp, as the
+    /// last commit published it (`ReadSide`), so a device with a slow or
+    /// skewed clock never reads back a moment that moves backward. The economic constants are denominated in wall-clock
     /// durations (30/90 EPOCHS), not in block counts, so this must be a real
     /// clock. A second, logical source here — `(head+1) *
     /// epoch_secs` — for the deterministic dev-cluster tests; it went with
     /// the consensus that needed it.
     pub fn propose_time(&self) -> u64 {
-        let last_time = self.lock().replica.last_time_secs;
+        let last_time = self.reads.published().last_time_secs();
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())
@@ -444,8 +474,7 @@ async fn learn_peer_key(node: &Node, base: &str) -> Option<edet_state::types::Ke
         body.extend_from_slice(&chunk);
     }
     let (height, key, signature) = crate::corridor::parse_attest(&header)?;
-    let chain_id = node.lock().replica.state.chain_id.clone();
-    let digest = crate::attest::attest_digest(&chain_id, height, "GET", "/head", &nonce, &body);
+    let digest = crate::attest::attest_digest(node.reads.chain_id(), height, "GET", "/head", &nonce, &body);
     super::pending::ed25519_verify(&key, &digest, &signature).then_some(key)
 }
 
@@ -552,8 +581,7 @@ pub async fn submit(node: &Arc<Node>, tx: SignedTx) -> Result<(), super::refusal
     let authenticated = if node.cfg.allow_unsigned {
         !tx.signers.is_empty() || crate::block::is_permissionless(&tx.tx)
     } else {
-        let chain_id = node.lock().replica.state.chain_id.clone();
-        tx.is_authenticated(&chain_id)
+        tx.is_authenticated(node.reads.chain_id())
     };
     if !authenticated {
         return Err(super::refusal::ET_SIG_UNVERIFIED);
@@ -653,6 +681,7 @@ pub async fn pending_sign(node: &Arc<Node>, req: PendingSignReq) -> serde_json::
         let Some(digest) = super::pending::request_digest(state, &req) else {
             return serde_json::json!({ "ok": false, "error": "undigestable transaction" });
         };
+        let mut pool = core.reads.pending();
         // A signer with no account may claim a bucket only against an entry a
         // MEMBER already opened naming that exact key — the newcomer co-signing
         // their own first trade — or on a member's INVITATION, in which case
@@ -670,21 +699,21 @@ pub async fn pending_sign(node: &Arc<Node>, req: PendingSignReq) -> serde_json::
         // its signer's bucket (or, for an invitation, the inviter's). A
         // closed digest keeps the refusal `sign` gives it: a declined
         // proposal is not reported as recorded.
-        if let Some(why) = core.pending.closed(&digest, now) {
+        if let Some(why) = pool.closed(&digest, now) {
             return serde_json::json!({ "ok": false, "error": why });
         }
-        if core.pending.holds_signature(&digest, &req.signer) {
+        if pool.holds_signature(&digest, &req.signer) {
             return serde_json::json!({ "ok": true, "completed": false, "already": true });
         }
         let bucket = match party {
-            p @ edet_state::types::Party::Key(_) if !core.pending.awaits(&digest, &p) => {
+            p @ edet_state::types::Party::Key(_) if !pool.awaits(&digest, &p) => {
                 match super::pending::invited_by(&scheme, state, &req, now) {
                     // The inviter's bucket is charged only for an opening the
                     // pool will take: the inviter's own co-signatures spend
                     // the same bucket, and a request the cap then refused
                     // was a free way to empty it (`refuses_invited_open`).
                     Some((inviter, inviter_key)) => {
-                        match core.pending.refuses_invited_open(&digest, &req.signer, inviter, now) {
+                        match pool.refuses_invited_open(&digest, &req.signer, inviter, now) {
                             Some(why) => return serde_json::json!({ "ok": false, "error": why }),
                             None => inviter_key,
                         }
@@ -702,7 +731,7 @@ pub async fn pending_sign(node: &Arc<Node>, req: PendingSignReq) -> serde_json::
         if !core.pending_limiter.allow(&bucket) {
             return serde_json::json!({ "ok": false, "error": "rate limited" });
         }
-        core.pending.sign(&scheme, &core.replica.state, req.clone(), now)
+        pool.sign(&scheme, state, req.clone(), now)
     };
     match outcome {
         SignOutcome::Rejected(reason) => serde_json::json!({ "ok": false, "error": reason }),
@@ -742,8 +771,11 @@ pub async fn pending_decline(node: &Arc<Node>, req: PendingDeclineReq) -> serde_
     let changed = {
         let mut guard = node.lock();
         let core = &mut *guard;
-        core.pending
-            .decline(&scheme, &core.replica.state, digest, &req.signer, &req.signature)
+        let declined = core
+            .reads
+            .pending()
+            .decline(&scheme, &core.replica.state, digest, &req.signer, &req.signature);
+        declined
     };
     if changed {
         broadcast_wire(node, Wire::PendingDecline { req }).await;
@@ -816,7 +848,7 @@ async fn broadcast_wire(node: &Arc<Node>, wire: Wire) {
     }
     let path = wire.path();
     let Ok(body) = serde_json::to_vec(&wire) else { return };
-    let chain_id = node.lock().replica.state.chain_id.clone();
+    let chain_id = node.reads.chain_id();
     let now = super::auth::now_unix_secs();
     let mut public: Option<(&'static str, Vec<u8>)> = None;
     for base in &peers {
@@ -845,7 +877,7 @@ async fn broadcast_wire(node: &Arc<Node>, wire: Wire) {
         };
         let signed = node.gossip_signer.get().and_then(|sign| {
             let to = node.peer_key(base, &slot);
-            super::p2p::sign_post(sign, &chain_id, to.as_ref(), "POST", path, &body, now)
+            super::p2p::sign_post(sign, chain_id, to.as_ref(), "POST", path, &body, now)
         });
         node.note_gossip_mode(signed.is_some());
         let (url, body, headers) = match signed {
@@ -1025,6 +1057,7 @@ mod gossip_bound_tests {
                 amount: 30.0,
                 maturity_epochs: 30,
                 arb: None,
+                offline: None,
             };
             let stx = sign_tx(DEV_CHAIN_ID, tx, counter_nonce(n as u64), 30, &[dev_secret(buyer), dev_secret(seller)])
                 .expect("sign");

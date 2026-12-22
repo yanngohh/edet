@@ -4,8 +4,8 @@
 //! purchase records who stands behind its first purchase (`Seat.stood`), a
 //! field appended to the seat. Frozen here are the `Seat` without it, and the
 //! `Member` and the `State` that hold it; every other type is the next
-//! shape's, unchanged since 17 (`shapes/17.json`, traced off the build that
-//! wrote protocol 19's homes, is what holds them to that).
+//! shape's (`s20`), unchanged since 17 (`shapes/17.json`, traced off the
+//! build that wrote protocol 19's homes, is what holds them to that).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -73,7 +73,7 @@ pub struct Member {
 /// Protocols 17 to 19's state: protocol 20's, holding their `Member`.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct State {
-    pub params: crate::params::Params,
+    pub params: super::s20::Params,
     pub epoch: u64,
     pub members: Journal<MemberId, Member, true>,
     pub next_member: MemberId,
@@ -116,7 +116,7 @@ impl Seat {
 impl Member {
     /// **The member in protocol 20's shape**: every field moved as it is, the
     /// seat converted (`Seat::into_next`).
-    pub fn into_next(self) -> crate::types::Member {
+    pub fn into_next(self) -> super::s20::Member {
         let Member {
             id,
             keys,
@@ -147,7 +147,7 @@ impl Member {
             sold,
             corridor,
         } = self;
-        crate::types::Member {
+        super::s20::Member {
             id,
             keys,
             address,
@@ -184,7 +184,7 @@ impl State {
     /// **The state in protocol 20's shape**: every field moved as it is, each
     /// member converted (`Member::into_next`), so no row has its first
     /// purchase stood behind.
-    pub fn into_next(self) -> crate::State {
+    pub fn into_next(self) -> super::s20::State {
         let State {
             params,
             epoch,
@@ -215,14 +215,12 @@ impl State {
             corridors,
             root_salt,
         } = self;
-        crate::State {
+        super::s20::State {
             params,
             epoch,
             members: members.into_iter().map(|(id, m)| (id, m.into_next())).collect(),
             next_member,
             key_index,
-            claimed: Default::default(),
-            cover: Default::default(),
             edges,
             reserved,
             committed,
@@ -298,9 +296,9 @@ impl From<&crate::types::Member> for Member {
 impl From<&crate::State> for State {
     fn from(s: &crate::State) -> State {
         State {
-            params: s.params.clone(),
+            params: super::s20::Params::from(&s.params),
             epoch: s.epoch,
-            members: s.members.iter().map(|(&id, m)| (id, Member::from(m))).collect(),
+            members: s.members.iter().map(|(&id, m)| (id, Member::from(&**m))).collect(),
             next_member: s.next_member,
             key_index: s.key_index.clone(),
             edges: s.edges.clone(),

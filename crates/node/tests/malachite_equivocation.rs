@@ -44,7 +44,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::time::Duration;
 
 mod common;
 use common::{
@@ -208,7 +207,7 @@ async fn a_validator_run_twice_cannot_split_the_honest_nodes() {
     );
     let twin = spawn_env(&home, &[4], |_| Vec::new(), &[info_logs(), ("EDET_CLOCK_SKEW_SECS", SKEW_SECS.to_string())]);
     let client = common::client();
-    await_health(&client, &[TWICE_CLIENT], Duration::from_secs(90)).await;
+    await_health(&client, &[TWICE_CLIENT]).await;
 
     // Observe the three honest nodes for the whole run, until the copies have
     // signed two votes at enough heights and enough heights are in common.
@@ -414,7 +413,7 @@ async fn conflicting_proposals_from_one_proposer_leave_one_decision() {
         spawn_env(&home, &[PROPOSER], |_| Vec::new(), &[info_logs(), ("EDET_CONFLICTING_PROPOSALS", "1".into())]);
     let mut honest = honest_cluster;
     let client = common::client();
-    await_health(&client, &[CONFLICT_CLIENT], Duration::from_secs(90)).await;
+    await_health(&client, &[CONFLICT_CLIENT]).await;
 
     let mut seen = Seen(vec![Default::default(); HONEST.len()]);
     let both = loop {

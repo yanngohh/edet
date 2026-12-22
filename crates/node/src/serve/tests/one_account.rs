@@ -156,6 +156,7 @@ fn a_retired_keys_signature_is_refused_before_a_token_is_spent() {
         amount,
         maturity_epochs: 30,
         arb: None,
+        offline: None,
     };
     let capacity = TX_BUCKET_CAPACITY as u64;
     for n in 0..capacity + 2 {
@@ -200,8 +201,14 @@ async fn the_pending_pool_refuses_a_retired_keys_signature_and_invitation() {
     // Signed by member 1's first key before its rotation: a three-party
     // entry, so it waits on member 2 too.
     let (node, port) = {
-        let three =
-            Tx::Sale { seller: Party::Member(0), buyer: Party::Member(1), amount: 5.0, maturity_epochs: 30, arb: None };
+        let three = Tx::Sale {
+            seller: Party::Member(0),
+            buyer: Party::Member(1),
+            amount: 5.0,
+            maturity_epochs: 30,
+            arb: None,
+            offline: None,
+        };
         let (node, port) = start_solo(st.clone()).await;
         let client = reqwest::Client::new();
         let required = json!([{ "Member": 0u64 }, { "Member": 1u64 }, { "Member": 2u64 }]);
@@ -223,8 +230,14 @@ async fn the_pending_pool_refuses_a_retired_keys_signature_and_invitation() {
     }
 
     let client = reqwest::Client::new();
-    let tx =
-        Tx::Sale { seller: Party::Member(0), buyer: Party::Member(1), amount: 7.0, maturity_epochs: 30, arb: None };
+    let tx = Tx::Sale {
+        seller: Party::Member(0),
+        buyer: Party::Member(1),
+        amount: 7.0,
+        maturity_epochs: 30,
+        arb: None,
+        offline: None,
+    };
     let required = json!([{ "Member": 0u64 }, { "Member": 1u64 }]);
     let nonce = next_nonce();
     let r = post_json(&client, port, "/pending/sign", &sign_pending(0, &tx, nonce, TEST_NOT_AFTER_EPOCH)).await;
@@ -283,8 +296,14 @@ async fn the_pending_pool_refuses_a_retired_keys_signature_and_invitation() {
     assert_eq!(r["ok"], true, "an invitation naming the origin key, signed by a current one, opens it: {r}");
 
     // A slot naming member 1 by its origin key.
-    let to_origin =
-        Tx::Sale { seller: Party::Key(origin), buyer: Party::Member(0), amount: 3.0, maturity_epochs: 30, arb: None };
+    let to_origin = Tx::Sale {
+        seller: Party::Key(origin),
+        buyer: Party::Member(0),
+        amount: 3.0,
+        maturity_epochs: 30,
+        arb: None,
+        offline: None,
+    };
     let slots = json!([{ "Key": origin }, { "Member": 0u64 }]);
     let nonce = next_nonce();
     let member0 = SigningKey::from_bytes(&dev_secret(0));
@@ -304,4 +323,91 @@ async fn the_pending_pool_refuses_a_retired_keys_signature_and_invitation() {
         (json!(true), json!(true)),
         "a current key fills the slot its origin key names: {r}"
     );
+}
+
+/// **A purchase signed under a pass with a key a later rotation retired is
+/// taken at the ingress.** Member 1 registers guardians 2 and 3 under the
+/// shortest window, is read a pass in epoch 0 and buys from member 0 with no
+/// node answering, signing with the key it holds. Its guardians move it onto
+/// a new key in the same epoch, and the rotation is finalized when the window
+/// runs out. Member 0 then sends the purchase inside its window: the node
+/// takes it, and the ledger books it, member 0 holding the IOU. The same
+/// purchase naming a pass read after the rotation was asked for is refused
+/// (`ET-ADM-005`).
+///
+/// Fails today: the ingress refuses every envelope a retired key signed
+/// (`ET-ADM-005`).
+///
+/// Mutation that bites: drop the offline buyer's exception from the
+/// retired-key screen in `NodeCore::submit`; the purchase is refused
+/// `ET-ADM-005`.
+#[test]
+fn a_purchase_signed_under_a_pass_with_a_key_a_later_rotation_retired_is_taken_at_the_ingress() {
+    let mut core = crate::serve::NodeCore::new(0, dev_genesis(5));
+    core.freeze_limiters();
+    let new = SigningKey::from_bytes(&[0xA2; 32]);
+    let fresh = new.verifying_key().to_bytes();
+    let key = |i: u8| pubkey_of(&dev_secret(i));
+    // One block a day up to `epoch`, as a live chain moves: a longer gap is
+    // a halt, which the ledger does not count.
+    let mut ids = 0u8;
+    let mut step = |st: &mut State, tx: Tx, signers: &[Key], epoch: u64| {
+        while st.epoch < epoch {
+            let next = st.epoch_start(st.epoch + 1) + 60;
+            st.begin_block(next);
+        }
+        ids += 1;
+        let now = st.last_begin_secs;
+        edet_state::apply(st, tx, [ids; 32], epoch + 30, signers, now).expect("applied");
+    };
+    let st = &mut core.replica.state;
+    step(
+        st,
+        Tx::RegisterGuardians { member: 1, guardians: vec![2, 3], threshold: 2, veto_window_epochs: 30 },
+        &[key(1)],
+        0,
+    );
+    let pass_epoch = st.epoch;
+    let top = st.members[&1].count.top();
+    let purchase = Tx::Sale {
+        seller: Party::Member(0),
+        buyer: Party::Member(1),
+        amount: 80.0,
+        maturity_epochs: 30,
+        arb: None,
+        offline: Some(edet_state::types::OfflineTerms {
+            pass_epoch,
+            stretch: edet_state::types::Stretch { lo: top, hi: top },
+        }),
+    };
+    let not_after = pass_epoch + edet_state::count::OFFLINE_WINDOW_EPOCHS;
+    step(st, Tx::RotateRequest { member: 1, new_keys: vec![fresh] }, &[key(2), key(3), fresh], 0);
+    step(st, Tx::RotateFinalize { member: 1 }, &[], 30);
+    assert!(st.is_retired_key(&key(1)), "fixture: the key the buyer signed with is retired");
+
+    let later = match purchase.clone() {
+        Tx::Sale { seller, buyer, amount, maturity_epochs, arb, offline } => Tx::Sale {
+            seller,
+            buyer,
+            amount,
+            maturity_epochs,
+            arb,
+            offline: offline.map(|o| edet_state::types::OfflineTerms { pass_epoch: pass_epoch + 1, ..o }),
+        },
+        other => other,
+    };
+    let stx = sign_tx(DEV_CHAIN_ID, later, next_nonce(), not_after, &[dev_secret(1), dev_secret(0)]).expect("sign");
+    assert_eq!(
+        core.submit(stx),
+        Err(edet_state::errors::ET_ADM_RETIRED_KEY),
+        "under a pass read after the rotation was asked for, the key signs nothing"
+    );
+    let stx = sign_tx(DEV_CHAIN_ID, purchase.clone(), next_nonce(), not_after, &[dev_secret(1), dev_secret(0)])
+        .expect("sign");
+    assert_eq!(core.submit(stx), Ok(()), "the node takes it");
+    let mut after = core.replica.state.clone();
+    let row = after.next_contract;
+    let now = after.last_begin_secs;
+    assert_eq!(edet_state::apply(&mut after, purchase, [0xEE; 32], not_after, &[key(1), key(0)], now), Ok(()));
+    assert_eq!((after.contracts[&row].debtor, after.contracts[&row].creditor), (1, 0), "member 0 holds the IOU");
 }

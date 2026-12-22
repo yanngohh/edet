@@ -240,7 +240,8 @@ pub(super) const MAX_DECIDED_VALUES_PER_ANSWER: u64 = 64;
 /// `height`, which every peer verifies that validator's votes there against.
 /// Answered for the next height only, the one consensus is deciding: a key
 /// for any other height would be a guess, and `None` signs nothing an
-/// attestation could be read by (`KeyRing::attest`).
+/// attestation could be read by (`KeyRing::attest`). What a start publishes
+/// to the key ring; each commit publishes the next from the set it leaves.
 pub(crate) fn consensus_key_at(replica: &Replica, own: EdetAddress, height: u64) -> Option<edet_state::types::Key> {
     if height != replica.height + 1 {
         return None;

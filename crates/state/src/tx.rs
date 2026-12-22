@@ -64,7 +64,11 @@ pub enum Tx {
         #[serde(with = "crate::types::sig64")]
         proof: [u8; 64],
     },
-    /// Voluntary exit: valid once all obligations and bonds are cleared.
+    /// **Voluntary exit, in two acts** (`apply::exit`): the first asks to
+    /// leave and records when the exit falls due (`Member.exit_at`); the
+    /// second, at or past it, leaves once every obligation and bond is
+    /// cleared. One variant for both, so the wire keeps its shape: what an
+    /// `Exit` does is read off whether an exit is pending.
     Exit {
         member: MemberId,
     },
@@ -103,12 +107,23 @@ pub enum Tx {
     ///
     /// Consented arbitration terms, when present, are pinned on the row this
     /// purchase writes, immutable after: the buyer's remedy for non-delivery.
+    ///
+    /// **A purchase made with no node answering carries its offline terms**
+    /// (`offline`, `OfflineTerms`): the epoch of the pass its seller read and
+    /// the stretch of the buyer's count it claims. Inside its cover window it
+    /// draws cover in the order of its buyer's count: none past the
+    /// stretch's length, and none of what the buyer's earlier offline
+    /// promises, not yet ordered, may still need; past it, it is booked as an
+    /// IOU with no cover (`sale::count`). `None`, the purchase made with a
+    /// node answering, draws cover as any purchase does. Appended after
+    /// `arb`, so the encoding of every field before it is unchanged.
     Sale {
         seller: Party,
         buyer: Party,
         amount: f64,
         maturity_epochs: u64,
         arb: Option<ArbTermsWire>,
+        offline: Option<OfflineTerms>,
     },
 
     // ------------------------------------------------------- seed members
@@ -314,6 +329,15 @@ pub enum Tx {
         n: u64,
         evidence: Evidence,
     },
+
+    // ------------------------------------------------------------- lifecycle
+    /// **Call off a pending exit** (`apply::stay`): the member stays, as if
+    /// it had never asked to leave. Refused where no exit is pending. Bonded,
+    /// since the request it undoes is free. Appended after `CorridorForward`,
+    /// so no earlier variant moves in the consensus encoding.
+    Stay {
+        member: MemberId,
+    },
 }
 
 impl Tx {
@@ -346,6 +370,7 @@ impl Tx {
             amount,
             maturity_epochs: 0,
             arb: None,
+            offline: None,
         }
     }
 
@@ -382,12 +407,13 @@ impl Tx {
             | Tx::CorridorSettle { partner: _, evidence: _ }
             | Tx::CorridorSetUpdate { partner: _, evidence: _ }
             | Tx::CorridorPartnerUnit { partner: _, evidence: _ }
-            | Tx::CorridorForward { partner: _, n: _, evidence: _ } => true,
+            | Tx::CorridorForward { partner: _, n: _, evidence: _ }
+            | Tx::Stay { member: _ } => true,
             Tx::CorridorSend { sender: _, partner: _, beneficiary: _, amount, maturity_epochs: _, route: _ } => {
                 amount.is_finite()
             }
             Tx::ListBeneficiaries { supporter: _, entries } => entries.iter().all(|(_, share)| share.is_finite()),
-            Tx::Sale { seller: _, buyer: _, amount, maturity_epochs: _, arb } => {
+            Tx::Sale { seller: _, buyer: _, amount, maturity_epochs: _, arb, offline: _ } => {
                 amount.is_finite()
                     && arb.as_ref().is_none_or(
                         |ArbTermsWire { arbiters: _, quorum: _, window_epochs: _, award_cap }| award_cap.is_finite(),

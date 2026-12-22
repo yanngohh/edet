@@ -9,10 +9,11 @@
 //! rule has to run to read it, and the blocks above the halt are this build's.
 //!
 //! **A retired shape is frozen as its build wrote it**, each in a module of
-//! its own (`s16`, `s17`): a copy of every type the next shape changed, and of
-//! every type that holds one up to `State`, the rest the next shape's own. Its
-//! descriptor, traced off the real build of that stamp, is pinned beside the
-//! crate (`shapes/16.json`, `shapes/17.json`), and `tests/shape.rs` holds the
+//! its own (`s16`, `s17`, `s20`): a copy of every type the next shape changed,
+//! and of every type that holds one up to `State`, the rest the next shape's
+//! own. Its descriptor, traced off the real build of that stamp, is pinned
+//! beside the crate (`shapes/16.json`, `shapes/17.json`, `shapes/20.json`),
+//! and `tests/shape.rs` holds the
 //! frozen types to it, so a frozen module reads every byte its build wrote
 //! and reads it the same way; the current shape's descriptor is pinned there
 //! too (`just shape-pin`), so a change of shape that nobody froze and
@@ -28,12 +29,13 @@ use crate::State;
 
 pub mod s16;
 pub mod s17;
+pub mod s20;
 
 /// **The retired shapes this build converts**, oldest first, each named by
 /// the first protocol stamp that wrote it; each holds every stamp from it to
 /// the next. A home of a shape older than the first is re-founded: a new
 /// genesis, as before any converter existed.
-pub const RETIRED: &[u32] = &[16, 17];
+pub const RETIRED: &[u32] = &[16, 17, 20];
 
 /// **The shape a home stamped `protocol` holds**: this build's for every stamp
 /// at or past `STATE_SHAPE_STAMP` (a later stamp's home is read as this
@@ -54,8 +56,9 @@ pub fn shape_of(protocol: u32) -> Option<u32> {
 pub fn read(shape: u32, payload: &[u8]) -> Result<State, CodecError> {
     match shape {
         STATE_SHAPE_STAMP => codec::decode(payload),
-        16 => Ok(codec::decode::<s16::State>(payload)?.into_next().into_next()),
-        17 => Ok(codec::decode::<s17::State>(payload)?.into_next()),
+        16 => Ok(codec::decode::<s16::State>(payload)?.into_next().into_next().into_next()),
+        17 => Ok(codec::decode::<s17::State>(payload)?.into_next().into_next()),
+        20 => Ok(codec::decode::<s20::State>(payload)?.into_next()),
         _ => Err(CodecError(format!(
             "no converter reads the state shape of protocol {shape}: this build reads the shape of protocol \
              {STATE_SHAPE_STAMP} and converts from protocol {} on",
@@ -76,7 +79,9 @@ mod tests {
         assert_eq!(shape_of(16), Some(16));
         assert_eq!(shape_of(17), Some(17));
         assert_eq!(shape_of(19), Some(17), "a shape holds every stamp from it to the next");
-        assert_eq!(shape_of(20), Some(STATE_SHAPE_STAMP));
+        assert_eq!(shape_of(20), Some(20));
+        assert_eq!(shape_of(24), Some(20));
+        assert_eq!(shape_of(25), Some(STATE_SHAPE_STAMP));
         assert_eq!(shape_of(codec::PROTOCOL_VERSION), Some(STATE_SHAPE_STAMP));
         assert_eq!(shape_of(codec::PROTOCOL_VERSION + 1), Some(STATE_SHAPE_STAMP));
         assert!(RETIRED.windows(2).all(|w| w[0] < w[1]), "oldest first");

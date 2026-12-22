@@ -286,6 +286,16 @@ fn prune_closed_rows(state: &mut State) {
 /// nobody's standing is what the floor says it is. A reserved arc names its
 /// ends because invariant 4 holds the arc to its reservation, so dropping it
 /// would halt every node at this sweep.
+///
+/// **An active row found empty waits as an exit does.** The sweep that first
+/// finds it empty marks it (`Member.empty_since`), and no pass is issued to
+/// a marked row; it is retired at the first sweep at least
+/// `sale::count::EXIT_DELAY_EPOCHS` later that still finds it empty, so a
+/// purchase made under a pass read before the mark, with no node answering,
+/// finds its buyer and its seller still seated. A row found named
+/// or holding something again loses its mark, and its next mark waits again.
+/// A row that has left is retired at the first sweep that finds it empty: its
+/// exit waited already, and no pass is issued to it.
 pub(super) fn retire_empty_rows(state: &mut State) {
     let epoch = state.epoch;
     // **The rows the sweep could retire, read first**: every test a row meets
@@ -323,9 +333,50 @@ pub(super) fn retire_empty_rows(state: &mut State) {
         })
         .map(|m| m.id)
         .collect();
-    if candidates.is_empty() {
+    let marked: Vec<MemberId> = state
+        .members
+        .values()
+        .filter(|m| m.empty_since.is_some())
+        .map(|m| m.id)
+        .collect();
+    if candidates.is_empty() && marked.is_empty() {
         return;
     }
+    let (named, mut faint) =
+        if candidates.is_empty() { (BTreeSet::new(), BTreeMap::new()) } else { named_rows(state, &candidates) };
+    let empty: BTreeSet<MemberId> = candidates.into_iter().filter(|id| !named.contains(id)).collect();
+    // A mark stands only on a row every sweep since has found empty.
+    for id in marked {
+        if !empty.contains(&id) {
+            if let Ok(m) = member_mut(state, id) {
+                m.empty_since = None;
+            }
+        }
+    }
+    for id in empty {
+        let Some(m) = state.members.get(&id) else { continue };
+        let due = match (m.status, m.empty_since) {
+            (MemberStatus::Exited, _) => true,
+            (_, Some(at)) => epoch >= horizon(at, crate::sale::count::EXIT_DELAY_EPOCHS),
+            (_, None) => {
+                if let Ok(m) = member_mut(state, id) {
+                    m.empty_since = Some(epoch);
+                }
+                false
+            }
+        };
+        if due {
+            let stakes = faint.remove(&id).unwrap_or_default();
+            retire_row(state, id, &stakes);
+        }
+    }
+}
+
+/// **The candidates something still names**, and the stakes under the floor
+/// touching each, which a retired row takes out of the graph with it, in the
+/// graph's own order (`retire_empty_rows`).
+#[allow(clippy::type_complexity)]
+fn named_rows(state: &State, candidates: &[MemberId]) -> (BTreeSet<MemberId>, BTreeMap<MemberId, Vec<(usize, usize)>>) {
     let floor = State::to_minor(state.params.v_base * crate::bond::ESTABLISHED_FRACTION);
     let names =
         |state: &State, key: &(usize, usize), w: u64| w >= floor || state.reserved.get(key).is_some_and(|&r| r > 0);
@@ -339,7 +390,7 @@ pub(super) fn retire_empty_rows(state: &mut State) {
         // stake while it is fresh (an entry naming no stake is skipped). A
         // candidate is named by a stake as the whole walk names it, and its
         // faint stakes are the whole walk's, in the same order.
-        for &id in &candidates {
+        for &id in candidates {
             let at = id as usize;
             let mut touching: Vec<((usize, usize), u64)> = state
                 .edges
@@ -422,13 +473,7 @@ pub(super) fn retire_empty_rows(state: &mut State) {
             }
         }
     }
-    for id in candidates {
-        if named.contains(&id) {
-            continue;
-        }
-        let stakes = faint.remove(&id).unwrap_or_default();
-        retire_row(state, id, &stakes);
-    }
+    (named, faint)
 }
 
 /// Retire one row: unwind its support listings both ways as `exit` does, drop

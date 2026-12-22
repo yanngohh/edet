@@ -21,11 +21,11 @@
     import ConfirmMark from '../../components/ConfirmMark.svelte';
     import { confirmMember, type Confirmation } from '../../lib/confirm';
     import NumericInput from '../../common/NumericInput.svelte';
-    import { contractsList, myMember as ownRecord, networkView, pendingView } from '../../lib/node';
+    import { contractsList, membersList, myMember as ownRecord, networkView, pendingView } from '../../lib/node';
     import { currentActorId } from '../../lib/actors';
     import { tx, type ContractView } from '../../lib/api';
     import { panelDuties as dutiesOf } from '../../lib/arbitration';
-    import { canExtend, extensionWaiting } from '../../lib/extend';
+    import { canExtend, counterpartyOf, extensionWaiting } from '../../lib/extend';
     import { send } from '../../lib/submit';
     import { parseNumber } from '../../common/functions';
     import { errorStore } from '../../common/errorStore';
@@ -39,6 +39,11 @@
     let busy = false;
 
     $: me = $currentActorId;
+    /** The other party's status as the member list serves it. */
+    $: statusOf = (c: ContractView) => {
+        const other = counterpartyOf(c, me);
+        return other === null ? undefined : $membersList.find((m) => m.id === other)?.status;
+    };
     $: epoch = $networkView?.epoch ?? 0;
     /** The ledger's day, once it has answered: an extension is bounded by it. */
     $: today = $networkView?.epoch;
@@ -130,11 +135,11 @@
                             })}
                         </Explain>
                     {/if}
-                    {#if today !== undefined && canExtend(c, me, today) && extensionWaiting(c, requests)}
+                    {#if today !== undefined && canExtend(c, me, today, statusOf(c)) && extensionWaiting(c, requests)}
                         <p class="extend-waiting">
                             {$_('extend.waiting', { default: 'An extension is waiting for a signature.' })}
                         </p>
-                    {:else if today !== undefined && canExtend(c, me, today)}
+                    {:else if today !== undefined && canExtend(c, me, today, statusOf(c))}
                         <div class="actions">
                             <Button variant="outlined" onclick={() => (extending = c.id)}>
                                 <Label>{$_('extend.action', { default: 'Extend' })}</Label>

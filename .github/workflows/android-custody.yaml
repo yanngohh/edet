@@ -54,7 +54,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@7e38f4b43b4db5c8dd498af069a4f6196df1d067 # master
         with:
-          toolchain: 1.90.0
+          toolchain: 1.100.1
 
       # The same Gradle the app project's wrapper pins; the custody root has no
       # wrapper of its own, so a binary jar stays out of the tree.
@@ -113,7 +113,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@7e38f4b43b4db5c8dd498af069a4f6196df1d067 # master
         with:
-          toolchain: 1.90.0
+          toolchain: 1.100.1
 
       - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
         with:
@@ -144,7 +144,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@7e38f4b43b4db5c8dd498af069a4f6196df1d067 # master
         with:
-          toolchain: 1.90.0
+          toolchain: 1.100.1
       # Caches `~/.cargo/bin` as well, so `tauri-cli` is compiled once.
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
 

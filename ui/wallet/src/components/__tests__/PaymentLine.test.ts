@@ -374,3 +374,41 @@ describe('PaymentLine, what the netting leaves owed to the community', () => {
         );
     });
 });
+
+/**
+ * **"The rest" only where something stands above it**: a seller who cannot
+ * see the buyer's negative debt is told the amount comes from it first, as
+ * "the rest" after what nets and as the amount itself where nothing nets.
+ *
+ * Mutation that bites: render `payment.balanceUnknown` whatever nets, and the
+ * second case fails.
+ */
+describe('PaymentLine, to a seller who cannot see the negative debt', () => {
+    const unseen = (owedByIou: number) =>
+        paymentLine({
+            amount: 4,
+            owedByIou,
+            balance: null,
+            capacity: 4,
+            rounded: true,
+            maturityEpochs: 30,
+            coverHorizon: 365,
+            dust: 0.01,
+        });
+    const items = (l: ReturnType<typeof unseen>) =>
+        [...render(PaymentLine, { props: { line: l, direction: 'sell', sellerName: 'you', buyerName: 'Bo' } }).container.querySelectorAll('li')].map(
+            (li) => li.textContent?.trim(),
+        );
+
+    it('calls it the rest under what nets', () => {
+        const said = items(unseen(1));
+        expect(said[0]).toBe('1.00 pays down what you owe Bo, earliest due first.');
+        expect(said[1]).toBe("The rest, 3.00, comes first from Bo's negative debt, as far as it reaches; this screen does not show their negative debt.");
+    });
+
+    it('names the amount where nothing nets', () => {
+        const said = items(unseen(0));
+        expect(said[0]).toBe("4.00 comes first from Bo's negative debt, as far as it reaches; this screen does not show their negative debt.");
+        expect(said.join(' ')).not.toContain('The rest');
+    });
+});

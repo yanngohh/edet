@@ -42,7 +42,7 @@ fn the_governor_admits_up_to_its_limit_and_settles_to_what_was_counted() {
     // Room for twenty more goes at once; the settled figure is what counts.
     let started = std::time::Instant::now();
     g.admit(20);
-    assert!(started.elapsed() < std::time::Duration::from_secs(1));
+    assert!(started.elapsed() < Governor::MINUTE, "it went at once: a call with no room waits the minute out");
     assert_eq!(g.in_flight(), 100);
     g.settle(b, 0);
     assert_eq!(g.in_flight(), 70);
@@ -60,7 +60,7 @@ fn a_call_bigger_than_the_limit_goes_when_the_window_is_empty() {
     };
     let started = std::time::Instant::now();
     g.admit(50);
-    assert!(started.elapsed() < std::time::Duration::from_secs(1));
+    assert!(started.elapsed() < Governor::MINUTE, "it went at once: a call with no room waits the minute out");
     assert_eq!(g.in_flight(), 50);
 }
 

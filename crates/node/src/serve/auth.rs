@@ -33,7 +33,7 @@
 //! not verify alike, spends the source's. The signature is checked before the
 //! charge, so what is checked is paid for first: out of the source's read
 //! tokens when it has them, else out of a small allowance of failed checks
-//! (`NodeCore::claim_gate`), and a check that verifies spends neither.
+//! (`ReadSide::claim_gate`), and a check that verifies spends neither.
 //!
 //! Every read checks the signature against the member's keyset as it stands,
 //! so a key a rotation removed stops reading at the next request. Suspension
@@ -140,7 +140,7 @@ pub const VIEWER_DOMAIN: &str = "edet-view-v5";
 /// draft it asks about. Bound to the method and target alone, a hop on the
 /// plain-HTTP path could put another draft under a credential it captured,
 /// spending the dry run and the token it takes from the party's bucket
-/// (`NodeCore::allow_dry_run`) on the swapped draft, and the honest original
+/// (`ReadSide::allow_dry_run`) on the swapped draft, and the honest original
 /// would then be answered `Replayed`. The digest is of what arrived, not
 /// of what a sealed body opens to (`http::SealedJson`): the wire bytes are
 /// what a hop can rewrite, the envelope they carry fixes what it opens to, and
@@ -315,13 +315,14 @@ fn hex_decode(s: &str) -> Option<Vec<u8>> {
 /// A credential as its headers carry it: parsed, inside its window, and not
 /// yet verified.
 ///
-/// **Checked in three steps so the curve work runs off the node lock**, the
-/// lock every commit needs: what the signature is checked against is read off
-/// the ledger under the lock (`facts`), the signature is verified with no lock
-/// held (`verify`), and the key it verified under is attributed and the
-/// credential spent under the lock again (`Verified::admit`). An id-addressed
-/// credential tries every key its member holds, up to eight curve operations a
-/// read, and none of them holds a block behind it.
+/// **Checked in three steps, none under the node lock**, the lock every
+/// commit needs: what the signature is checked against is read off the ledger
+/// the last commit published (`facts`), the signature is verified with no lock
+/// held (`verify`), and the key it verified under is attributed on that ledger
+/// and the credential spent in the replay window, behind its own lock
+/// (`Verified::admit`, `ReadSide::seen`). An id-addressed credential tries
+/// every key its member holds, up to eight curve operations a read, and none
+/// of them holds a block behind it.
 pub(crate) struct Credential {
     sig: Signature,
     ts: u64,
@@ -339,7 +340,7 @@ enum Claim {
     Member(MemberId),
 }
 
-/// What a credential is checked against, read under the lock: the chain the
+/// What a credential is checked against, read off the ledger: the chain the
 /// message names and the keys its claim may have signed with.
 pub(crate) struct Facts {
     chain_id: String,
@@ -503,8 +504,8 @@ impl Verified {
         }
     }
 
-    /// Spend the credential in `holder`'s share, under the lock, after the
-    /// caller attributed it.
+    /// Spend the credential in `holder`'s share, in the replay window, after
+    /// the caller attributed it.
     fn spend(
         &self,
         seen: &mut super::replay::SeenSignatures,
@@ -518,12 +519,11 @@ impl Verified {
         }
     }
 
-    /// Name the caller and spend the credential, under the lock.
+    /// Name the caller and spend the credential.
     ///
     /// A key-addressed proof is attributed now, after it verified. An
-    /// id-addressed one is held to the member's keyset as it stands NOW, so a
-    /// key a rotation removed between the two steps reads as a bad signature,
-    /// as it would have a moment later. **A key-addressed proof under a key a
+    /// id-addressed one is held to the member's keyset in `state`, so a key a
+    /// rotation removed reads as a bad signature. **A key-addressed proof under a key a
     /// rotation retired reads the same**: the key still names its account
     /// (`Member.retired_keys`, kept in the key index) and signs nothing, so
     /// it is neither the member nor a stranger with no row.
@@ -559,8 +559,8 @@ impl Verified {
 /// and the specific key (of that member's current keyset) whose signature
 /// verified, or the reason verification failed. The three steps of
 /// [`Credential`] in a row, for a caller holding the state already; the
-/// extractors take them one at a time, around the node lock
-/// (`authenticate`).
+/// extractors take them one at a time, on the ledger the last commit
+/// published (`authenticate`).
 ///
 /// Two ways to name the caller, both proving the same thing — possession of
 /// a key the ledger attributes to a member — and both signing the identical
@@ -597,8 +597,10 @@ pub(crate) fn verify_signed_headers(
         .admit(state, seen, now_secs)
 }
 
-/// The extractors' check, holding the node lock only to read what the
-/// signature is checked against and to spend it — never while it verifies.
+/// The extractors' check, with no node lock: the signature is checked against
+/// the ledger the last commit published (`Node::read_base`) and spent in the
+/// replay window behind its own lock (`ReadSide::seen`), never while it
+/// verifies.
 ///
 /// Over the digest `http::bind_body` left in the extensions. A request whose
 /// body no layer read has nothing its credential can be checked over, and is
@@ -612,11 +614,10 @@ fn authenticate(node: &Node, parts: &Parts, now_secs: u64) -> Result<(MemberId, 
     let credential = Credential::parse(&parts.headers, now_secs)?;
     credential.check_node(node.holds_key.get())?;
     let BodyDigest(body) = *parts.extensions.get::<BodyDigest>().ok_or(ViewerAuthError::BadSignature)?;
-    let facts = credential.facts(&node.lock().replica.state)?;
+    let base = node.read_base();
+    let facts = credential.facts(base.state())?;
     let verified = credential.verify(&facts, parts.method.as_str(), request_target(&parts.uri), &body)?;
-    let mut guard = node.lock();
-    let core = &mut *guard;
-    verified.admit(&core.replica.state, &mut core.seen, now_secs)
+    verified.admit(base.state(), &mut node.reads.seen(), now_secs)
 }
 
 /// **What the credential of a request came to**, put in its extensions by the
@@ -648,7 +649,7 @@ pub(crate) enum Billed {
 /// credential for the extractor (`Authenticated`).
 ///
 /// A credential that verifies is the member's: the read spends that member's
-/// bucket (`NodeCore::allow_member_read_cost`) wherever it comes from, so
+/// bucket (`ReadSide::allow_member_read_cost`) wherever it comes from, so
 /// members behind one address are not one party, and traffic nobody signed
 /// from that address spends the address's bucket and none of theirs. One that
 /// does not verify (a signature that fails, a key no member holds, a
@@ -659,7 +660,7 @@ pub(crate) enum Billed {
 /// **The check is paid for before it is made, and bounded per address.** Naming
 /// a member is free and verifying is a curve operation, up to eight for an id
 /// that holds that many keys, so a claim is checked only where its source can
-/// bear it (`NodeCore::claim_gate`): out of the source's own read tokens, which
+/// bear it (`ReadSide::claim_gate`): out of the source's own read tokens, which
 /// a claim that fails is charged like any read, or, once those are spent, out of
 /// a small allowance only a claim that FAILS takes from. A claim that verifies
 /// spends none of either from the source, so a flood of anonymous reads from an
@@ -674,6 +675,10 @@ pub(crate) enum Billed {
 /// The credential is spent only after the member's bucket took the charge, so
 /// a read refused at a spent bucket leaves it good, and a charge is handed back
 /// if the credential then turns out spent.
+///
+/// **No node lock is taken**: the key is attributed on the ledger the last
+/// commit published (`Node::read_base`), and the budgets and the replay window
+/// are the read side's (`ReadSide`), each held for its lookup alone.
 pub(crate) fn bill_signed_read(
     node: &Node,
     req: &mut axum::extract::Request,
@@ -686,51 +691,44 @@ pub(crate) fn bill_signed_read(
     if credential.check_node(node.holds_key.get()).is_err() {
         return Billed::Source;
     }
-    let (facts, gate) = {
-        let mut guard = node.lock();
-        let core = &mut *guard;
-        if core.seen.holds(&credential.sig.to_bytes()) {
-            return Billed::Source;
-        }
-        let Ok(facts) = credential.facts(&core.replica.state) else { return Billed::Source };
-        (facts, core.claim_gate(source))
-    };
+    if node.reads.seen().holds(&credential.sig.to_bytes()) {
+        return Billed::Source;
+    }
+    let base = node.read_base();
+    let state = base.state();
+    let Ok(facts) = credential.facts(state) else { return Billed::Source };
+    let gate = node.reads.claim_gate(source);
     if gate == ClaimGate::Shut {
         return Billed::Source;
     }
     #[cfg(test)]
-    {
-        node.lock().claims_verified += 1;
-    }
+    node.reads.claim_verified();
     let verified = credential.verify(&facts, req.method().as_str(), request_target(req.uri()), body);
     let failed = |req: &mut axum::extract::Request, why: ViewerAuthError| {
         if gate == ClaimGate::OnAllowance {
-            node.lock().spend_claim_allowance(source);
+            node.reads.spend_claim_allowance(source);
         }
         req.extensions_mut().insert(Authenticated(Err(why)));
         Billed::Source
     };
     let Ok(verified) = verified else { return failed(req, ViewerAuthError::BadSignature) };
-    let mut guard = node.lock();
-    let core = &mut *guard;
-    let Ok((member, _)) = verified.attribute(&core.replica.state) else {
+    let Ok((member, _)) = verified.attribute(state) else {
         // A key no member holds, or one a rotation retired: nobody's, whatever
         // it verified under, so the source pays. Spent as the extractor would.
-        let settled = verified.admit(&core.replica.state, &mut core.seen, now);
-        drop(guard);
+        let settled = verified.admit(state, &mut node.reads.seen(), now);
         return failed(req, settled.err().unwrap_or(ViewerAuthError::BadSignature));
     };
-    if !core.allow_member_read_cost(member, cost) {
+    if !node.reads.allow_member_read_cost(member, cost) {
         return Billed::MemberDry;
     }
-    match verified.admit(&core.replica.state, &mut core.seen, now) {
+    let admitted = verified.admit(state, &mut node.reads.seen(), now);
+    match admitted {
         Ok(admitted) => {
             req.extensions_mut().insert(Authenticated(Ok(admitted)));
             Billed::Member
         }
         Err(why) => {
-            core.refund_member_read(member, cost);
-            drop(guard);
+            node.reads.refund_member_read(member, cost);
             failed(req, why)
         }
     }
@@ -860,8 +858,9 @@ impl FromRequestParts<Arc<Node>> for ViewerParty {
 /// signed read is (`SealTo`). A key of a set a set update replaced is
 /// such a party, and a stranger's.
 ///
-/// The signature is verified with no lock held and the credential spent under
-/// it, as `Viewer`'s, a partner's in a share of its own (`Holder::Partner`).
+/// The signature is verified with no lock held and the credential spent in
+/// the replay window, as `Viewer`'s, a partner's in a share of its own
+/// (`Holder::Partner`).
 pub(crate) enum CorridorReader {
     /// No credential.
     Anonymous,
@@ -926,13 +925,13 @@ pub(crate) fn is_partner_duty(path: &str) -> bool {
 /// unit),
 /// whose signature verifies over the request as it is (an empty body), and
 /// which nobody has spent. The read is then charged to that key's bucket
-/// (`NodeCore::allow_partner_cost`), not to the source's; anything short of
+/// (`ReadSide::allow_partner_cost`), not to the source's; anything short of
 /// that is charged to the source like any read, and the extractor
 /// (`CorridorReader`) still verifies and spends the credential.
 ///
 /// **Naming a key is free, so checking the claim is paid for.** The recorded
 /// keys are public, and the signature is one curve operation, so a claim is
-/// checked only where its source can bear it (`NodeCore::claim_gate`): out
+/// checked only where its source can bear it (`ReadSide::claim_gate`): out
 /// of the source's own read tokens, which a claim that fails is charged
 /// like any read, or, once those are spent, out of a small allowance only a
 /// claim that FAILS takes from. A claim that verifies takes nothing from the
@@ -951,28 +950,23 @@ pub(crate) fn corridor_partner(node: &Node, req: &axum::extract::Request, source
     let Claim::Key(key) = credential.claim else { return None };
     let path = req.uri().path();
     let read = partner_read(path)?;
-    let (facts, gate) = {
-        let mut guard = node.lock();
-        let core = &mut *guard;
-        let records = |c: &edet_state::types::Corridor| c.partner_set.iter().any(|(k, _)| *k == key);
-        let corridors = &core.replica.state.corridors;
-        let recorded = match read {
-            PartnerRead::Corridor(partner) => corridors.get(partner).is_some_and(records),
-            PartnerRead::Any => corridors.values().any(records),
-        };
-        if !recorded || core.seen.holds(&credential.sig.to_bytes()) {
-            return None;
-        }
-        let facts = credential.facts(&core.replica.state).ok()?;
-        (facts, core.claim_gate(source))
+    let base = node.read_base();
+    let state = base.state();
+    let records = |c: &edet_state::types::Corridor| c.partner_set.iter().any(|(k, _)| *k == key);
+    let recorded = match read {
+        PartnerRead::Corridor(partner) => state.corridors.get(partner).is_some_and(records),
+        PartnerRead::Any => state.corridors.values().any(records),
     };
+    if !recorded || node.reads.seen().holds(&credential.sig.to_bytes()) {
+        return None;
+    }
+    let facts = credential.facts(state).ok()?;
+    let gate = node.reads.claim_gate(source);
     if gate == ClaimGate::Shut {
         return None;
     }
     #[cfg(test)]
-    {
-        node.lock().claims_verified += 1;
-    }
+    node.reads.claim_verified();
     let verified = credential.verify(&facts, req.method().as_str(), request_target(req.uri()), &body_digest(b""));
     if let Ok(verified) = verified {
         // A page's credential is spent by its extractor (`CorridorReader`); a
@@ -980,13 +974,13 @@ pub(crate) fn corridor_partner(node: &Node, req: &axum::extract::Request, source
         // or a captured one would charge the partner's bucket again.
         if is_partner_duty(path) {
             verified
-                .spend(&mut node.lock().seen, Holder::Partner(key), now_unix_secs())
+                .spend(&mut node.reads.seen(), Holder::Partner(key), now_unix_secs())
                 .ok()?;
         }
         return Some(key);
     }
     if gate == ClaimGate::OnAllowance {
-        node.lock().spend_claim_allowance(source);
+        node.reads.spend_claim_allowance(source);
     }
     None
 }
@@ -1003,26 +997,25 @@ impl FromRequestParts<Arc<Node>> for CorridorReader {
         let credential = Credential::parse(&parts.headers, now)?;
         credential.check_node(node.holds_key.get())?;
         let BodyDigest(body) = *parts.extensions.get::<BodyDigest>().ok_or(ViewerAuthError::BadSignature)?;
-        let facts = credential.facts(&node.lock().replica.state)?;
+        let base = node.read_base();
+        let state = base.state();
+        let facts = credential.facts(state)?;
         let verified = credential.verify(&facts, parts.method.as_str(), request_target(&parts.uri), &body)?;
         let partner = corridor_named(parts.uri.path());
-        let reader = {
-            let mut guard = node.lock();
-            let core = &mut *guard;
-            let recorded = verified.named_key().filter(|key| {
-                partner
-                    .and_then(|p| core.replica.state.corridors.get(p))
-                    .is_some_and(|c| c.partner_set.iter().any(|(k, _)| k == key))
-            });
-            if let Some(key) = recorded {
-                verified.spend(&mut core.seen, Holder::Partner(key), now)?;
-                return Ok(CorridorReader::Partner);
-            }
-            match verified.admit(&core.replica.state, &mut core.seen, now) {
-                Ok((id, key)) => CorridorReader::Party { member: Some(id), key },
-                Err(ViewerAuthError::UnattributedKey(key)) => CorridorReader::Party { member: None, key },
-                Err(e) => return Err(e),
-            }
+        let recorded = verified.named_key().filter(|key| {
+            partner
+                .and_then(|p| state.corridors.get(p))
+                .is_some_and(|c| c.partner_set.iter().any(|(k, _)| k == key))
+        });
+        if let Some(key) = recorded {
+            verified.spend(&mut node.reads.seen(), Holder::Partner(key), now)?;
+            return Ok(CorridorReader::Partner);
+        }
+        let admitted = verified.admit(state, &mut node.reads.seen(), now);
+        let reader = match admitted {
+            Ok((id, key)) => CorridorReader::Party { member: Some(id), key },
+            Err(ViewerAuthError::UnattributedKey(key)) => CorridorReader::Party { member: None, key },
+            Err(e) => return Err(e),
         };
         if let CorridorReader::Party { key, .. } = &reader {
             SealTo::name(parts, *key);

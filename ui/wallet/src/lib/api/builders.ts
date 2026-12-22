@@ -152,8 +152,15 @@ export const tx = {
     forfeitBonds(member: number): TxPlan {
         return { tx: { ForfeitBonds: { member } }, signers: [] };
     },
+    /** **Leaving, in two acts** (`apply::exit`): the first asks to leave and
+     *  dates it `EXIT_DELAY_EPOCHS` ahead; the second, once that day has come,
+     *  leaves. The same transaction both times: the ledger tells them apart. */
     exit(member: number): TxPlan {
         return { tx: { Exit: { member } }, signers: [asMember(member)] };
+    },
+    /** **Calls off an exit asked for and not yet taken** (`apply::stay`). Bonded. */
+    stay(member: number): TxPlan {
+        return { tx: { Stay: { member } }, signers: [asMember(member)] };
     },
 
     // Guardians / key rotation

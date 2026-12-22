@@ -4,9 +4,10 @@
 //! A member who leaves takes their origination with them and leaves their
 //! stake edges where they are: standing is what OTHER people put behind this
 //! account, so an exit cannot withdraw it, and the edges decay on the common
-//! schedule like everybody else's. `Exit` succeeds at most once, and a
-//! Suspended member may still call it — winding down under sanction is the
-//! recovery path, not a privilege the sanction removes.
+//! schedule like everybody else's. An exit is two acts: the first `Exit`
+//! asks, the second leaves once the wait has run (`apply::exit`), and each
+//! succeeds once. A Suspended member may still call it — winding down under
+//! sanction is the recovery path, not a privilege the sanction removes.
 
 use edet_state::types::*;
 
@@ -137,7 +138,12 @@ impl Strategy for Exiter {
         if view.st.seed_members.contains_key(&me) {
             out.push(Intent::Declare { seed_minor: 0 });
         }
-        out.push(Intent::Exit);
+        // It asks once and waits, as a wallet does: the second `Exit` goes
+        // out once the exit has fallen due, and after it has left, every
+        // tick's is refused.
+        if m.exit_at.is_none_or(|due| view.st.epoch >= due) {
+            out.push(Intent::Exit);
+        }
         // The two that must be refused once it is gone. Emitted from the tick
         // after the exit onward, so a run that never exited never counts them.
         if m.status == MemberStatus::Exited {
@@ -178,20 +184,20 @@ impl Strategy for Exiter {
                 .filter(|&&(c, d)| c as MemberId == self.me || d as MemberId == self.me)
                 .count();
         }
-        // Everything it emitted after the exit applied.
-        let mut after = false;
+        // Everything it emitted after the exit applied: the last `Exit` the
+        // ledger applied, once the member has left, since the first one
+        // applied is the request and leaves the member trading.
         self.refused_after = 0;
         self.admitted_after = 0;
-        for l in log {
-            if after {
-                match l.outcome {
-                    Outcome::Applied => self.admitted_after += 1,
-                    Outcome::Refused(_) => self.refused_after += 1,
-                    _ => {}
-                }
-            }
-            if matches!(l.intent, Intent::Exit) && l.outcome == Outcome::Applied {
-                after = true;
+        let left = log
+            .iter()
+            .rposition(|l| matches!(l.intent, Intent::Exit) && l.outcome == Outcome::Applied)
+            .filter(|_| self.exited);
+        for l in left.map_or(&[][..], |at| &log[at + 1..]) {
+            match l.outcome {
+                Outcome::Applied => self.admitted_after += 1,
+                Outcome::Refused(_) => self.refused_after += 1,
+                _ => {}
             }
         }
     }

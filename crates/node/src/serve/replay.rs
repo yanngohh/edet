@@ -35,7 +35,7 @@
 //!   (`a_members_share_outlasts_what_one_source_may_read_in_a_window`). A read
 //!   that carries a credential which verifies spends the member's own bucket,
 //!   the size of one source's, wherever it is read from
-//!   (`NodeCore::allow_member_read_cost`), so a member meets its read budget
+//!   (`ReadSide::allow_member_read_cost`), so a member meets its read budget
 //!   before its share. Only a read the member's bucket is not charged for meets
 //!   the share: a corridor view's reader signing from many sources at once, the
 //!   /64s of one /48 among them, whose shared bucket admits the coarse factor's

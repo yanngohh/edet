@@ -74,6 +74,7 @@ fn the_nodes_gauges_read_as_the_page_serves_them() {
     let read = crate::corridor::LineRead { next_send: 13, at: now - std::time::Duration::from_secs(30) };
     let gauges = crate::serve::Gauges {
         height: 42,
+        history_floor: 9,
         tip_secs: 1_000,
         generation: 7,
         halted: false,
@@ -105,6 +106,7 @@ fn the_nodes_gauges_read_as_the_page_serves_them() {
     let text = page(Box::new(Fixed(gauges.clone(), 1_005, now, process)));
     for line in [
         "edet_ledger_height 42",
+        "edet_ledger_history_floor 9",
         "edet_ledger_tip_age_seconds 5",
         "edet_ledger_generations_total 7",
         "edet_ledger_halted 0",
@@ -849,6 +851,24 @@ fn a_testnet_home_lists_every_peer_and_dials_the_ones_above_it() {
     }
 }
 
+/// **A testnet declares the set its nodes serve.** `write_testnet` returns
+/// the fingerprint `just dev` hands each wallet as its declaration
+/// (`EDET_VALSET`), and it is the one node 0's genesis state serves at
+/// `/network` (`replica::validator_set_of`): a wallet anchored on any other
+/// finds no node serving it and confirms nothing.
+///
+/// Mutation that bites: return the fingerprint of the genesis validators with
+/// their power left out of it, or of a set one validator short.
+#[test]
+fn a_testnet_declares_the_set_its_nodes_serve() {
+    let dir = tempdir();
+    let declared = write_testnet(&dir, 3).expect("a testnet");
+    let genesis = EdetApp::at(dir.join("0"), None).load_genesis().expect("its genesis");
+    let state = super::genesis::genesis_state(&genesis).expect("its state");
+    let served = crate::attest::set_fingerprint(&crate::replica::validator_set_of(&state));
+    assert_eq!(declared, served, "the declared set is the served set");
+}
+
 // ------------------------------------------- the consensus port ----
 
 /// **The descriptor limit holds what the node may hold, and is raised
@@ -1580,9 +1600,13 @@ fn a_staged_key_another_member_holds_is_dropped_and_the_node_still_boots() {
 
 /// **A rotated validator signs each height with the key the ledger names
 /// there**, reading a key staged after boot, and a key it does not hold
-/// falls back to the primary rather than failing the signer.
+/// falls back to the primary rather than failing the signer. The key is what
+/// the last commit published for the height it decides next
+/// (`KeyRing::publish`): a height other than that one names no key, so it is
+/// signed with the primary and attested by nothing.
 ///
-/// Mutation that bites: `sign_at` ignoring the ring.
+/// Mutation that bites: `sign_at` ignoring the ring; `named_at` answering
+/// the published key whatever the height (the stale height is attested).
 #[test]
 fn a_ring_signs_each_height_with_the_key_the_ledger_names() {
     use crate::engine_context::{EdetHeight, EdetValueId, KeyRing};
@@ -1597,7 +1621,7 @@ fn a_ring_signs_each_height_with_the_key_the_ledger_names() {
     let unheld = crate::block::pubkey_of(&[0x23; 32]);
 
     let ring = std::sync::Arc::new(KeyRing::new(3, vec![old.clone()], Some(staged.clone())));
-    ring.set_lookup(Box::new(move |h| {
+    let named = move |h: u64| {
         Some(if h < 10 {
             old_pk.to_bytes()
         } else if h < 20 {
@@ -1605,7 +1629,7 @@ fn a_ring_signs_each_height_with_the_key_the_ledger_names() {
         } else {
             unheld
         })
-    }));
+    };
     let signer = EdetSigningProvider::with_ring(old, "edet-ring-probe".to_string(), ring.clone());
     // Staged AFTER the ring was built, as an operator stages it under a
     // running node.
@@ -1620,6 +1644,7 @@ fn a_ring_signs_each_height_with_the_key_the_ledger_names() {
         )
     };
     let signed_by = |h: u64| {
+        ring.publish(h, named(h));
         let v = vote(h);
         let sig = futures::executor::block_on(signer.sign_vote(v.clone()))
             .expect("signs")
@@ -1636,6 +1661,20 @@ fn a_ring_signs_each_height_with_the_key_the_ledger_names() {
     assert_eq!(signed_by(10), (false, true), "from it, the staged key the ledger now names");
     assert_eq!(signed_by(25), (true, false), "a key it does not hold: the primary, and no error");
     assert_eq!(ring.publics().len(), 2);
+
+    // Published for 11, asked for 10 (a read of the head taken before the
+    // commit that moved it): no key, so the primary, and no attestation.
+    ring.publish(11, named(11));
+    assert!(ring.attest(10, &[7u8; 32]).is_none(), "a height not published is attested by nothing");
+    assert_eq!(ring.attest(11, &[7u8; 32]).map(|(k, _)| k), Some(new_pk.to_bytes()), "the published one is");
+    let v = vote(10);
+    let sig = futures::executor::block_on(signer.sign_vote(v.clone()))
+        .expect("signs")
+        .expect("signed")
+        .signature;
+    assert!(futures::executor::block_on(signer.verify_signed_vote(&v, &sig, &old_pk))
+        .expect("verifies")
+        .is_valid());
 }
 
 /// **A ring signs a corridor read's credential with the key the ledger
@@ -1652,7 +1691,7 @@ fn a_ring_signs_a_credential_and_nothing_else_and_attests_under_the_key_it_rotat
     let new = SigningKey::from_bytes(&[0x52; 32]);
     let (old_pk, new_pk) = (old.verifying_key().to_bytes(), new.verifying_key().to_bytes());
     let ring = KeyRing::new(3, vec![old, new], None);
-    ring.set_lookup(Box::new(move |h| Some(if h < 10 { old_pk } else { new_pk })));
+    ring.publish(12, Some(new_pk));
 
     let credential =
         crate::serve::viewer_auth_message("edet-partner", "GET", "/corridor/x/send/0", &[0u8; 32], 1, "00");
@@ -1669,10 +1708,11 @@ fn a_ring_signs_a_credential_and_nothing_else_and_attests_under_the_key_it_rotat
     let digest = [9u8; 32];
     let prior = ring.attest_prior(12, &digest);
     assert_eq!(prior.iter().map(|(k, _)| *k).collect::<Vec<_>>(), vec![old_pk], "after: the key it moved from");
+    ring.publish(5, Some(old_pk));
     let before = ring.attest_prior(5, &digest);
     assert_eq!(before.iter().map(|(k, _)| *k).collect::<Vec<_>>(), vec![new_pk], "the other key the ring holds");
     let single = KeyRing::new(3, vec![SigningKey::from_bytes(&[0x51; 32])], None);
-    single.set_lookup(Box::new(move |_| Some(old_pk)));
+    single.publish(12, Some(old_pk));
     assert!(single.attest_prior(12, &digest).is_empty(), "one key, no prior attestation");
     assert!(single.holds(&old_pk), "a ring holds the key it loaded");
     assert!(!single.holds(&new_pk), "and no other: a credential for another node's key is not its own");

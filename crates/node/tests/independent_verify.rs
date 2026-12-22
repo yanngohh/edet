@@ -81,7 +81,14 @@ fn the_cosigned_settlement_replay_is_refused() {
 
     let accept = sign_tx(
         CHAIN,
-        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 40.0, maturity_epochs: 30, arb: None },
+        Tx::Sale {
+            seller: Party::Member(1),
+            buyer: Party::Member(0),
+            amount: 40.0,
+            maturity_epochs: 30,
+            arb: None,
+            offline: None,
+        },
         nonce(1),
         30,
         &[dev_secret(0), dev_secret(1)],
@@ -134,7 +141,14 @@ fn the_same_tx_four_times_in_one_block_applies_once() {
     let mut r = Replica::new(genesis(2));
     let accept = sign_tx(
         CHAIN,
-        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 40.0, maturity_epochs: 30, arb: None },
+        Tx::Sale {
+            seller: Party::Member(1),
+            buyer: Party::Member(0),
+            amount: 40.0,
+            maturity_epochs: 30,
+            arb: None,
+            offline: None,
+        },
         nonce(3),
         30,
         &[dev_secret(0), dev_secret(1)],
@@ -166,7 +180,14 @@ fn replay_after_cache_pruning_is_refused_as_expired() {
     let mut r = Replica::new(genesis(2));
     let accept = sign_tx(
         CHAIN,
-        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 40.0, maturity_epochs: 30, arb: None },
+        Tx::Sale {
+            seller: Party::Member(1),
+            buyer: Party::Member(0),
+            amount: 40.0,
+            maturity_epochs: 30,
+            arb: None,
+            offline: None,
+        },
         nonce(5),
         30,
         &[dev_secret(0), dev_secret(1)],
@@ -209,7 +230,14 @@ fn replay_after_cache_pruning_is_refused_as_expired() {
 fn a_signature_is_bound_to_its_chain() {
     let stx = sign_tx(
         "chain-a",
-        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 40.0, maturity_epochs: 30, arb: None },
+        Tx::Sale {
+            seller: Party::Member(1),
+            buyer: Party::Member(0),
+            amount: 40.0,
+            maturity_epochs: 30,
+            arb: None,
+            offline: None,
+        },
         nonce(6),
         30,
         &[dev_secret(0), dev_secret(1)],

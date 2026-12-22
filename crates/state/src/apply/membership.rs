@@ -154,18 +154,25 @@ pub(super) fn rotate_finalize(state: &mut State, member_id: MemberId) -> Res<()>
     // and every payment a printed code or a saved contact makes to it — and
     // retired, so it signs nothing (`Member::has_key` reads `keys` alone). A
     // key the rotation keeps stays current and is not retired.
+    // **But the buyer's side of a purchase made under a pass read before the
+    // request**: no pass is issued while a rotation waits, so such a pass
+    // named the keys this retires, and the rotation is kept with them
+    // (`LastRotation`, `Member::signs_under_pass`) until the next replaces it.
     let old_keys = member(state, member_id)?.keys.clone();
     for nk in &p.new_keys {
         state.key_index.insert(*nk, member_id);
     }
     let m = member_mut(state, member_id)?;
+    let mut retired = Vec::new();
     for old in old_keys {
         if !p.new_keys.contains(&old) && !m.retired_keys.contains(&old) {
             m.retired_keys.push(old);
+            retired.push(old);
         }
     }
     m.keys = p.new_keys;
     m.pending_rotation = None;
+    m.last_rotation = Some(LastRotation { opened_epoch: p.opened_epoch, retired });
     Ok(())
 }
 
@@ -307,26 +314,51 @@ pub(super) fn guaranteeing(c: &Contract) -> Option<MemberId> {
     c.guarantor
 }
 
+/// **Leave the community, in two acts** (`Tx::Exit`).
+///
+/// The first `Exit` asks to leave: it records the epoch the exit falls due at
+/// (`Member.exit_at`), `sale::count::EXIT_DELAY_EPOCHS` past this one, and
+/// leaves everything else as it stood. A member with an exit pending trades,
+/// pays and is paid as before; the validators sign it no pass, so no seller
+/// takes a purchase from it with no node answering after the request. The
+/// second `Exit`, at or past that epoch, leaves on today's checks: no debt, no
+/// bond, no negative debt an active member could still spend, no open panel,
+/// no guarantee, no declared seed, not the validator the floor keeps. Before
+/// it, the second is refused (`ET-LIF-005`) and changes nothing.
+///
+/// **Why the wait**: a pass is read at an epoch at or before the request's,
+/// and the ledger refuses an offline purchase whose window ends past that
+/// epoch plus `sale::count::OFFLINE_WINDOW_EPOCHS` (`sale::count::screen`).
+/// So by the epoch the exit falls due every purchase a seller took on such a
+/// pass is booked or past its window, and one booked is a debt the second
+/// `Exit` refuses until it is paid. Leaving in one act, a
+/// member could exit the block after a seller took its purchase and leave the
+/// seller with an IOU the ledger refuses for a buyer that is gone.
+///
+/// A member that changes its mind calls the exit off with `Tx::Stay`
+/// (`stay`), which is bonded: the request is free, and a request and a call
+/// that were both free would be a free write a member could repeat without
+/// end.
 pub(super) fn exit(state: &mut State, member_id: MemberId, signers: &[Key]) -> Res<()> {
     crate::corridor::refuse_row(state, member_id)?;
     require_signed(state, member_id, signers)?;
-    // **`Exit` is priced at zero because it closes what it touches, and the
-    // second one closes nothing.** Every zero on the bond schedule has to
-    // survive "how many of these can one member force in an epoch?", and
-    // without this line the answer here was *unlimited*: measured, 500 of 500
-    // repeated `Exit`s accepted on an already-`Exited` row with the free
-    // allowance at zero and `bond_headroom` at 0.00, each recording a replay id
-    // in `applied_by_expiry` — which `root` hashes into the state root, so this
+    // **`Exit` is priced at zero because each act destroys its own
+    // precondition.** Every zero on the bond schedule has to survive "how
+    // many of these can one member force in an epoch?", and an `Exit` that
+    // succeeded on an already-`Exited` row answered *unlimited*: measured,
+    // 500 of 500 repeated `Exit`s accepted with the free allowance at zero
+    // and `bond_headroom` at 0.00, each recording a replay id in
+    // `applied_by_expiry` — which `root` hashes into the state root, so this
     // was unpriced growth of the replicated state by a member with no write
     // budget at all. `bond::admits` passed them too, so the mempool screen was
     // not the bound either.
     //
-    // It is `DeclareSeed`'s defect one door over, and `Exit` was the only
-    // free class carrying it: every other one refuses its own second call
-    // (`RotateVeto` ET-ROT-003, `RotateFinalize` ET-ROT-004, `MarkExpired`
-    // ET-CTR-002, `ForfeitBonds` ET-BND-002). Making the transition destroy its
-    // own precondition is what makes the schedule's stated justification true,
-    // rather than capping a count the justification never claimed to bound.
+    // So the request succeeds only where no exit is pending, a second one
+    // before it falls due is refused, the exit only where the row has not
+    // left, and the only way back to a row with no exit pending is a bonded
+    // `Stay`: two free acts per paid call-off at most. Every other free class
+    // refuses its own second call (`RotateVeto` ET-ROT-003, `RotateFinalize`
+    // ET-ROT-004, `MarkExpired` ET-CTR-002, `ForfeitBonds` ET-BND-002).
     //
     // `Suspended` is deliberately NOT refused here. Winding down under sanction
     // is the recovery path, and it is free for the reason the module note in
@@ -336,6 +368,14 @@ pub(super) fn exit(state: &mut State, member_id: MemberId, signers: &[Key]) -> R
     // giving up the negative debt it holds and may not spend.
     if member(state, member_id)?.status == MemberStatus::Exited {
         return Err(Error(ET_MEM_NOT_ACTIVE));
+    }
+    let Some(due) = member(state, member_id)?.exit_at else {
+        let due = state.epoch.saturating_add(crate::sale::count::EXIT_DELAY_EPOCHS);
+        member_mut(state, member_id)?.exit_at = Some(due);
+        return Ok(());
+    };
+    if state.epoch < due {
+        return Err(Error(ET_LIF_EXIT_NOT_DUE));
     }
     let m = member(state, member_id)?;
     if m.debt_out > state.params.dust_minor() || m.rep.open_default > state.params.dust_minor() {
@@ -348,7 +388,7 @@ pub(super) fn exit(state: &mut State, member_id: MemberId, signers: &[Key]) -> R
     // the debts on the other side of it are still owed to the community:
     // leaving with it would leave them owed to nobody who is here. An active
     // member spends it first. **A suspended one may not spend it** (it may not
-    // buy, `require_party`), so it leaves by giving it up: the exit sweeps it
+    // buy, `sale::purchase`), so it leaves by giving it up: the exit sweeps it
     // into the reserve below, as a corridor's close sweeps its row's
     // (`corridor::sweep_row`), and negative debts plus the reserve move not
     // at all.
@@ -364,8 +404,8 @@ pub(super) fn exit(state: &mut State, member_id: MemberId, signers: &[Key]) -> R
         !c.arb_awarded && c.arb.as_ref().is_some_and(|a| a.debtor == member_id || a.creditor == member_id)
     };
     let named = match state.contracts.panel_rows() {
-        Some(ids) => ids.filter_map(|id| state.contracts.get(&id)).any(panel_names),
-        None => state.contracts.values().any(panel_names),
+        Some(ids) => ids.filter_map(|id| state.contracts.get(&id)).any(|c| panel_names(c)),
+        None => state.contracts.values().any(|c| panel_names(c)),
     };
     if named {
         return Err(Error(ET_LIF_OPEN_PANEL));
@@ -377,8 +417,8 @@ pub(super) fn exit(state: &mut State, member_id: MemberId, signers: &[Key]) -> R
     // off the rows that name a guarantor, as the panel check is.
     let guarantees = |c: &Contract| guaranteeing(c) == Some(member_id);
     let guarantor = match state.contracts.guarantor_rows() {
-        Some(mut ids) => ids.any(|id| state.contracts.get(&id).is_some_and(guarantees)),
-        None => state.contracts.values().any(guarantees),
+        Some(mut ids) => ids.any(|id| state.contracts.get(&id).is_some_and(|c| guarantees(c))),
+        None => state.contracts.values().any(|c| guarantees(c)),
     };
     if guarantor {
         return Err(Error(ET_SED_GUARANTOR));
@@ -429,5 +469,21 @@ pub(super) fn exit(state: &mut State, member_id: MemberId, signers: &[Key]) -> R
     m.beneficiaries.clear();
     m.supporters_of.clear();
     m.status = MemberStatus::Exited;
+    m.suspended_at = None;
+    m.exit_at = None;
+    Ok(())
+}
+
+/// **Call off a pending exit** (`Tx::Stay`): the member stays, as if it had
+/// never asked, and may be signed a pass again. Refused where no exit is
+/// pending (`ET-LIF-006`), the signature asked first. Bonded as any write a
+/// member makes on its own row, since the request it undoes was free.
+pub(super) fn stay(state: &mut State, member_id: MemberId, signers: &[Key]) -> Res<()> {
+    require_signed(state, member_id, signers)?;
+    let m = member_mut(state, member_id)?;
+    if m.exit_at.is_none() {
+        return Err(Error(ET_LIF_NO_EXIT));
+    }
+    m.exit_at = None;
     Ok(())
 }

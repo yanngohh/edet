@@ -239,6 +239,23 @@ function arbTerms(o: Out, t: ArbTermsView | null): void {
 }
 
 /**
+ * `Option<OfflineTerms>` (protocol 25): absent or `null` is `None`, as the
+ * node reads a missing field; else the pass's epoch, a `u64`, then the
+ * stretch of the buyer's count, `lo` then `hi`, each a `u64`.
+ */
+function offlineOpt(o: Out, t: unknown): void {
+    if (t === null || t === undefined) {
+        o.u8(0);
+        return;
+    }
+    const terms = t as { pass_epoch: number; stretch: { lo: number; hi: number } };
+    o.u8(1);
+    o.u64(terms.pass_epoch);
+    o.u64(terms.stretch.lo);
+    o.u64(terms.stretch.hi);
+}
+
+/**
  * `ParamKey`, in declaration order (`crates/state/src/types.rs`): the index is
  * the bincode variant a `ParamChange` signs, so a key appended to the enum is
  * appended here, never inserted. The generated vectors name only some keys, so
@@ -254,6 +271,8 @@ export const PARAM_KEYS = [
     'FadeTerms',
     'SeatFraction',
     'StakeFraction',
+    'PassLife',
+    'CoverWindow',
 ] as const;
 
 /** `ProposalKind`, in declaration order. */
@@ -401,6 +420,8 @@ function writeTx(o: Out, tx: Tx): void {
             o.f64(f.amount as number);
             o.u64(f.maturity_epochs as number);
             arbTerms(o, (f.arb ?? null) as ArbTermsView | null);
+            // What a purchase made with no node answering adds (protocol 25).
+            offlineOpt(o, f.offline);
             return;
         case 'DeclareSeed':
             o.variant(8);
@@ -492,6 +513,11 @@ function writeTx(o: Out, tx: Tx): void {
             text(o, f.partner as string);
             o.u64(f.n as number);
             evidence(o, f.evidence as Evidence);
+            return;
+        // A pending exit called off (protocol 25).
+        case 'Stay':
+            o.variant(23);
+            o.u64(f.member as number);
             return;
         default:
             throw new TxEncodeError(`unknown transaction ${String(name)}`);

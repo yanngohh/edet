@@ -93,8 +93,10 @@ class must bound how many one member can force an epoch. Each free class has its
         more. Otherwise one allowance slot would buy $2^{51}$ free payments of one minor unit,
         each a durable replay id.
   \item A payment down and a repayment in kind shrink what they touch
-        (\S\ref{sec:settlement}), exit closes what it touches, a crank forgets the id of a
-        call that did nothing, and an assent or an arbiter's attestation is one per pair.
+        (\S\ref{sec:settlement}); an exit is asked once, refused until its wait has run, and
+        leaves once, and only a bonded call-off lets it be asked again, two free acts a paid
+        one at most; a crank forgets the id of a call that did nothing, and an
+        assent or an arbiter's attestation is one per pair.
   \item A corridor's refusal, settlement, set update and unit update are free because each
         destroys its own precondition.
 \end{itemize}
@@ -254,11 +256,13 @@ snapshot is read with the types of the shape that wrote it, converted, audited a
 over, and the chain keeps its identity. A retired shape keeps its types and none of its rules,
 since only the halt's state is read and every block above it is the new build's. Its
 descriptor, traced from the build that wrote it, is pinned beside the code, and so is the
-current one, so that a change of shape nobody converted fails the tests. Two retired shapes
-are kept, and a halted home of either is converted in a chain to the current shape. One is
+current one, so that a change of shape nobody converted fails the tests. Three retired
+shapes are kept, and a halted home of any is converted in a chain to the current shape. One is
 protocol $16$'s, whose governed constants lack a ninth, the stake fraction, which the root's
-ledger leaf hashes. The other is that of protocols $17$ to $19$, whose seat lacks the record
-of who stands behind its row's first purchase. A home of an older shape is re-founded.
+ledger leaf hashes. The next is that of protocols $17$ to $19$, whose seat lacks the record of
+who stands behind its row's first purchase. The last is that of protocols $20$ to $24$, whose
+member keeps no count, no epoch of suspension and no pending exit, and whose governed
+constants lack the pass life and the cover window. A home of an older shape is re-founded.
 
 The state root is incremental likewise, a leaf's salt binding the epoch: an ordinary block
 rehashes the rows it wrote and the paths above them, and the full build is at the epoch
@@ -384,27 +388,29 @@ Five more comparisons:
         no capacity query.
 \end{itemize}
 \textbf{The proposer's dry run} was measured apart from the four sittings, in one of its own at
-a load average of three to twelve, least of seven, on the connected shape held as a validator
+a load average of three to five, least of seven, on the connected shape held as a validator
 holds it: its first block, its first day and a block of $512$ covered trades, each committed.
-The exact copy reads $2.2$, $25.5$, $76.6$ and $261$\,ms at $10{,}000$, $100{,}000$, $300{,}000$
-and a million accounts, about $0.26\,\mu$s an account, and $0.75$\,s the first a process takes at
-a million, which then holds $1.7$\,GB more; its two caches copy in under $0.1$\,ms. With the
-copy, $512$ covered trades read $75$, $75$, $244$ and $876$\,ms, the next day's boundary alone
-$14$, $143$, $471$ and $1{,}620$\,ms, and that boundary carrying the $512$ trades $84$, $186$,
-$630$ and $2{,}149$\,ms. At a million, a batch refused at the boundary costs its proposer round
-$0$: after the first pass, the second run takes a copy, the sweep and the whole audit again,
-about $1.6$\,s more. A block of $512$ trades past capacity among neighbours, each of them a
-billion, reads $3.1$, $12.2$ and $37.6$\,s from $10{,}000$ to $300{,}000$ accounts and $84$ to
-$108$\,s at a million over three repetitions, one such trade there up to $5$ to $8$\,s, with
-the whole search. With the cover index, in a sitting of its own at a load average of three to
-eleven, least of seven, it reads $1.80$, $0.74$, $1.19$ and $3.20$\,s from $10{,}000$ accounts to
-a million, the copy rebuilding the index at its first trade no ball holds: one trade there up
-to $1.1$\,s, the rebuild. Its commit pays as much, and the budget of a second cuts it
-everywhere but at $100{,}000$. No gate regenerates these figures, nor any other here: each is \texttt{just cost}'s,
-quoted with its sitting.
+The exact copy reads $0.13$, $0.18$, $0.56$ and $2.2$\,ms at $10{,}000$, $100{,}000$, $300{,}000$
+and a million accounts: it shares every member and contract row, and every chunk of the maps
+and the stakes, with the ledger until a block writes one, so it copies each map's directory,
+and a million holds $5$\,MB more while it lives; its two caches copy in under $0.1$\,ms. With
+the copy, $512$ covered trades read $78$, $59$, $157$ and $593$\,ms, the next day's boundary
+alone $12$, $132$, $403$ and $1{,}285$\,ms, and that boundary carrying the $512$ trades $91$,
+$192$, $536$ and $1{,}945$\,ms. At a million, a batch refused at the boundary costs its proposer
+round $0$: after the first pass, the second run takes a copy, the sweep and the whole audit
+again, about $1.3$\,s more. A block of $512$ trades past capacity among neighbours, each of
+them a billion, reads $3.4$, $15.8$ and $45.9$\,s from $10{,}000$ to $300{,}000$ accounts, and
+$93$ to $101$\,s at a million over three repetitions in a sitting of its own at a load average
+of three, one such trade there $5.7$ to $5.8$\,s, with the whole search. With the cover index
+it reads $2.32$, $0.76$, $1.31$ and $3.37$\,s from $10{,}000$ accounts to a million, the copy
+rebuilding the index at its first trade no ball holds: one trade there $1.3$ to $1.4$\,s, the
+rebuild. Its commit pays as much, and the budget of a second cuts it everywhere but at
+$100{,}000$. No gate regenerates these figures, nor any other here: each is \texttt{just
+cost}'s, quoted with its sitting.
 
-\textbf{The cover index against the whole search} was measured in that sitting too, on the dry
-run's block past capacity: before each trade, the whole search's reading and reservation and
+\textbf{The cover index against the whole search} was measured in a sitting of its own, at a
+load average of three to eleven, on the dry run's block past capacity: before each trade,
+the whole search's reading and reservation and
 the index's, on copies of the same maps and each figure held equal, then the trade, which
 takes the index's. At $10{,}000$, $100{,}000$ and a million accounts the whole search reads
 $2.59$, $19.8$ and $72.4$\,s for the block, its slowest trade $42$\,ms, $2.4$\,s and $4.4$\,s;

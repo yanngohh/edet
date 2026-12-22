@@ -46,6 +46,7 @@ fn seat_through(c: &mut Chain, sponsor: MemberId, k: Key) -> Res<()> {
             amount: 1.0,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[k, key(sponsor as usize)],
     )
@@ -310,7 +311,14 @@ fn a_defaulter_keeps_its_seats_and_takes_none_until_it_pays() {
     let k = stranger(0x51, 0);
     let row = c.st.next_contract;
     c.ok(
-        Tx::Sale { seller: Party::Member(1), buyer: Party::Key(k), amount: 50.0, maturity_epochs: MATURITY, arb: None },
+        Tx::Sale {
+            seller: Party::Member(1),
+            buyer: Party::Key(k),
+            amount: 50.0,
+            maturity_epochs: MATURITY,
+            arb: None,
+            offline: None,
+        },
         &[k, key(1)],
     );
     let n = c.st.member_of_key(&k).expect("the purchase seats the newcomer");
@@ -330,6 +338,7 @@ fn a_defaulter_keeps_its_seats_and_takes_none_until_it_pays() {
                 amount: 1.0,
                 maturity_epochs: MATURITY,
                 arb: None,
+                offline: None,
             },
             &[j, k],
         )
@@ -447,7 +456,14 @@ fn two_fresh_keys_under_one_sponsor_cost_two_seats() {
 
     let (a, b) = (stranger(0x46, 0), stranger(0x46, 1));
     c.ok(
-        Tx::Sale { seller: Party::Key(b), buyer: Party::Key(a), amount: 1.0, maturity_epochs: MATURITY, arb: None },
+        Tx::Sale {
+            seller: Party::Key(b),
+            buyer: Party::Key(a),
+            amount: 1.0,
+            maturity_epochs: MATURITY,
+            arb: None,
+            offline: None,
+        },
         &[a, b, key(1)],
     );
     assert_eq!(c.st.seat_reach(1), reach - 2.0 * UNIT, "two rows, two seat units");
@@ -463,15 +479,27 @@ fn two_fresh_keys_under_one_sponsor_cost_two_seats() {
         }
     }
     let (x, y) = (stranger(0x48, 0), stranger(0x48, 1));
-    let two =
-        Tx::Sale { seller: Party::Key(y), buyer: Party::Key(x), amount: 1.0, maturity_epochs: MATURITY, arb: None };
+    let two = Tx::Sale {
+        seller: Party::Key(y),
+        buyer: Party::Key(x),
+        amount: 1.0,
+        maturity_epochs: MATURITY,
+        arb: None,
+        offline: None,
+    };
     assert!(
         !edet_state::bond::admits(&c.st, &two, &[x, y, key(1)]),
         "the gate must count both rows: one unit of reach does not carry two"
     );
     assert_eq!(c.apply(two, &[x, y, key(1)]), Err(Error(ET_BOND_SEAT_UNBACKED)), "and the write agrees");
-    let one =
-        Tx::Sale { seller: Party::Member(1), buyer: Party::Key(x), amount: 1.0, maturity_epochs: MATURITY, arb: None };
+    let one = Tx::Sale {
+        seller: Party::Member(1),
+        buyer: Party::Key(x),
+        amount: 1.0,
+        maturity_epochs: MATURITY,
+        arb: None,
+        offline: None,
+    };
     assert!(edet_state::bond::admits(&c.st, &one, &[x, key(1)]), "and it does carry one");
     c.ok(one, &[x, key(1)]);
 }
@@ -528,8 +556,14 @@ fn diamond() -> (Chain, MemberId) {
 fn the_gate_asks_the_sequence_of_holds_the_write_takes() {
     let (mut c, s) = diamond();
     let (k, j) = (stranger(0x51, 0), stranger(0x52, 0));
-    let two =
-        Tx::Sale { seller: Party::Key(j), buyer: Party::Key(k), amount: 1.0, maturity_epochs: MATURITY, arb: None };
+    let two = Tx::Sale {
+        seller: Party::Key(j),
+        buyer: Party::Key(k),
+        amount: 1.0,
+        maturity_epochs: MATURITY,
+        arb: None,
+        offline: None,
+    };
     let signers = [k, j, key(s as usize)];
     let admitted = edet_state::bond::admits(&c.st, &two, &signers);
     let written = c.apply(two, &signers);
@@ -594,6 +628,7 @@ fn agree_over(c: &mut Chain, sponsor: MemberId, label: &str) {
             amount: 1.0,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         };
         let signers: Vec<Key> = if pair { vec![k, j, key(sponsor as usize)] } else { vec![k, key(sponsor as usize)] };
         let admitted = edet_state::bond::admits(&c.st, &tx, &signers);

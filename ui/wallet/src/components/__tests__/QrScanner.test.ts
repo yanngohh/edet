@@ -53,8 +53,20 @@ function nativeDetector(detect: () => Promise<Array<{ rawValue: string }>>, form
     return { construct, Detector, made };
 }
 
-/** Let the scanner open its camera, then run frames for `ms`. */
+/**
+ * Wait for what the scanner has to do, asked again until it has: a test waits
+ * for the event and never for a count of milliseconds, so a slow machine only
+ * takes longer to pass. The bound is on a hang.
+ */
+const happened = (seen: () => void) => vi.waitFor(seen, { timeout: 60_000, interval: 10 });
+
+/**
+ * Give the scanner `ms` in which the thing asserted next must NOT happen. A
+ * wait of this kind can only be a time, and a slow machine cannot fail it.
+ */
 const settle = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+vi.setConfig({ testTimeout: 90_000 });
 
 function mount() {
     const scanned = vi.fn();
@@ -94,8 +106,7 @@ describe('the camera it asks for', () => {
     it('is the rear one at the sensor size, with no microphone', async () => {
         getUserMedia.mockResolvedValue(stream().media);
         const { unmount } = mount();
-        await settle(20);
-        expect(getUserMedia).toHaveBeenCalledTimes(1);
+        await happened(() => expect(getUserMedia).toHaveBeenCalledTimes(1));
         expect(getUserMedia).toHaveBeenCalledWith({
             audio: false,
             video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } },
@@ -110,9 +121,8 @@ describe('a code on the platform detector', () => {
         getUserMedia.mockResolvedValue(media);
         const { Detector, construct } = nativeDetector(async () => [{ rawValue: '' }, { rawValue: '0xabc' }]);
         const { scanned, closed, unmount } = mount();
-        await settle(350);
+        await happened(() => expect(scanned).toHaveBeenCalledTimes(1));
         expect(construct).toHaveBeenCalledWith({ formats: ['qr_code'] });
-        expect(scanned).toHaveBeenCalledTimes(1);
         expect(scanned).toHaveBeenCalledWith('0xabc');
         expect(closed).not.toHaveBeenCalled();
         for (const t of tracks) expect(t.stop).toHaveBeenCalledTimes(1);
@@ -127,9 +137,8 @@ describe('a code on the platform detector', () => {
         const { construct } = nativeDetector(async () => [{ rawValue: 'native' }], ['ean_13']);
         decodeMock.mockResolvedValue('zxing');
         const { scanned, unmount } = mount();
-        await settle(250);
+        await happened(() => expect(scanned).toHaveBeenCalledWith('zxing'));
         expect(construct).not.toHaveBeenCalled();
-        expect(scanned).toHaveBeenCalledWith('zxing');
         unmount();
     });
 
@@ -141,7 +150,7 @@ describe('a code on the platform detector', () => {
         });
         decodeMock.mockResolvedValueOnce(null).mockResolvedValue('zxing');
         const { scanned, unmount } = mount();
-        await settle(350);
+        await happened(() => expect(scanned).toHaveBeenCalledTimes(1));
         // Asked once, then left alone for the rest of the scan.
         expect(made).toHaveLength(1);
         expect(made[0].detect).toHaveBeenCalledTimes(1);
@@ -159,7 +168,7 @@ describe('a code on the bundled decoder', () => {
         getUserMedia.mockResolvedValue(media);
         decodeMock.mockResolvedValueOnce(null).mockResolvedValueOnce(null).mockResolvedValue('0xdef');
         const { scanned, unmount } = mount();
-        await settle(600);
+        await happened(() => expect(scanned).toHaveBeenCalledTimes(1));
         expect(decodeMock).toHaveBeenCalledTimes(3);
         expect(decodeMock.mock.calls[0][0]).toMatchObject({ width: 640, height: 480 });
         expect(scanned).toHaveBeenCalledTimes(1);
@@ -184,10 +193,9 @@ describe('a code on the bundled decoder', () => {
         getUserMedia.mockResolvedValue(media);
         decodeMock.mockRejectedValue(new RangeError('a bad frame'));
         const { scanned, unmount } = mount();
-        await settle(250);
+        await happened(() => expect(screen.getByText(/Camera unavailable \(a bad frame\)/)).toBeTruthy());
         expect(scanned).not.toHaveBeenCalled();
         for (const t of tracks) expect(t.stop).toHaveBeenCalledTimes(1);
-        expect(screen.getByText(/Camera unavailable \(a bad frame\)/)).toBeTruthy();
         unmount();
         for (const t of tracks) expect(t.stop).toHaveBeenCalledTimes(1);
     });
@@ -198,9 +206,10 @@ describe('every other ending', () => {
         const { media, tracks } = stream();
         getUserMedia.mockResolvedValue(media);
         let resolveFrame: (codes: Array<{ rawValue: string }>) => void = () => {};
-        nativeDetector(() => new Promise((resolve) => (resolveFrame = resolve)));
+        const { made } = nativeDetector(() => new Promise((resolve) => (resolveFrame = resolve)));
         const { scanned, closed, unmount } = mount();
-        await settle(100);
+        // A read is in flight when the member closes it.
+        await happened(() => expect(made[0]?.detect).toHaveBeenCalledTimes(1));
         await fireEvent.click(screen.getByText('Cancel'));
         expect(closed).toHaveBeenCalledTimes(1);
         for (const t of tracks) expect(t.stop).toHaveBeenCalledTimes(1);
@@ -217,8 +226,7 @@ describe('every other ending', () => {
         let resolveFrame: (text: string | null) => void = () => {};
         decodeMock.mockReturnValue(new Promise((resolve) => (resolveFrame = resolve)));
         const { scanned, closed, unmount } = mount();
-        await settle(150);
-        expect(decodeMock).toHaveBeenCalledTimes(1);
+        await happened(() => expect(decodeMock).toHaveBeenCalledTimes(1));
         await fireEvent.click(screen.getByText('Cancel'));
         expect(closed).toHaveBeenCalledTimes(1);
         for (const t of tracks) expect(t.stop).toHaveBeenCalledTimes(1);
@@ -234,12 +242,14 @@ describe('every other ending', () => {
         const { media, tracks } = stream();
         getUserMedia.mockResolvedValue(media);
         const { unmount, scanned } = mount();
-        await settle(50);
+        // The camera is open and frames are being read.
+        await happened(() => expect(decodeMock).toHaveBeenCalled());
         for (const t of tracks) expect(t.stop).not.toHaveBeenCalled();
         unmount();
         for (const t of tracks) expect(t.stop).toHaveBeenCalledTimes(1);
+        const read = decodeMock.mock.calls.length;
         await settle(250);
-        expect(decodeMock.mock.calls.length).toBeLessThanOrEqual(1);
+        expect(decodeMock.mock.calls.length, 'no frame is read after it went').toBe(read);
         expect(scanned).not.toHaveBeenCalled();
     });
 
@@ -248,10 +258,13 @@ describe('every other ending', () => {
         let open: (m: MediaStream) => void = () => {};
         getUserMedia.mockReturnValue(new Promise((resolve) => (open = resolve)));
         const { unmount, scanned } = mount();
-        await settle(20);
+        await happened(() => expect(getUserMedia).toHaveBeenCalledTimes(1));
         unmount();
         expect(tracks[0].stop).not.toHaveBeenCalled();
         open(media);
+        await happened(() => {
+            for (const t of tracks) expect(t.stop).toHaveBeenCalledTimes(1);
+        });
         await settle(250);
         for (const t of tracks) expect(t.stop).toHaveBeenCalledTimes(1);
         expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
@@ -264,12 +277,13 @@ describe('every other ending', () => {
         let open: (m: MediaStream) => void = () => {};
         getUserMedia.mockReturnValue(new Promise((resolve) => (open = resolve)));
         const { unmount, closed } = mount();
-        await settle(20);
+        await happened(() => expect(getUserMedia).toHaveBeenCalledTimes(1));
         await fireEvent.click(screen.getByText('Cancel'));
         expect(closed).toHaveBeenCalledTimes(1);
         open(media);
-        await settle(100);
-        for (const t of tracks) expect(t.stop).toHaveBeenCalledTimes(1);
+        await happened(() => {
+            for (const t of tracks) expect(t.stop).toHaveBeenCalledTimes(1);
+        });
         unmount();
     });
 });
@@ -278,16 +292,18 @@ describe('a camera that cannot be had', () => {
     it('says what the browser said when permission is refused', async () => {
         getUserMedia.mockRejectedValue(Object.assign(new Error('Permission denied'), { name: 'NotAllowedError' }));
         const { unmount } = mount();
-        await settle(50);
-        expect(screen.getByText('Camera unavailable (Permission denied) — type or paste the address instead.')).toBeTruthy();
+        await happened(() =>
+            expect(screen.getByText('Camera unavailable (Permission denied) — type or paste the address instead.')).toBeTruthy(),
+        );
         unmount();
     });
 
     it('says so when the device has no camera API', async () => {
         Object.defineProperty(navigator, 'mediaDevices', { value: undefined, configurable: true });
         const { unmount, closed } = mount();
-        await settle(50);
-        expect(screen.getByText(/^Camera unavailable \(.+\) — type or paste the address instead\.$/)).toBeTruthy();
+        await happened(() =>
+            expect(screen.getByText(/^Camera unavailable \(.+\) — type or paste the address instead\.$/)).toBeTruthy(),
+        );
         await fireEvent.click(screen.getByText('Cancel'));
         expect(closed).toHaveBeenCalledTimes(1);
         unmount();
@@ -298,9 +314,8 @@ describe('a camera that cannot be had', () => {
         getUserMedia.mockResolvedValue(media);
         vi.spyOn(HTMLMediaElement.prototype, 'play').mockRejectedValue(Object.assign(new Error('not allowed'), { name: 'NotAllowedError' }));
         const { unmount } = mount();
-        await settle(50);
+        await happened(() => expect(screen.getByText(/Camera unavailable \(not allowed\)/)).toBeTruthy());
         for (const t of tracks) expect(t.stop).toHaveBeenCalledTimes(1);
-        expect(screen.getByText(/Camera unavailable \(not allowed\)/)).toBeTruthy();
         unmount();
     });
 });

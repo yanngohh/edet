@@ -312,15 +312,16 @@ value no polka stands behind is refused by whoever finds it old.
 their own, as the stakes behind it decay or a seed member reduces their seed: standing is a
 claim on others' present willingness, not a possession (Remark~\ref{rem:winddown}).
 
-\paragraph{Allocation under contention.} When several purchases would draw on the same
-capacity, it is taken first-come-first-served: the total is bounded correctly, but which
-purchase is covered is decided by transaction order, and order within a block is chosen by its
-proposer. So is the block's time within the skew validators accept, which decides at which
-block an epoch closes. A validator that sees a pending purchase which would exhaust a seed can
-place its own ahead of it in the same block; what it can take is bounded by the same cut as
-everybody else's, and a validator is an institution the community chose. Ordering a block's
-purchases by their digest would not remove the lever but auction it, since a submitter
-controls the envelope and could grind a digest to the front of a block.
+\paragraph{Allocation under contention.} When several debtors' purchases would draw on the same
+capacity, it is taken first-come-first-served; one debtor's own offline promises draw in the
+order of its count (\S\ref{sec:count}). The total is bounded correctly, but which debtor's purchase is
+covered is decided by transaction order, and order within a block is chosen by its proposer. So
+is the block's time within the skew validators accept, which decides at which block an epoch
+closes. A validator that sees a pending purchase which would exhaust a seed can place its own
+ahead of it in the same block; what it can take is bounded by the same cut as everybody else's,
+and a validator is an institution the community chose. Ordering a block's purchases by their
+digest would not remove the lever but auction it, since a submitter controls the envelope and
+could grind a digest to the front of a block.
 
 \paragraph{A corridor's trust.} Opening a corridor places a bounded trust. Corrupt partner
 validators holding more than a third of the recorded power can attest sends nobody made,

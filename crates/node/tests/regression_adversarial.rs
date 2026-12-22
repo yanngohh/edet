@@ -97,7 +97,14 @@ fn a_replayed_cosigned_settle_is_refused_and_outstanding_unchanged() {
     let app0 = r.app_hash();
     let accept = sign_tx(
         DEV_CHAIN_ID,
-        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 40.0, maturity_epochs: 30, arb: None },
+        Tx::Sale {
+            seller: Party::Member(1),
+            buyer: Party::Member(0),
+            amount: 40.0,
+            maturity_epochs: 30,
+            arb: None,
+            offline: None,
+        },
         counter_nonce(0),
         30,
         &[dev_secret(0), dev_secret(1)],
@@ -149,7 +156,14 @@ fn four_copies_of_the_same_signed_tx_in_one_block_apply_once() {
     let app0 = r.app_hash();
     let accept = sign_tx(
         DEV_CHAIN_ID,
-        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 40.0, maturity_epochs: 30, arb: None },
+        Tx::Sale {
+            seller: Party::Member(1),
+            buyer: Party::Member(0),
+            amount: 40.0,
+            maturity_epochs: 30,
+            arb: None,
+            offline: None,
+        },
         counter_nonce(0),
         30,
         &[dev_secret(0), dev_secret(1)],
@@ -263,6 +277,7 @@ fn a_block_carrying_an_envelope_nobody_authorised_is_refused() {
             amount: 10_000.0,
             maturity_epochs: 30,
             arb: None,
+            offline: None,
         },
         counter_nonce(1),
         9_999,
@@ -291,6 +306,7 @@ fn a_block_carrying_an_envelope_nobody_authorised_is_refused() {
             amount: 10_000.0,
             maturity_epochs: 30,
             arb: None,
+            offline: None,
         },
         counter_nonce(2),
         9_999,

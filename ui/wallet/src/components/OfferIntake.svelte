@@ -10,6 +10,11 @@
      * and nothing in the app offers that. The card shows while the request is
      * on screen and keeps nothing once dismissed; the field's own words stay
      * the seller's.
+     *
+     * **A member's code comes in here too while no node answers**
+     * (`lib/offline.ts`): checked against the window by the clock rather than
+     * the last epoch read, signed on the same card, and shown back as the
+     * signed code (`SignedCodePanel`) once the card has kept it.
      */
     import { _ } from 'svelte-i18n';
     import Explain from './Explain.svelte';
@@ -19,8 +24,11 @@
     import QrScanner from './QrScanner.svelte';
     import ScanIconButton from './ScanIconButton.svelte';
     import ScannedOfferCard from './ScannedOfferCard.svelte';
+    import SignedCodePanel from './SignedCodePanel.svelte';
     import RecoveryRequestCard from './RecoveryRequestCard.svelte';
-    import { addScannedOffer, parseOffer, scannedOffers, verifyOffer, type OfferProblem } from '../lib/offer';
+    import { addScannedOffer, dropScannedOffer, parseOffer, scannedOffers, verifyOffer, type OfferProblem } from '../lib/offer';
+    import { estimatedEpoch, offline } from '../lib/offline';
+    import type { WaitingPurchase } from '../lib/cosigned';
     import { parseRecoveryRequest, recoveryRequest } from '../lib/recovery';
     import { myMember, networkView } from '../lib/node';
     import { currentActorId, heldSecret } from '../lib/actors';
@@ -30,6 +38,13 @@
 
     let scanning = false;
     let text = '';
+    /** The purchase the card just kept offline, shown back as its signed code. */
+    let held: WaitingPurchase | null = null;
+
+    function onHeld(w: WaitingPurchase) {
+        held = w;
+        dropScannedOffer(w.digestHex);
+    }
 
     $: me = $currentActorId;
 
@@ -77,7 +92,10 @@
         // Every key that names this member, the ones a rotation retired too: a
         // buyer names the seller by the key it was seated with after one.
         const keys = me !== null && $myMember?.id === me ? [...($myMember.keys ?? []), ...($myMember.retired_keys ?? [])] : [];
-        const r = verifyOffer(offer, { chainId, epoch: $networkView?.epoch, me: { member: me, keyHex, keys } });
+        // Offline the epoch last read may be days old: the window is judged by
+        // the clock (`lib/offline.ts::estimatedEpoch`).
+        const epoch = $offline && $networkView ? estimatedEpoch($networkView) : $networkView?.epoch;
+        const r = verifyOffer(offer, { chainId, epoch, me: { member: me, keyHex, keys } });
         if (!r.ok) {
             errorStore.pushError(problemText(r.problem));
             return;
@@ -88,10 +106,14 @@
 </script>
 
 <div class="intake">
-    <Explain summary={$_('offers.introSummary', { default: 'A buyer with no account yet may show you a code: take it in here.' })}>
+    <Explain
+        summary={$_('offers.introSummary', {
+            default: 'A buyer with no account yet, or any buyer while no node answers, may show you a code: take it in here.',
+        })}
+    >
         {$_('offers.intro', {
             default:
-                'Their purchase arrives here when they scanned your QR, or as a code they show you. It is already signed; your signature creates their account and records the purchase at once.',
+                "Their purchase arrives here when they scanned your QR, or as a code they show you. It is already signed; your signature records the purchase, and creates their account if they have none. Signed while no node answers, it waits on this device and is sent once one does; it names no arbitration panel, and the community covers it as far as the buyer's pass reaches only if it reaches the ledger within the pass's cover window: past that, it is an IOU you hold.",
         })}
     </Explain>
     <div class="paste">
@@ -124,8 +146,11 @@
             <RecoveryRequestCard request={$recoveryRequest} />
         {/key}
     {/if}
+    {#if held}
+        <SignedCodePanel code={held.code} on:done={() => (held = null)} />
+    {/if}
     {#each $scannedOffers as v (v.digestHex)}
-        <ScannedOfferCard verified={v} />
+        <ScannedOfferCard verified={v} on:held={(e) => onHeld(e.detail)} />
     {/each}
 </div>
 

@@ -29,7 +29,7 @@ use std::time::{Duration, Instant};
 
 mod common;
 use common::{
-    await_height, bin, heights, node_log, observe, read_status, run_cli_env, scratch, spawn_env, Budget, Cluster,
+    await_height, bin, heights, node_log, observe, read_status, run_cli_env, scratch, spawn_env, Budget, Cluster, HANG,
 };
 
 const CONSENSUS: u16 = 28620;
@@ -69,7 +69,7 @@ fn kill(cluster: &mut Cluster, i: usize) {
 fn await_serving(i: usize) {
     let start = Instant::now();
     while !matches!(common::http_get(CLIENT + i as u16, "/head"), Ok((status, _)) if status.contains(" 200 ")) {
-        assert!(start.elapsed() < Duration::from_secs(120), "node {i} never served /head");
+        assert!(start.elapsed() < HANG, "node {i} never served /head");
         std::thread::sleep(Duration::from_millis(200));
     }
 }
@@ -78,16 +78,16 @@ fn height(home: &Path, i: usize) -> u64 {
     read_status(home, i).map_or(0, |s| s.height)
 }
 
-/// Wait for `cond` over the cluster's heights, failing with `what` at the
-/// ceiling.
-fn await_heights(home: &Path, what: &str, ceiling: Duration, cond: impl Fn(&[u64]) -> bool) {
+/// Wait for `cond` over the cluster's heights, failing with `what` once
+/// nothing can be coming (`HANG`).
+fn await_heights(home: &Path, what: &str, cond: impl Fn(&[u64]) -> bool) {
     let start = Instant::now();
     loop {
         let now = heights(home, &[A, B, C, D]);
         if cond(&now) {
             return;
         }
-        assert!(start.elapsed() < ceiling, "{what}: heights {now:?} after {ceiling:?}");
+        assert!(start.elapsed() < HANG, "{what}: heights {now:?} after {HANG:?}");
         std::thread::sleep(Duration::from_millis(200));
     }
 }
@@ -153,14 +153,14 @@ fn a_consensus_log_is_moved_aside_only_once_more_than_a_third_of_the_power_is_pa
     // B and C stop: A and D hold half the power, and decide nothing more.
     kill(&mut cluster, B);
     kill(&mut cluster, C);
-    await_heights(&home, "A and D come to rest at one height", Duration::from_secs(90), |h| h[A] == h[D]);
+    await_heights(&home, "A and D come to rest at one height", |h| h[A] == h[D]);
     // D's log holds entries for the height it cannot decide: its own votes and
     // timeouts, round after round.
     let dir: PathBuf = home.join(D.to_string());
     let live = dir.join("wal").join("consensus.wal");
     let started = Instant::now();
     while !matches!(log_entries(&live), (s, ends) if s == height(&home, D) + 1 && ends.len() >= 2) {
-        assert!(started.elapsed() < Duration::from_secs(90), "D's log never held the height after its tip");
+        assert!(started.elapsed() < HANG, "D's log never held the height after its tip");
         std::thread::sleep(Duration::from_millis(200));
     }
     kill(&mut cluster, D);
@@ -176,7 +176,7 @@ fn a_consensus_log_is_moved_aside_only_once_more_than_a_third_of_the_power_is_pa
     let started = Instant::now();
     while !node_log(&home, D)[said..].contains("Corrupted WAL entry") {
         assert!(
-            started.elapsed() < Duration::from_secs(90),
+            started.elapsed() < HANG,
             "D restarted on a corrupted log without saying so:\n{}",
             &node_log(&home, D)[said..]
         );
@@ -187,7 +187,7 @@ fn a_consensus_log_is_moved_aside_only_once_more_than_a_third_of_the_power_is_pa
     // B back: A and B are at T, half the power, nobody past H.
     start(&home, &mut cluster, B);
     await_serving(B);
-    await_heights(&home, "B catches up with A", Duration::from_secs(120), |now| now[B] == now[A]);
+    await_heights(&home, "B catches up with A", |now| now[B] == now[A]);
     let (moved, said) = log_aside(&dir, &[A, B, C]);
     assert!(!moved, "the log was moved aside with the set at {h}:\n{said}");
     assert!(
@@ -199,7 +199,7 @@ fn a_consensus_log_is_moved_aside_only_once_more_than_a_third_of_the_power_is_pa
 
     // C back: the three decide H and on.
     start(&home, &mut cluster, C);
-    await_heights(&home, "A, B and C pass H", Duration::from_secs(180), |now| now[A] > h && now[B] > h && now[C] > h);
+    await_heights(&home, "A, B and C pass H", |now| now[A] > h && now[B] > h && now[C] > h);
     let (moved, said) = log_aside(&dir, &[A, B, C]);
     assert!(moved, "the log is moved aside once the set is past {h}:\n{said}");
     assert!(said.contains(&format!("validators holding 3 of 4 power attest a head at or past height {h}")), "{said}");

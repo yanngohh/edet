@@ -1,6 +1,6 @@
 /**
  * **The drawer says the chain this device declares and the protocol the node
- * speaks beside the app's version**, "0.8.1 · protocol 11 · edet-dev", and the stamp is a figure like any other: confirmed
+ * speaks beside the app's version**, "0.8.3 · protocol 11 · edet-dev", and the stamp is a figure like any other: confirmed
  * by the validators (`confirm.ts`, `protocol`) and marked where it is not, or
  * where they signed another. Nothing is said of it while no network answers.
  */
@@ -41,7 +41,7 @@ beforeEach(() => {
 });
 
 async function shown(): Promise<string> {
-    const { container } = render(ProtocolStamp, { props: { version: '0.8.1' } });
+    const { container } = render(ProtocolStamp, { props: { version: '0.8.3' } });
     // The confirmation resolves after the first render.
     await tick();
     await Promise.resolve();
@@ -52,27 +52,27 @@ async function shown(): Promise<string> {
 describe('the drawer stamp', () => {
     it('shows the version and the protocol, unmarked once the validators signed it', async () => {
         (networkView as any).set({ chain_id: 'edet-dev', protocol: 11 });
-        expect(await shown()).toBe('0.8.1 · protocol 11 · edet-dev');
+        expect(await shown()).toBe('0.8.3 · protocol 11 · edet-dev');
         expect(confirmPublic).toHaveBeenCalledWith('protocol', { chain_id: 'edet-dev', protocol: 11 });
     });
 
     it('marks a stamp the validators did not confirm, or contradicted', async () => {
         (networkView as any).set({ chain_id: 'edet-dev', protocol: 11 });
         vi.mocked(confirmPublic).mockResolvedValue('unconfirmed');
-        expect(await shown()).toBe('0.8.1 · protocol 11 · edet-dev Not confirmed by the validators');
+        expect(await shown()).toBe('0.8.3 · protocol 11 · edet-dev Not confirmed by the validators');
         vi.mocked(confirmPublic).mockResolvedValue('contradicted');
         expect(await shown()).toContain('edet-dev ⚠ The validators signed different figures');
     });
 
     it('says nothing of the protocol while no network answers, the declared chain still named', async () => {
-        expect(await shown()).toBe('0.8.1 · edet-dev');
+        expect(await shown()).toBe('0.8.3 · edet-dev');
         (networkView as any).set({ chain_id: 'edet-dev', protocol: 11 });
         (nodeUp as any).set(false);
-        expect(await shown()).toBe('0.8.1 · edet-dev');
+        expect(await shown()).toBe('0.8.3 · edet-dev');
         // A node that predates the stamp serves none.
         (nodeUp as any).set(true);
         (networkView as any).set({ chain_id: 'edet-dev' });
-        expect(await shown()).toBe('0.8.1 · edet-dev');
+        expect(await shown()).toBe('0.8.3 · edet-dev');
         expect(confirmPublic).not.toHaveBeenCalled();
     });
 
@@ -80,10 +80,10 @@ describe('the drawer stamp', () => {
         (networkId as any).set('custom');
         (customChainId as any).set('edet-lan-c');
         (networkView as any).set({ chain_id: 'edet-lan-c', protocol: 13 });
-        expect(await shown()).toBe('0.8.1 · protocol 13 · edet-lan-c');
+        expect(await shown()).toBe('0.8.3 · protocol 13 · edet-lan-c');
         (customChainId as any).set('');
-        expect(await shown()).toBe('0.8.1 · protocol 13 · edet-lan-c');
+        expect(await shown()).toBe('0.8.3 · protocol 13 · edet-lan-c');
         (networkView as any).set(null);
-        expect(await shown()).toBe('0.8.1');
+        expect(await shown()).toBe('0.8.3');
     });
 });

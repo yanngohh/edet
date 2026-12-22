@@ -32,6 +32,7 @@ use wal::{
 #[cfg(test)]
 mod bitrot_tests;
 mod snapshot;
+
 #[cfg(test)]
 mod tests;
 mod undecided;
@@ -693,20 +694,7 @@ impl Store {
     /// between the two leaves the previous naming the latest, never a store
     /// with no snapshot to replay from.
     pub fn write_snapshot(&mut self, height: u64, state: &edet_state::State) -> Result<(), StoreError> {
-        let tmp = self.stage_snapshot(height, state)?;
-        let latest = self.dir.join(SNAPSHOT);
-        if latest.exists() {
-            let staged = self.dir.join("snapshot.prev.tmp");
-            let _ = fs::remove_file(&staged);
-            if fs::hard_link(&latest, &staged).is_err() {
-                count(Wrote::Snapshot, fs::copy(&latest, &staged)?);
-                File::open(&staged)?.sync_all()?;
-            }
-            fs::rename(&staged, self.dir.join(PREVIOUS_SNAPSHOT))?;
-        }
-        fs::rename(&tmp, &latest)?;
-        sync_dir(&self.dir)?;
-        Ok(())
+        write_snapshot_in(&self.dir, height, state)
     }
 
     /// The directory this store keeps its files in.
@@ -717,20 +705,7 @@ impl Store {
     /// `state` at `height` in the snapshot format, written to
     /// `snapshot.tmp` and synced, for a rename to put in place.
     fn stage_snapshot(&self, height: u64, state: &edet_state::State) -> Result<PathBuf, StoreError> {
-        let payload =
-            edet_state::codec::encode(state).map_err(|e| StoreError::Corrupt(format!("snapshot encode: {e}")))?;
-        let shape = edet_state::codec::STATE_SHAPE_STAMP;
-        let digest = shaped_snapshot_digest(shape, height, &payload);
-        let tmp = self.dir.join("snapshot.tmp");
-        let mut f = File::create(&tmp)?;
-        f.write_all(SNAPSHOT_MAGIC)?;
-        f.write_all(&shape.to_le_bytes())?;
-        f.write_all(&height.to_le_bytes())?;
-        f.write_all(&digest)?;
-        f.write_all(&payload)?;
-        f.sync_data()?;
-        count(Wrote::Snapshot, (SNAPSHOT_MAGIC.len() + 4 + 8 + 32 + payload.len()) as u64);
-        Ok(tmp)
+        stage_snapshot_in(&self.dir, height, state)
     }
 
     /// **Replace a snapshot of shape `from` with `state`, its conversion**
@@ -949,4 +924,44 @@ pub fn hold_lock(dir: &Path) -> Result<File, StoreError> {
 /// right after the rename can come back holding the old name.
 pub(crate) fn sync_dir(dir: &Path) -> std::io::Result<()> {
     File::open(dir)?.sync_all()
+}
+
+/// **Write `state` at `height` as this store's snapshot, in the directory
+/// alone** (`Store::write_snapshot`), so a thread holding no store can write it
+/// beside the commit (`Replica::snapshot_beside`): staged and synced, the
+/// snapshot it replaces kept as the previous one, then renamed into place and
+/// the directory synced. Nothing else in a running node writes these files.
+pub fn write_snapshot_in(dir: &Path, height: u64, state: &edet_state::State) -> Result<(), StoreError> {
+    let tmp = stage_snapshot_in(dir, height, state)?;
+    let latest = dir.join(SNAPSHOT);
+    if latest.exists() {
+        let staged = dir.join("snapshot.prev.tmp");
+        let _ = fs::remove_file(&staged);
+        if fs::hard_link(&latest, &staged).is_err() {
+            count(Wrote::Snapshot, fs::copy(&latest, &staged)?);
+            File::open(&staged)?.sync_all()?;
+        }
+        fs::rename(&staged, dir.join(PREVIOUS_SNAPSHOT))?;
+    }
+    fs::rename(&tmp, &latest)?;
+    sync_dir(dir)?;
+    Ok(())
+}
+
+/// `state` at `height` in the snapshot format, written to `snapshot.tmp` in
+/// `dir` and synced, for a rename to put in place.
+fn stage_snapshot_in(dir: &Path, height: u64, state: &edet_state::State) -> Result<PathBuf, StoreError> {
+    let payload = edet_state::codec::encode(state).map_err(|e| StoreError::Corrupt(format!("snapshot encode: {e}")))?;
+    let shape = edet_state::codec::STATE_SHAPE_STAMP;
+    let digest = shaped_snapshot_digest(shape, height, &payload);
+    let tmp = dir.join("snapshot.tmp");
+    let mut f = File::create(&tmp)?;
+    f.write_all(SNAPSHOT_MAGIC)?;
+    f.write_all(&shape.to_le_bytes())?;
+    f.write_all(&height.to_le_bytes())?;
+    f.write_all(&digest)?;
+    f.write_all(&payload)?;
+    f.sync_data()?;
+    count(Wrote::Snapshot, (SNAPSHOT_MAGIC.len() + 4 + 8 + 32 + payload.len()) as u64);
+    Ok(tmp)
 }

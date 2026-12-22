@@ -7,8 +7,8 @@ use crate::types::{ContractStatus, MemberId};
 use super::capacity::{cover_row, holds_are_flows, pooled_row};
 use super::corridors::{corridor_member_row, heights_hold};
 use super::rows::{
-    amounts_row, balance_row, bought_by_index, carried_row, drawn_is_recorded, drawn_names_its_seats, guarantee_row,
-    legs_row, sold_row, stood_row, tallies_row,
+    amounts_row, balance_row, bought_by_index, carried_row, count_row, drawn_is_recorded, drawn_names_its_seats,
+    exit_row, guarantee_row, legs_row, sold_row, stood_row, tallies_row, wait_row,
 };
 use super::{
     corridors_hold_for, id_space_holds, pauses_hold, proposals_hold, seed_roll_fits, validator_power, AuditCache,
@@ -104,11 +104,11 @@ pub(super) fn owes(c: &crate::types::Contract) -> bool {
 /// longer matches the rows it sums — a record this cache cannot read, never a
 /// verdict — and a key that reaches zero is dropped, as the ledger's own maps
 /// drop it.
-fn shift<K: Ord, N>(map: &mut std::collections::BTreeMap<K, N>, key: K, amount: N, up: bool) -> Option<()>
+fn shift<K, N>(map: &mut impl Slots<K, N>, key: K, amount: N, up: bool) -> Option<()>
 where
     N: Copy + Default + PartialEq + num::Checked,
 {
-    let slot = map.entry(key).or_default();
+    let slot = map.slot(key);
     *slot = if up { slot.add(amount)? } else { slot.sub(amount)? };
     Some(())
 }
@@ -236,9 +236,43 @@ impl Aggregates {
     }
 }
 
-fn prune<K: Ord, N: Default + PartialEq>(map: &mut std::collections::BTreeMap<K, N>, key: &K) {
-    if map.get(key).is_some_and(|v| *v == N::default()) {
-        map.remove(key);
+fn prune<K, N: Default + PartialEq>(map: &mut impl Slots<K, N>, key: &K) {
+    if map.at(key).is_some_and(|v| *v == N::default()) {
+        map.drop_key(key);
+    }
+}
+
+/// The two kinds of map an aggregate is kept in, read and written alike by
+/// [`shift`] and [`prune`]: the ledger's own (`flow::Reservations`) and the
+/// cache's.
+trait Slots<K, N> {
+    /// The entry at `key`, inserted at zero if absent.
+    fn slot(&mut self, key: K) -> &mut N;
+    fn at(&self, key: &K) -> Option<&N>;
+    fn drop_key(&mut self, key: &K);
+}
+
+impl<K: Ord, N: Default> Slots<K, N> for std::collections::BTreeMap<K, N> {
+    fn slot(&mut self, key: K) -> &mut N {
+        self.entry(key).or_default()
+    }
+    fn at(&self, key: &K) -> Option<&N> {
+        self.get(key)
+    }
+    fn drop_key(&mut self, key: &K) {
+        self.remove(key);
+    }
+}
+
+impl<K: Ord + Clone, N: Default + Clone> Slots<K, N> for edet_chunked::ChunkMap<K, N> {
+    fn slot(&mut self, key: K) -> &mut N {
+        self.entry(key).or_default()
+    }
+    fn at(&self, key: &K) -> Option<&N> {
+        self.get(key)
+    }
+    fn drop_key(&mut self, key: &K) {
+        self.remove(key);
     }
 }
 
@@ -262,14 +296,15 @@ fn hold(
 pub(super) mod delta {
     use super::{live, AuditCache, Violation};
     use crate::journal::Delta;
+    use crate::shared::Shared;
     use crate::state::State;
     use crate::types::{Contract, ContractId, Corridor, Key, Member, MemberId, MemberStatus};
     use std::collections::{BTreeMap, BTreeSet};
 
     /// The audit's channel of every journal it reads, drained together.
     pub(in crate::invariants) struct Drained {
-        members: Delta<MemberId, Member>,
-        contracts: Delta<ContractId, Contract>,
+        members: Delta<MemberId, Shared<Member>>,
+        contracts: Delta<ContractId, Shared<Contract>>,
         key_index: Delta<Key, MemberId>,
         edges: Delta<(usize, usize), u64>,
         reserved: Delta<(usize, usize), u64>,
@@ -283,8 +318,8 @@ pub(super) mod delta {
     /// The rows one block wrote, with a before-image where the journal keeps
     /// one.
     pub(in crate::invariants) struct Rows {
-        members: BTreeMap<MemberId, Option<Member>>,
-        contracts: BTreeMap<ContractId, Option<Contract>>,
+        members: BTreeMap<MemberId, Option<Shared<Member>>>,
+        contracts: BTreeMap<ContractId, Option<Shared<Contract>>>,
         key_index: BTreeMap<Key, Option<MemberId>>,
         edges: BTreeSet<(usize, usize)>,
         reserved: BTreeSet<(usize, usize)>,
@@ -500,6 +535,15 @@ pub(super) mod delta {
                 fail!("{e}");
             }
             if let Err(e) = super::tallies_row(state, id, m) {
+                fail!("{e}");
+            }
+            if let Err(e) = super::count_row(state, id, m) {
+                fail!("{e}");
+            }
+            if let Err(e) = super::exit_row(state, id, m) {
+                fail!("{e}");
+            }
+            if let Err(e) = super::wait_row(state, id, m) {
                 fail!("{e}");
             }
             if m.seat.as_ref().is_some_and(|s| s.stood.is_some()) {

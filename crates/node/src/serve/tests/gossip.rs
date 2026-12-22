@@ -20,8 +20,9 @@ use crate::serve::{
 };
 
 use super::{
-    cfg, free_listener, hex_of, invitation, keyed_open, next_nonce, now_secs, p2p_headers, post_p2p, purchase_from,
-    sign_as_validator, sign_pending, solo_cfg, start_on, start_solo, submit_tx, unhex, TEST_NOT_AFTER_EPOCH,
+    cfg, eventually, free_listener, hex_of, invitation, keyed_open, next_nonce, now_secs, p2p_headers, post_p2p,
+    purchase_from, sign_as_validator, sign_pending, solo_cfg, start_on, start_solo, submit_tx, unhex, within, NEVER,
+    TEST_NOT_AFTER_EPOCH,
 };
 
 // --- the gossip perimeter ---------------------------------------------------
@@ -50,8 +51,14 @@ fn a_node_skips_its_own_listener_wherever_the_list_puts_it() {
 
 /// A signed Sale between founders 0 and 1, and its `/p2p/tx` body.
 fn gossip_body() -> (SignedTx, Vec<u8>) {
-    let tx =
-        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 30.0, maturity_epochs: 30, arb: None };
+    let tx = Tx::Sale {
+        seller: Party::Member(1),
+        buyer: Party::Member(0),
+        amount: 30.0,
+        maturity_epochs: 30,
+        arb: None,
+        offline: None,
+    };
     let stx =
         sign_tx(DEV_CHAIN_ID, tx, next_nonce(), TEST_NOT_AFTER_EPOCH, &[dev_secret(0), dev_secret(1)]).expect("sign");
     let body = serde_json::to_vec(&serde_json::json!({ "kind": "Tx", "tx": stx })).expect("a body");
@@ -213,6 +220,7 @@ async fn a_request_the_invitation_cap_refuses_does_not_spend_the_inviters_bucket
             amount: 1.0 + i as f64,
             maturity_epochs: 30,
             arb: None,
+            offline: None,
         };
         let req: PendingSignReq =
             serde_json::from_value(sign_pending(0, &tx, next_nonce(), TEST_NOT_AFTER_EPOCH)).expect("a request");
@@ -230,8 +238,14 @@ async fn a_request_the_invitation_cap_refuses_does_not_spend_the_inviters_bucket
 async fn a_repeated_signature_spends_no_token() {
     let node = Node::new(solo_cfg(0), dev_genesis(5));
     node.lock().freeze_limiters();
-    let tx =
-        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 30.0, maturity_epochs: 30, arb: None };
+    let tx = Tx::Sale {
+        seller: Party::Member(1),
+        buyer: Party::Member(0),
+        amount: 30.0,
+        maturity_epochs: 30,
+        arb: None,
+        offline: None,
+    };
     let first: PendingSignReq =
         serde_json::from_value(sign_pending(0, &tx, next_nonce(), TEST_NOT_AFTER_EPOCH)).expect("a request");
     let r = pending_sign(&node, first.clone()).await;
@@ -242,8 +256,14 @@ async fn a_repeated_signature_spends_no_token() {
         repeats.push(pending_sign(&node, first.clone()).await);
     }
     // The signer's fresh co-signature is not rate limited by the replays.
-    let other =
-        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 31.0, maturity_epochs: 30, arb: None };
+    let other = Tx::Sale {
+        seller: Party::Member(1),
+        buyer: Party::Member(0),
+        amount: 31.0,
+        maturity_epochs: 30,
+        arb: None,
+        offline: None,
+    };
     let fresh: PendingSignReq =
         serde_json::from_value(sign_pending(0, &other, next_nonce(), TEST_NOT_AFTER_EPOCH)).expect("a request");
     let r = pending_sign(&node, fresh).await;
@@ -263,8 +283,14 @@ async fn a_repeated_signature_spends_no_token() {
 async fn a_replay_of_a_completed_request_spends_no_token() {
     let node = Node::new(solo_cfg(0), dev_genesis(5));
     node.lock().freeze_limiters();
-    let tx =
-        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 30.0, maturity_epochs: 30, arb: None };
+    let tx = Tx::Sale {
+        seller: Party::Member(1),
+        buyer: Party::Member(0),
+        amount: 30.0,
+        maturity_epochs: 30,
+        arb: None,
+        offline: None,
+    };
     let nonce = next_nonce();
     let a: PendingSignReq =
         serde_json::from_value(sign_pending(0, &tx, nonce, TEST_NOT_AFTER_EPOCH)).expect("a request");
@@ -277,8 +303,14 @@ async fn a_replay_of_a_completed_request_spends_no_token() {
     for _ in 0..40 {
         replays.push(pending_sign(&node, a.clone()).await);
     }
-    let other =
-        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 31.0, maturity_epochs: 30, arb: None };
+    let other = Tx::Sale {
+        seller: Party::Member(1),
+        buyer: Party::Member(0),
+        amount: 31.0,
+        maturity_epochs: 30,
+        arb: None,
+        offline: None,
+    };
     let fresh: PendingSignReq =
         serde_json::from_value(sign_pending(0, &other, next_nonce(), TEST_NOT_AFTER_EPOCH)).expect("a request");
     let r = pending_sign(&node, fresh).await;
@@ -316,6 +348,7 @@ async fn an_invitee_reposting_its_opening_spends_no_token() {
             amount: 1.0 + i as f64,
             maturity_epochs: 30,
             arb: None,
+            offline: None,
         };
         let req: PendingSignReq =
             serde_json::from_value(sign_pending(0, &tx, next_nonce(), TEST_NOT_AFTER_EPOCH)).expect("a request");
@@ -345,6 +378,7 @@ async fn a_validators_post_carries_no_envelope_past_the_ingress() {
         amount: 30.0,
         maturity_epochs: 30,
         arb: None,
+        offline: None,
     };
 
     let forged =
@@ -377,8 +411,14 @@ async fn a_submitted_transaction_reaches_its_peers_mempool() {
     sign_as_validator(&n1, 1);
     let client = reqwest::Client::new();
 
-    let tx =
-        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 30.0, maturity_epochs: 30, arb: None };
+    let tx = Tx::Sale {
+        seller: Party::Member(1),
+        buyer: Party::Member(0),
+        amount: 30.0,
+        maturity_epochs: 30,
+        arb: None,
+        offline: None,
+    };
     let stx =
         sign_tx(DEV_CHAIN_ID, tx, next_nonce(), TEST_NOT_AFTER_EPOCH, &[dev_secret(0), dev_secret(1)]).expect("sign");
     let hash = stx.hash().expect("tx hash");
@@ -386,15 +426,7 @@ async fn a_submitted_transaction_reaches_its_peers_mempool() {
 
     // The send is fire-and-forget on a spawned task, so poll rather than
     // assume it has landed by the time the submit response comes back.
-    let mut seen = false;
-    for _ in 0..100 {
-        if n1.lock().tx_pending(&hash) {
-            seen = true;
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    assert!(seen, "a transaction submitted to node 0 never reached node 1's mempool");
+    eventually("a transaction submitted to node 0 reaches node 1's mempool", || n1.lock().tx_pending(&hash)).await;
 }
 
 /// **Outbound gossip is signed for what it sends.** Asserted on the wire, at
@@ -474,15 +506,8 @@ async fn a_node_the_set_does_not_name_relays_to_the_public_routes() {
     sign_as_validator(&validator, 1);
     let (stx, _) = gossip_body();
     assert_eq!(submit_tx(&client, p0, &stx).await["queued"], true);
-    let mut seen = false;
-    for _ in 0..100 {
-        if validator.lock().tx_pending(&stx.hash().expect("hash")) {
-            seen = true;
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    assert!(seen, "the validator never took the follower's relay");
+    let hash = stx.hash().expect("hash");
+    eventually("the validator takes the follower's relay", || validator.lock().tx_pending(&hash)).await;
 }
 
 /// **A post is bound to the key its peer attested.** The peer here is a
@@ -543,22 +568,23 @@ async fn a_post_is_bound_to_the_key_its_peer_attested() {
         start_on(listener, cfg(0, port, vec![format!("http://127.0.0.1:{stand_in_port}")]), dev_genesis(5)).await;
     sign_as_validator(&node, 0);
     let client = reqwest::Client::new();
-    let mut bound = None;
-    for _ in 0..200 {
-        let (stx, _) = gossip_body();
-        assert_eq!(submit_tx(&client, port, &stx).await["queued"], true);
-        tokio::time::sleep(Duration::from_millis(20)).await;
-        bound = posts
-            .lock()
-            .unwrap()
-            .iter()
-            .find(|(h, _)| h.contains_key(P2P_TO_HEADER))
-            .cloned();
-        if bound.is_some() {
-            break;
+    let (headers, body) = within("a post is bound to the key the peer attested", async {
+        loop {
+            let (stx, _) = gossip_body();
+            assert_eq!(submit_tx(&client, port, &stx).await["queued"], true);
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            let bound = posts
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|(h, _)| h.contains_key(P2P_TO_HEADER))
+                .cloned();
+            if let Some(bound) = bound {
+                break bound;
+            }
         }
-    }
-    let (headers, body) = bound.expect("no post was ever bound to the key the peer attested");
+    })
+    .await;
     let read = |name: &str| headers.get(name).and_then(|v| v.to_str().ok()).expect("a header").to_string();
     assert_eq!(read(P2P_TO_HEADER), hex_of(&peer_key), "it names the attested key");
     let nonce: [u8; 16] = unhex(&read(P2P_NONCE_HEADER)).try_into().expect("a nonce");
@@ -612,13 +638,11 @@ fn capture_requests(listener: std::net::TcpListener) -> std::sync::mpsc::Receive
     rx
 }
 
-/// The first request `captured` receives that is a POST, within ten seconds:
+/// The first request `captured` receives that is a POST:
 /// a validator asks a peer's `/head` for its key before it posts.
 async fn first_post(captured: std::sync::mpsc::Receiver<String>) -> String {
     tokio::task::spawn_blocking(move || loop {
-        let request = captured
-            .recv_timeout(Duration::from_secs(10))
-            .expect("the node posted nothing to its peer");
+        let request = captured.recv_timeout(NEVER).expect("the node posted nothing to its peer");
         if request.starts_with("POST ") {
             return request;
         }

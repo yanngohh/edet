@@ -64,12 +64,15 @@ async fn a_halted_node_answers_every_route_with_its_halt() {
 /// **A node whose snapshot the store refused serves that refusal**, as it
 /// serves one of its logs: the block is on the log, but the disk no longer
 /// takes writes, so the replica stops where the appends' refusals stop it and
-/// every route answers 503 naming the height, rather than the engine's exit
-/// being the only sign of it (`Replica::commit_applied`).
+/// every route answers 503 naming the snapshot's height, rather than the
+/// engine's exit being the only sign of it. The node writes the snapshot
+/// beside the commit (`Replica::snapshot_beside`), so the commit that comes
+/// after the refused write settles it: it is refused, unapplied, and the
+/// replica halts at the snapshot's height (`Replica::settle_snapshot`).
 ///
 /// The write is refused by a directory where `snapshot.tmp` is created.
 ///
-/// Mutation that bites: return `snapshot_now`'s error from `commit_applied`
+/// Mutation that bites: return the settled refusal from `settle_snapshot`
 /// without `halt_for_store`. The commit reports its error and every route goes
 /// on answering 200.
 #[tokio::test]
@@ -98,11 +101,19 @@ async fn a_node_whose_snapshot_was_refused_answers_every_route_with_its_halt() {
         let mut core = node.lock();
         let block =
             crate::block::Block { height: 1, time_secs: 86_400, app_hash: core.replica.app_hash(), txs: Vec::new() };
+        core.commit_decided(&block, b"certificate")
+            .expect("the snapshot is written beside the commit");
+        core.replica.wait_for_snapshot();
+        let next =
+            crate::block::Block { height: 2, time_secs: 86_401, app_hash: core.replica.app_hash(), txs: Vec::new() };
         let refused = core
-            .commit_decided(&block, b"certificate")
-            .expect_err("the snapshot cannot be written");
-        assert!(matches!(refused, crate::replica::ReplicaError::Store(_)), "unexpected error: {refused:?}");
-        assert_eq!(core.replica.height, 1, "fixture: the block took its height");
+            .commit_decided(&next, b"certificate")
+            .expect_err("the snapshot was not written");
+        assert!(
+            matches!(refused, crate::replica::ReplicaError::Halted { height: 1, .. }),
+            "unexpected error: {refused:?}"
+        );
+        assert_eq!(core.replica.height, 1, "the block after the refused snapshot is not applied");
     }
 
     for path in ["/head", "/health", "/members", "/member/0", "/params"] {

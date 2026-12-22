@@ -525,8 +525,7 @@ impl Network {
         for (ci, &c) in members.iter().enumerate() {
             let mut held = load.held.range((c, 0)..=(c, usize::MAX)).peekable();
             let mut pooled = load.pool.range((c, 0)..=(c, usize::MAX)).peekable();
-            let at = |it: &mut std::iter::Peekable<std::collections::btree_map::Range<'_, (usize, usize), u64>>,
-                      d: usize| {
+            let at = |it: &mut std::iter::Peekable<edet_chunked::Range<'_, (usize, usize), u64>>, d: usize| {
                 while it.peek().is_some_and(|(&(_, hd), _)| hd < d) {
                     it.next();
                 }

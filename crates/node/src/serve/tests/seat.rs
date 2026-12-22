@@ -38,6 +38,7 @@ async fn head_reports_the_seat_commitment_against_the_seed() {
                 amount: 1.0,
                 maturity_epochs: 30,
                 arb: None,
+                offline: None,
             },
             &[k, member_key(0)],
         )
@@ -63,8 +64,14 @@ async fn head_reports_the_seat_commitment_against_the_seed() {
 async fn a_queued_transaction_returns_the_hash_its_outcome_is_keyed_on() {
     let (_node, port) = start_solo(dev_genesis(5)).await;
     let client = reqwest::Client::new();
-    let tx =
-        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 30.0, maturity_epochs: 30, arb: None };
+    let tx = Tx::Sale {
+        seller: Party::Member(1),
+        buyer: Party::Member(0),
+        amount: 30.0,
+        maturity_epochs: 30,
+        arb: None,
+        offline: None,
+    };
     let good =
         sign_tx(DEV_CHAIN_ID, tx, next_nonce(), TEST_NOT_AFTER_EPOCH, &[dev_secret(0), dev_secret(1)]).expect("sign");
     let res = submit_tx(&client, port, &good).await;

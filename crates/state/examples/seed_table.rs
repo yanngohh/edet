@@ -81,6 +81,7 @@ fn accept(d: &mut Driver, creditor: MemberId, debtor: MemberId, amount: f64, ter
             amount,
             maturity_epochs: term,
             arb: None,
+            offline: None,
         },
         &[key(creditor as usize), key(debtor as usize)],
     );

@@ -20,6 +20,12 @@
      * and a "nobody" seats a newcomer only when confirmed the same way. A code
      * that carries the seller's key names them by that key where this device
      * cannot ask.
+     *
+     * **Offline** (`lib/offline.ts`) the lookup asks nobody: an address
+     * resolves to an account the validators named to this device before
+     * (`lib/named.ts`), and anything else is refused in one sentence — a
+     * newcomer too, since the ledger cannot be asked whether anybody holds
+     * the key.
      */
     import { _ } from 'svelte-i18n';
     import { createEventDispatcher } from 'svelte';
@@ -36,6 +42,7 @@
     import { customChainId, customValidatorSet, networkId } from '../lib/node';
     import { declaredChainId, declaredSetAnchor } from '../lib/networks';
     import { offerAnchor, takeOfferedAnchor, type AnchorReplaces } from '../lib/vouch';
+    import { offline } from '../lib/offline';
 
     /** Resolved member id (null until a valid, known address is entered). */
     export let value: number | null = null;
@@ -110,6 +117,7 @@
         | 'unknown'
         | 'unreachable'
         | 'unconfirmed'
+        | 'offline'
         | 'pastList'
         | 'invalid'
         | 'mismatch'
@@ -237,7 +245,7 @@
             // newcomer either — a key the node could not be asked about may
             // well be a member's. An answer no validator vouched for is that
             // too, never the node's word.
-            state = r.kind === 'unreachable' && r.unconfirmed ? 'unconfirmed' : r.kind;
+            state = r.kind === 'unreachable' && r.offline ? 'offline' : r.kind === 'unreachable' && r.unconfirmed ? 'unconfirmed' : r.kind;
             value = null;
             party = null;
         } else if (r.kind === 'unknown') {
@@ -261,7 +269,9 @@
         }
     }
 
-    $: void resolve(text);
+    // Asked again when the device goes offline or comes back: the answer
+    // depends on who can be asked (`lib/resolve.ts::offlineLookup`).
+    $: void ($offline, resolve(text));
 
     function onScanned(e: CustomEvent<string>) {
         scanning = false;
@@ -318,6 +328,8 @@
         <span class="hint bad">{$_('addressInput.unreachable', { default: 'This address could not be looked up: the node did not answer. Try again in a moment.' })}</span>
     {:else if state === 'unconfirmed'}
         <span class="hint bad">{$_('addressInput.unconfirmed', { default: 'This address could not be looked up: the validators have not vouched for the node’s answer. Try again in a moment.' })}</span>
+    {:else if state === 'offline'}
+        <span class="hint bad">{$_('addressInput.offline', { default: 'No node is answering, and the validators have not named this address to this device, so you cannot trade with it until a node answers.' })}</span>
     {:else if state === 'pastList'}
         <span class="hint bad">{$_('addressInput.pastList', { default: 'This address could not be looked up: without an account, this device reads only the first members of the ledger, and it is not among them.' })}</span>
     {:else if state === 'invalid'}

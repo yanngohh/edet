@@ -287,14 +287,16 @@ fn a_coalition_between_the_bars_cannot_amend_its_way_to_two_thirds() {
 }
 
 /// **`Exit` succeeds at most once, a Suspended member may still take it, and
-/// the stakes on the leaver stay in the graph.**
+/// the stakes on the leaver stay in the graph.** The exiter asks at tick 10
+/// and leaves once the wait has run (`count::EXIT_DELAY_EPOCHS`), inside the
+/// sixty ticks.
 ///
 /// Mutation that bites: admit a second `Exit` on an `Exited` row — the probe's
 /// "every later write refused" fails at once, since the archetype emits one
 /// every tick after it leaves.
 #[test]
 fn an_exiter_leaves_once_under_sanction_and_leaves_its_stakes_behind() {
-    let (summary, r) = row("exit-under-suspension", 9, 30, "exiter");
+    let (summary, r) = row("exit-under-suspension", 9, 60, "exiter");
     reached(&r, "exiter");
     assert_eq!(summary.exits, 1);
     assert!(summary.refused.get("ET-MEM-002").copied().unwrap_or(0) > 0);

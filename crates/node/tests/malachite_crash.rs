@@ -63,7 +63,7 @@ mod common;
 use common::load::{every_pair, Load};
 use common::{
     compare_stores, fail_stop_lines, heights, node_log, read_status, run_cli_env, scratch_on_disk, spawn_env, Budget,
-    Cluster, Watch, XorShift,
+    Cluster, Watch, XorShift, HANG,
 };
 
 const NODES: usize = 4;
@@ -159,8 +159,8 @@ fn settle(port: u16) {
         .expect("a runtime");
     rt.block_on(async {
         let client = common::client();
-        common::await_health(&client, &[port], Duration::from_secs(120)).await;
-        common::await_epoch_settled(&client, port, Duration::from_secs(240)).await;
+        common::await_health(&client, &[port]).await;
+        common::await_epoch_settled(&client, port).await;
     });
 }
 
@@ -270,12 +270,12 @@ fn a_validator_killed_at_any_moment_restarts_and_agrees() {
     let mut watch = Watch::new(&home, &live, Budget::STALL);
     let reach = |height: u64| move |home: &Path, live: &[usize]| live.iter().all(|&i| height_of(home, i) >= height);
     watch
-        .run_until(Duration::from_secs(300), reach(5))
+        .run_until(300, reach(5))
         .unwrap_or_else(|why| panic!("the cluster never reached height 5: {why}"));
     settle(ports[0]);
     let load = Load::start(ports.clone(), every_pair(4), Duration::from_millis(400), 1_000_000);
     watch
-        .run_until(Duration::from_secs(300), reach(PRUNE_MARGIN + 16))
+        .run_until(300, reach(PRUNE_MARGIN + 16))
         .unwrap_or_else(|why| panic!("the cluster never grew past the log it keeps: {why}"));
 
     let mut rng = XorShift::new(0xC4A5_0001);
@@ -303,7 +303,7 @@ fn a_validator_killed_at_any_moment_restarts_and_agrees() {
         let others: Vec<usize> = live.iter().copied().filter(|&i| i != victim).collect();
         let tip = heights(&home, &others).into_iter().max().unwrap_or(0);
         watch
-            .run_until(Duration::from_secs(300), |home, _| height_of(home, victim) > tip)
+            .run_until(300, |home, _| height_of(home, victim) > tip)
             .unwrap_or_else(|why| {
                 panic!(
                     "cycle {cycle}: node {victim}, killed after {delay:?} with {landing:?}, did not come back to {tip}: \
@@ -317,7 +317,7 @@ fn a_validator_killed_at_any_moment_restarts_and_agrees() {
     // A quiet stretch: no more kills, and all four committing together.
     let tip = heights(&home, &live).into_iter().max().unwrap_or(0);
     watch
-        .run_until(Duration::from_secs(300), reach(tip + 5))
+        .run_until(300, reach(tip + 5))
         .unwrap_or_else(|why| panic!("the four did not all go on past {tip} after the last restart: {why}"));
     let (submitted, queued, ok, rejected, lost) = load.stats.counts();
     let codes = load.stats.codes_line();
@@ -422,7 +422,7 @@ fn a_validator_restarted_over_torn_files_recovers() {
     let mut cluster = rig.start_all();
     let mut watch = Watch::new(&home, &live, Budget::STALL);
     watch
-        .run_until(Duration::from_secs(300), |home, live| live.iter().all(|&i| height_of(home, i) >= 24))
+        .run_until(300, |home, live| live.iter().all(|&i| height_of(home, i) >= 24))
         .unwrap_or_else(|why| panic!("the cluster never reached height 24: {why}"));
 
     kill(&mut cluster, VICTIM);
@@ -466,7 +466,7 @@ fn a_validator_restarted_over_torn_files_recovers() {
     let others: Vec<usize> = live.iter().copied().filter(|&i| i != VICTIM).collect();
     let tip = heights(&home, &others).into_iter().max().unwrap_or(0);
     watch
-        .run_until(Duration::from_secs(300), |home, _| height_of(home, VICTIM) >= tip + 8)
+        .run_until(300, |home, _| height_of(home, VICTIM) >= tip + 8)
         .unwrap_or_else(|why| {
             panic!(
                 "the validator did not recover over its torn files: {why}\n{}",
@@ -516,7 +516,7 @@ fn a_validator_restarted_over_torn_files_recovers() {
     rig.restart(&mut cluster, VICTIM);
     let tip = heights(&home, &others).into_iter().max().unwrap_or(0);
     watch
-        .run_until(Duration::from_secs(300), |home, _| height_of(home, VICTIM) >= tip + 3)
+        .run_until(300, |home, _| height_of(home, VICTIM) >= tip + 3)
         .unwrap_or_else(|why| panic!("the validator did not come back a second time: {why}"));
     let said = said_since(&home, VICTIM, said_before);
     let bytes = wal_torn + certs_torn;
@@ -553,7 +553,7 @@ fn flip(path: &Path, at: u64) {
 }
 
 /// Wait for node `i`'s process to end by itself, and say how and what it said
-/// since byte `from` of its log. A process still running after two minutes is
+/// since byte `from` of its log. A process that goes on running is
 /// a failure naming what it said.
 fn ends_by_itself(cluster: &mut Cluster, home: &Path, i: usize, from: usize) -> (std::process::ExitStatus, String) {
     let started = Instant::now();
@@ -562,7 +562,7 @@ fn ends_by_itself(cluster: &mut Cluster, home: &Path, i: usize, from: usize) -> 
             return (status, said_since(home, i, from));
         }
         assert!(
-            started.elapsed() < Duration::from_secs(120),
+            started.elapsed() < HANG,
             "the node is still running over what should have ended it:\n{}",
             said_since(home, i, from)
         );
@@ -608,7 +608,7 @@ fn a_corrupt_snapshot_is_refused_loudly_and_never_started_from() {
     let mut cluster = rig.start_all();
     let mut watch = Watch::new(&home, &live, Budget::STALL);
     watch
-        .run_until(Duration::from_secs(300), |home, live| live.iter().all(|&i| height_of(home, i) >= 20))
+        .run_until(300, |home, live| live.iter().all(|&i| height_of(home, i) >= 20))
         .unwrap_or_else(|why| panic!("the cluster never reached height 20: {why}"));
 
     kill(&mut cluster, VICTIM);
@@ -657,7 +657,7 @@ fn a_corrupt_snapshot_is_refused_loudly_and_never_started_from() {
     let others: Vec<usize> = live.iter().copied().filter(|&i| i != VICTIM).collect();
     let tip = heights(&home, &others).into_iter().max().unwrap_or(0);
     watch
-        .run_until(Duration::from_secs(120), |home, _| others.iter().all(|&i| height_of(home, i) >= tip + 5))
+        .run_until(120, |home, _| others.iter().all(|&i| height_of(home, i) >= tip + 5))
         .unwrap_or_else(|why| panic!("three of four go on committing: {why}"));
 
     // The previous snapshot, flipped: a start does not read it.
@@ -666,7 +666,7 @@ fn a_corrupt_snapshot_is_refused_loudly_and_never_started_from() {
     rig.restart(&mut cluster, VICTIM);
     let tip = heights(&home, &others).into_iter().max().unwrap_or(0);
     watch
-        .run_until(Duration::from_secs(300), |home, _| height_of(home, VICTIM) >= tip + 3)
+        .run_until(300, |home, _| height_of(home, VICTIM) >= tip + 3)
         .unwrap_or_else(|why| panic!("a start over a corrupt previous snapshot did not carry on: {why}"));
     assert!(cluster.exited().is_empty(), "a node exited");
     eprintln!("snapshot: a corrupt snapshot.prev.bin did not stop a start");
@@ -678,7 +678,7 @@ fn a_corrupt_snapshot_is_refused_loudly_and_never_started_from() {
     rig.restart(&mut cluster, VICTIM);
     let tip = heights(&home, &others).into_iter().max().unwrap_or(0);
     watch
-        .run_until(Duration::from_secs(300), |home, _| height_of(home, VICTIM) >= tip + 3)
+        .run_until(300, |home, _| height_of(home, VICTIM) >= tip + 3)
         .unwrap_or_else(|why| {
             panic!(
                 "the validator did not replay its log from the genesis: {why}\n{}",

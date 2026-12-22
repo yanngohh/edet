@@ -30,6 +30,7 @@ macro_rules! say {
 pub mod attest;
 pub mod block;
 pub mod mempool;
+pub mod pass;
 pub mod replica;
 pub mod store;
 

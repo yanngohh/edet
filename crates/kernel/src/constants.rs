@@ -412,6 +412,31 @@ pub const NETTING_MAX_VISITS_PER_EPOCH: u64 = 1_000_000;
 /// epochs past the epoch it was applied in.
 pub const MAX_TX_LIFETIME_EPOCHS: u64 = 30;
 
+/// **The longest a pass may live**, in epochs: the ceiling of the governed
+/// pass life, and the shortest the governed cover window may be
+/// (`COVER_WINDOW_EPOCHS`), so cover is held for an offline purchase at least
+/// as long as any pass it was signed under could still be shown. The ledger
+/// reads no pass: an offline purchase names the epoch its pass was read at,
+/// and its window ends no later than `MAX_TX_LIFETIME_EPOCHS` past that epoch
+/// (`sale::count`).
+pub const MAX_PASS_LIFE_EPOCHS: u64 = 7;
+
+/// **The pass life at genesis**, in epochs (`ParamKey::PassLife`): how long
+/// after the epoch it was read at a pass the validators sign stays good for an
+/// offline seller to sell on. Governed between one epoch and
+/// `MAX_PASS_LIFE_EPOCHS`; only a validator signing a pass and a wallet
+/// judging one read the dial.
+pub const PASS_LIFE_EPOCHS: u64 = 3;
+
+/// **The cover window at genesis**, in epochs (`ParamKey::CoverWindow`): how
+/// long after the epoch its pass was read an offline purchase still draws
+/// cover in the order of its buyer's count, and holds back what it claims
+/// from the buyer's later offline purchases. Ordered after it, the purchase
+/// is booked as an IOU with no cover and claims nothing (`sale::count`).
+/// Governed between `MAX_PASS_LIFE_EPOCHS`, so it outlasts every pass, and
+/// `MAX_TX_LIFETIME_EPOCHS`, past which no offline purchase is booked at all.
+pub const COVER_WINDOW_EPOCHS: u64 = 7;
+
 /// **The most free installments an obligation may be discharged in.** A
 /// partial payment is a repayment, and free, only if the row it stops on takes
 /// at least this fraction of the original amount; below it the sale still nets

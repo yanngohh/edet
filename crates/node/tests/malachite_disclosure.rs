@@ -19,7 +19,7 @@
 #![cfg(feature = "malachite")]
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use edet_node::block::{counter_nonce, hex32, pubkey_of, sign_tx, unhex32};
 use edet_node::engine_node::peer_id_of_public;
@@ -29,7 +29,7 @@ use edet_state::types::Party;
 mod common;
 use common::{
     await_epoch_settled, await_health, await_height, heights, node_log, run_cli, run_cli_out, scratch, spawn_with,
-    Budget,
+    Budget, Patience, HANG,
 };
 
 const CHAIN_ID: &str = "edet-disclosure-test";
@@ -161,12 +161,19 @@ async fn a_node_nobody_listed_is_refused_at_a_sealed_chains_consensus_port() {
         }
     });
     let client = common::client();
-    await_health(&client, &[CLIENT], Duration::from_secs(90)).await;
-    let epoch = await_epoch_settled(&client, CLIENT, Duration::from_secs(120)).await;
+    await_health(&client, &[CLIENT]).await;
+    let epoch = await_epoch_settled(&client, CLIENT).await;
 
     let signed = sign_tx(
         CHAIN_ID,
-        Tx::Sale { seller: Party::Member(0), buyer: Party::Member(2), amount: AMOUNT, maturity_epochs: 30, arb: None },
+        Tx::Sale {
+            seller: Party::Member(0),
+            buyer: Party::Member(2),
+            amount: AMOUNT,
+            maturity_epochs: 30,
+            arb: None,
+            offline: None,
+        },
         counter_nonce(1),
         epoch + edet_kernel::constants::MAX_TX_LIFETIME_EPOCHS,
         &[member_secret(2), member_secret(0)],
@@ -183,7 +190,7 @@ async fn a_node_nobody_listed_is_refused_at_a_sealed_chains_consensus_port() {
         .await
         .unwrap();
     assert_eq!(queued["queued"].as_bool(), Some(true), "the ingress refused the Sale: {queued}");
-    let start = std::time::Instant::now();
+    let mut patience = Patience::within(90);
     loop {
         // As founder 0, who signed it: an outcome is told to the ones who signed
         // the transaction and to validators (`views::tx_outcome`).
@@ -193,7 +200,9 @@ async fn a_node_nobody_listed_is_refused_at_a_sealed_chains_consensus_port() {
             Some("rejected") => panic!("the Sale was refused at commit: {v}"),
             _ => {}
         }
-        assert!(start.elapsed() < Duration::from_secs(90), "the Sale never committed");
+        if let Some(why) = patience.spent(&heights(&home, &[0, 1, 2, 3])) {
+            panic!("the Sale never committed: {why}");
+        }
         tokio::time::sleep(Duration::from_millis(150)).await;
     }
 
@@ -213,6 +222,21 @@ async fn a_node_nobody_listed_is_refused_at_a_sealed_chains_consensus_port() {
     let outsider = spawn_with(&home, &[9], |_| Vec::new());
     await_height(&home, &[0, 1, 2, 3], top + 15, Budget::within(120))
         .unwrap_or_else(|why| panic!("the validators stopped committing beside the outsider: {why}"));
+    // It dials each of them, and each refusal is waited for.
+    let refused = "Rejecting connection from non-persistent peer";
+    let refusing = || -> Vec<usize> {
+        (0..4)
+            .filter(|&i| {
+                node_log(&home, i)
+                    .lines()
+                    .any(|l| l.contains(refused) && l.contains(&outsider_id))
+            })
+            .collect()
+    };
+    let start = Instant::now();
+    while refusing().len() < 4 && start.elapsed() < HANG {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
     drop(outsider);
     drop(cluster);
 
@@ -229,15 +253,7 @@ async fn a_node_nobody_listed_is_refused_at_a_sealed_chains_consensus_port() {
     // Every validator it reached refused it at its identity (upstream's
     // gate), and one of them named it: the firewall let it through, which on
     // a sealed chain is the operator's to fix (`engine_halt::unlisted_peers`).
-    let refused = "Rejecting connection from non-persistent peer";
-    let refusing: Vec<usize> = (0..4)
-        .filter(|&i| {
-            node_log(&home, i)
-                .lines()
-                .any(|l| l.contains(refused) && l.contains(&outsider_id))
-        })
-        .collect();
-    assert_eq!(refusing, vec![0, 1, 2, 3], "every validator refuses the outsider:\n{}", node_log(&home, 0));
+    assert_eq!(refusing(), vec![0, 1, 2, 3], "every validator refuses the outsider:\n{}", node_log(&home, 0));
     let unlisted = "is neither a validator the ledger names nor a configured peer";
     assert!(
         (0..4).any(|i| node_log(&home, i).contains(unlisted)),

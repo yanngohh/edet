@@ -11,6 +11,9 @@ pub struct Gauges {
     pub height: u64,
     /// The committed tip's time, unix seconds (`Replica::last_time_secs`).
     pub tip_secs: u64,
+    /// The lowest height this node's store still holds
+    /// (`Replica::history_min_height`): what it serves a syncing peer from.
+    pub history_floor: u64,
     /// The ledger's generation as this node's caches see it (`NodeCore`'s
     /// `generation`): blocks that wrote what a read serves since the process
     /// started.

@@ -65,7 +65,7 @@ use serde::Serialize;
 /// It is not the crate version: a release that moves only a view, the wallet
 /// or the prose leaves it alone, and one that moves a transition bumps it
 /// whatever the crate version says.
-pub const PROTOCOL_VERSION: u32 = 24;
+pub const PROTOCOL_VERSION: u32 = 26;
 
 /// **The first protocol stamp whose hashed state has the shape this build
 /// reads.** A home stamped below it holds an earlier shape, whose snapshot
@@ -78,7 +78,7 @@ pub const PROTOCOL_VERSION: u32 = 24;
 /// nothing else, the shape before frozen with its converter beside it; the
 /// pinned descriptor (`tests/shape.rs`) fails a change nobody raised it for.
 /// A stamp that keeps the shape leaves it where it is.
-pub const STATE_SHAPE_STAMP: u32 = 20;
+pub const STATE_SHAPE_STAMP: u32 = 25;
 
 /// A value could not be encoded or decoded.
 ///

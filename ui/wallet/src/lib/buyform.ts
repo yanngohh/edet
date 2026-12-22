@@ -58,9 +58,14 @@ export function buyOptionsLine(o: {
  * which is also what lets the seller's acceptance rule sign a creditor's
  * purchase that only nets (`autosign.ts::repaysMyDebt`). One that books
  * anything — a covered part or an IOU — keeps the term chosen, panel or not.
+ *
+ * **A purchase made with no node answering always names the term chosen**:
+ * the ledger refuses one with none (`count::screen`, `ET-CNT-004`), whatever
+ * it books, so even one that only pays down what the seller owes goes out
+ * dated (`offline`).
  */
-export function saleTerm(o: { line: PaymentLine | null; dust: number; chosen: number }): number {
-    return booksDebt(o.line, o.dust) ? o.chosen : 0;
+export function saleTerm(o: { line: PaymentLine | null; dust: number; chosen: number; offline?: boolean }): number {
+    return o.offline === true || booksDebt(o.line, o.dust) ? o.chosen : 0;
 }
 
 /**

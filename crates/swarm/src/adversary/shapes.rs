@@ -31,7 +31,14 @@ impl<E: Entropy> Fuzz<E> {
     }
 
     fn purchase(seller: MemberId, buyer: MemberId, amount: f64, maturity_epochs: u64) -> Tx {
-        Tx::Sale { seller: Party::Member(seller), buyer: Party::Member(buyer), amount, maturity_epochs, arb: None }
+        Tx::Sale {
+            seller: Party::Member(seller),
+            buyer: Party::Member(buyer),
+            amount,
+            maturity_epochs,
+            arb: None,
+            offline: None,
+        }
     }
 
     /// `creditor` stands behind `debtor` the one way it is earned: it sells
@@ -187,6 +194,7 @@ impl<E: Entropy> Fuzz<E> {
                 amount: State::from_minor(100 * units),
                 maturity_epochs: term,
                 arb: None,
+                offline: None,
             };
             if self.deliver(seat, tally).is_err() {
                 return;

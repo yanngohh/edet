@@ -15,6 +15,8 @@ import { currentActorId, heldSecret } from './actors';
 import { keyProof } from './viewer';
 import { derivePublicKey } from './crypto';
 import { addressOfKey, parsePayInput } from './invite';
+import { namedByAddress, recordNamed } from './named';
+import { offline } from './offline';
 
 export type AddressKind = 'address' | 'pubkey' | 'invalid';
 
@@ -70,11 +72,16 @@ export interface Resolved {
  * without that mark, since nothing was there to vouch for; only the page of members an account-less
  * device reads is a member the validators did not name (`confirmed: false`).
  * `mismatch`: the code carries a key the confirmed row does not hold.
+ *
+ * **Offline** (`offline.ts`) nobody is asked: a member is one the validators
+ * named to this device before (`named.ts`), and anything else is
+ * `unreachable` with the `offline` mark — never `unknown`, never a newcomer,
+ * since the ledger was not asked whether anybody holds it.
  */
 export type Lookup =
     | { kind: 'member'; member: number; address: string | null; confirmed: boolean }
     | { kind: 'unknown' }
-    | { kind: 'unreachable'; why: string; unconfirmed?: boolean }
+    | { kind: 'unreachable'; why: string; unconfirmed?: boolean; offline?: boolean }
     | { kind: 'pastList' }
     | { kind: 'mismatch' };
 
@@ -93,6 +100,32 @@ export type Lookup =
 export async function resolveCounterparty(raw: string, keyHex: string | null = null): Promise<Lookup> {
     const { kind, clean } = classifyAddressInput(raw);
     if (kind === 'invalid') return { kind: 'unknown' };
+    if (get(offline)) return offlineLookup(kind, clean, keyHex);
+    const said = await lookUp(kind, clean, keyHex);
+    // **What the validators named is kept** for when no node answers
+    // (`named.ts`): a member this lookup believes, at its address.
+    if (said.kind === 'member' && said.confirmed) recordNamed(said.member, said.address);
+    return said;
+}
+
+/**
+ * **A lookup with no node to ask**: the account the validators named to this
+ * device at that address — or, for a key, at the address the key derives —
+ * and nobody else. A code's key must derive the address kept, since whether a
+ * rotated account holds it now is the validators' to say, and they cannot be
+ * asked.
+ */
+export function offlineLookup(kind: 'address' | 'pubkey', clean: string, keyHex: string | null): Lookup {
+    const chain = declaredChainId(get(networkId), get(customChainId));
+    const nobody: Lookup = { kind: 'unreachable', why: 'offline', offline: true };
+    if (chain === null) return nobody;
+    const named = namedByAddress(kind === 'address' ? clean : addressOfKey(chain, clean));
+    if (!named) return nobody;
+    if (keyHex !== null && addressOfKey(chain, keyHex.toLowerCase()) !== named.address) return nobody;
+    return { kind: 'member', member: named.member, address: named.address, confirmed: true };
+}
+
+async function lookUp(kind: 'address' | 'pubkey', clean: string, keyHex: string | null): Promise<Lookup> {
     const needle = kind === 'address' ? clean.slice(2) : clean;
     const me = get(currentActorId);
     const secret = me === null ? null : heldSecret(me);

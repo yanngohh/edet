@@ -11,10 +11,16 @@
  * strictly later than the current one and no further than `MAX_HORIZON_EPOCHS`
  * from today. The checks run in that order, and so do the ones below.
  *
+ * **Nor with a party that has left.** What a member that has left is paid goes
+ * to the reserve (`sale/receipts.rs::receive`), so its signature on a later
+ * date consents for a loss that is no longer its own, the case the
+ * community's part already refuses. The wallet does not ask for it, and says
+ * why where the row is.
+ *
  * Pure, so the rule is tested here and the screens only ask it.
  */
 
-import type { ContractView } from './api';
+import type { ContractView, MemberStatus } from './api';
 
 /** `kernel::constants::MAX_HORIZON_EPOCHS`: the furthest a due date may be set from today. */
 export const MAX_HORIZON_EPOCHS = 10_000;
@@ -27,7 +33,10 @@ export type ExtendBlocker =
     | 'closed'
     /** Some of it is owed to the community (or lent by it), or it is carried over and the seed stands
      *  behind its date: nobody who signs consents for that. */
-    | 'covered';
+    | 'covered'
+    /** The other party has left the community: what it is paid goes to the reserve, so its
+     *  signature consents for nobody who loses by the date. */
+    | 'left';
 
 /** What is wrong with a due date asked for, past the row itself. */
 export type ExtendProblem =
@@ -42,9 +51,14 @@ const isId = (n: unknown): n is number => typeof n === 'number' && Number.isInte
 /**
  * Why `me` cannot start an extension of `c`, or null when the row is one the
  * ledger would extend. **Unknown is not "owes nothing"**: a row whose
- * community part the node did not serve is not offered.
+ * community part the node did not serve is not offered. `other` is the other
+ * party's status as the member list serves it to every reader.
  */
-export function extendBlocker(c: ContractView, me: number | null | undefined): ExtendBlocker | null {
+export function extendBlocker(
+    c: ContractView,
+    me: number | null | undefined,
+    other?: MemberStatus,
+): ExtendBlocker | null {
     if (typeof me !== 'number' || !isId(c.debtor) || !isId(c.creditor)) return 'not-a-party';
     if (c.debtor === c.creditor || (c.debtor !== me && c.creditor !== me)) return 'not-a-party';
     if (c.status !== 'active') return 'closed';
@@ -52,6 +66,7 @@ export function extendBlocker(c: ContractView, me: number | null | undefined): E
         return 'covered';
     }
     if (c.covered) return 'covered';
+    if (other === 'exited') return 'left';
     return null;
 }
 
@@ -69,8 +84,9 @@ export function extendProblem(
     me: number | null | undefined,
     epoch: number,
     newMaturity: number,
+    other?: MemberStatus,
 ): ExtendProblem | null {
-    const blocker = extendBlocker(c, me);
+    const blocker = extendBlocker(c, me, other);
     if (blocker !== null) return blocker;
     if (!Number.isInteger(newMaturity) || newMaturity <= c.maturity_epoch) return 'not-later';
     if (newMaturity > latestDueDate(epoch)) return 'too-long';
@@ -81,8 +97,13 @@ export function extendProblem(
  * Whether the wallet offers to extend `c`: the ledger would accept SOME later
  * date, which a row already due at the horizon's end has not got.
  */
-export function canExtend(c: ContractView, me: number | null | undefined, epoch: number): boolean {
-    return extendProblem(c, me, epoch, c.maturity_epoch + 1) === null;
+export function canExtend(
+    c: ContractView,
+    me: number | null | undefined,
+    epoch: number,
+    other?: MemberStatus,
+): boolean {
+    return extendProblem(c, me, epoch, c.maturity_epoch + 1, other) === null;
 }
 
 /** The other party of `c` to `me`, or null when `me` is not one of two. */

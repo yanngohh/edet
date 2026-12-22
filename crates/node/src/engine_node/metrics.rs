@@ -274,6 +274,13 @@ pub(super) fn encode_gauges(
     gauge(e, "ledger_height", "the height of the last block this node's ledger committed", g.height)?;
     gauge(
         e,
+        "ledger_history_floor",
+        "the lowest height this node's store still holds, what it serves a syncing peer from: a node whose height is \
+         below every peer's floor cannot take the blocks it missed by sync",
+        g.history_floor,
+    )?;
+    gauge(
+        e,
         "ledger_tip_age_seconds",
         "seconds since the committed tip was dated, by this node's clock: about one on a chain that runs, which \
          commits a block a second idle",

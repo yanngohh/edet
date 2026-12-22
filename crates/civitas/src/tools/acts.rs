@@ -453,6 +453,8 @@ impl<'a> Day<'a> {
                             "FadeTerms" => ParamKey::FadeTerms,
                             "SeatFraction" => ParamKey::SeatFraction,
                             "StakeFraction" => ParamKey::StakeFraction,
+                            "PassLife" => ParamKey::PassLife,
+                            "CoverWindow" => ParamKey::CoverWindow,
                             other => return Err(format!("no parameter {other:?}")),
                         };
                         let raw = input.get("value").map(|v| match v {

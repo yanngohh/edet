@@ -175,6 +175,7 @@ fn the_recovery_path_stays_open_at_full_saturation() {
     assert_eq!(c.st.contracts[&cid].status, ContractStatus::Settled, "settlement is free, and works");
 
     c.st.members.get_mut(&1).unwrap().bonds.clear();
+    c.ask_to_leave(1, &[key(1)]);
     c.ok(Tx::Exit { member: 1 }, &[key(1)]);
     assert_eq!(c.status(1), MemberStatus::Exited, "so is leaving");
 }
@@ -225,6 +226,7 @@ fn a_repayment_is_free_when_neither_party_can_pay_for_a_sale() {
         amount,
         maturity_epochs: MATURITY,
         arb: None,
+        offline: None,
     };
     assert_eq!(
         c.apply(sale(SEED + 0.01), &[key(0), key(1)]),
@@ -833,6 +835,7 @@ fn a_community_at_its_ceiling_still_trades_and_still_refuses_seeding() {
             amount: 25.0,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[key(6), key(7)],
     );
@@ -845,6 +848,7 @@ fn a_community_at_its_ceiling_still_trades_and_still_refuses_seeding() {
             amount: 10.0,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[key(7), newcomer],
     );
@@ -1014,6 +1018,7 @@ fn a_seed_lowered_onto_its_committed_floor_is_free_whatever_the_step() {
             amount: 2_990.0,
             maturity_epochs: 364,
             arb: None,
+            offline: None,
         },
         &[key(a as usize), key(x as usize)],
     );
@@ -1061,6 +1066,7 @@ fn the_public_quote_of_a_seed_lowering_does_not_move_at_the_committed_floor() {
             amount: 2_990.0,
             maturity_epochs: 364,
             arb: None,
+            offline: None,
         },
         &[key(a as usize), key(x as usize)],
     );
@@ -1292,7 +1298,7 @@ fn seat_a_seed_member(c: &mut Chain, u: MemberId, d: MemberId) {
 
 /// **The same theorem, on the one zero that was still answering "unlimited".**
 ///
-/// The free list justified `Exit` as closing what it touches. It closes
+/// The free list justified `Exit` as closing what it touches. It closed
 /// nothing, and nothing refused it. Measured without the refusal: **500 of 500** repeated `Exit`s accepted on an
 /// already-`Exited` row, with `bond_free_allowance` at zero and
 /// `bond_headroom` at 0.00 — a member with no write budget at all growing
@@ -1300,17 +1306,34 @@ fn seat_a_seed_member(c: &mut Chain, u: MemberId, d: MemberId) {
 /// root. `bond::admits` returned true for every one of them, so the mempool
 /// screen was not the bound either.
 ///
-/// Every other free class already refuses its own second call, which is why
-/// this was the only one: `RotateVeto` ET-ROT-003, `RotateFinalize`
-/// ET-ROT-004, `MarkExpired` ET-CTR-002, `ForfeitBonds` ET-BND-002. Found while
-/// scoping the note that "`Exit` and suspension are underspecified".
+/// Each of an exit's two acts refuses its own repeat: a request while one is
+/// pending (`ET-LIF-005`), an exit on a row that left (`ET-MEM-002`). Every
+/// other free class refuses its own second call: `RotateVeto` ET-ROT-003,
+/// `RotateFinalize` ET-ROT-004, `MarkExpired` ET-CTR-002, `ForfeitBonds`
+/// ET-BND-002. Found while scoping the note that "`Exit` and suspension are
+/// underspecified".
+///
+/// Mutation that bites: let a request stand where one is pending (drop the
+/// `ET-LIF-005` refusal in `apply::exit`); the repeats are admitted.
 #[test]
-fn exit_succeeds_at_most_once_and_stays_open_under_suspension() {
+fn each_act_of_an_exit_succeeds_once_and_both_stay_open_under_suspension() {
     let mut c = Chain::founded(2, 2);
     c.back(0, 2, 300.0);
     c.st.params.bond_free_allowance = 0;
     c.st.params.bond_fraction = 0.10;
 
+    // The request, then its repeats before it falls due: refused, and no
+    // cheaper than a bonded write.
+    c.ok(Tx::Exit { member: 2 }, &[key(2)]);
+    let due = c.st.members[&2].exit_at.expect("an exit pending");
+    let ids = c.st.applied_count();
+    for _ in 0..8 {
+        c.err(Tx::Exit { member: 2 }, &[key(2)], ET_LIF_EXIT_NOT_DUE);
+    }
+    assert!(c.st.applied_count() - ids <= 8, "a refused request must not be a cheaper write than a bonded one");
+    assert_eq!(c.st.members[&2].exit_at, Some(due), "and moves the exit nowhere");
+
+    c.exit_falls_due(2);
     c.ok(Tx::Exit { member: 2 }, &[key(2)]);
     assert_eq!(c.st.members[&2].status, MemberStatus::Exited);
     assert_eq!(c.st.bond_headroom(2), 0.0, "an exited row has no write budget");
@@ -1329,6 +1352,7 @@ fn exit_succeeds_at_most_once_and_stays_open_under_suspension() {
     let mut c = Chain::founded(2, 2);
     c.back(0, 3, 300.0);
     c.st.members.get_mut(&3).unwrap().status = MemberStatus::Suspended;
+    c.ask_to_leave(3, &[key(3)]);
     c.ok(Tx::Exit { member: 3 }, &[key(3)]);
     assert_eq!(c.st.members[&3].status, MemberStatus::Exited);
 }
@@ -1539,6 +1563,7 @@ fn a_token_wash_confers_neither_a_seat_nor_an_allowance() {
                 amount: 1.0,
                 maturity_epochs: MATURITY,
                 arb: None,
+                offline: None,
             },
             &[k, key(m as usize)],
         )
@@ -1589,6 +1614,7 @@ fn a_token_wash_confers_neither_a_seat_nor_an_allowance() {
             amount,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[hk, key(f as usize)],
     );
@@ -1671,6 +1697,7 @@ fn buys(c: &mut Chain, buyer: MemberId, seller: MemberId, amount: f64) {
             amount,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[key(seller as usize), key(buyer as usize)],
     );
@@ -1709,7 +1736,14 @@ fn two_shops_the_seed_does_not_reach_trade_on_the_holders_negative_debt() {
 /// reaches it nowhere.
 fn seated_seller(c: &mut Chain, k: Key, amount: f64) -> MemberId {
     c.ok(
-        Tx::Sale { seller: Party::Key(k), buyer: Party::Member(1), amount, maturity_epochs: MATURITY, arb: None },
+        Tx::Sale {
+            seller: Party::Key(k),
+            buyer: Party::Member(1),
+            amount,
+            maturity_epochs: MATURITY,
+            arb: None,
+            offline: None,
+        },
         &[k, key(1)],
     );
     let id = c.st.member_of_key(&k).expect("seated");
@@ -1754,7 +1788,14 @@ fn a_holder_lists_a_beneficiary_and_rotates_a_key_past_its_self_act() {
     // The control: a row seated owing what it bought holds nothing.
     let j = sk(2);
     c.ok(
-        Tx::Sale { seller: Party::Member(1), buyer: Party::Key(j), amount: 1.0, maturity_epochs: MATURITY, arb: None },
+        Tx::Sale {
+            seller: Party::Member(1),
+            buyer: Party::Key(j),
+            amount: 1.0,
+            maturity_epochs: MATURITY,
+            arb: None,
+            offline: None,
+        },
         &[j, key(1)],
     );
     let debtor = c.st.member_of_key(&j).expect("seated");
@@ -1815,6 +1856,7 @@ fn negative_debt_seats_nobody() {
         amount: 1.0,
         maturity_epochs: MATURITY,
         arb: None,
+        offline: None,
     };
     assert!(!edet_state::bond::admits(&c.st, &seat, &[j, key(holder as usize)]), "the gate refuses it");
     c.err(seat, &[j, key(holder as usize)], ET_BOND_SEAT_UNBACKED);
@@ -1865,6 +1907,7 @@ fn the_screen_names_the_refusal_the_gate_names() {
         amount: 10.0,
         maturity_epochs: MATURITY,
         arb: None,
+        offline: None,
     };
     agree(&mut c, ring, &[stranger_key(1), stranger_key(2)], ET_BOND_NO_PAYER);
 
@@ -1881,6 +1924,7 @@ fn the_screen_names_the_refusal_the_gate_names() {
         amount: 1.0,
         maturity_epochs: MATURITY,
         arb: None,
+        offline: None,
     };
     agree(&mut c, seat, &[j, key(holder as usize)], ET_BOND_SEAT_UNBACKED);
 
@@ -2040,6 +2084,7 @@ fn seats(seller: MemberId, newcomer: Key) -> (Tx, Vec<Key>) {
             amount: 1.0,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         vec![newcomer, key(seller as usize)],
     )
@@ -2110,6 +2155,7 @@ fn a_batch_spends_each_of_the_gates_budgets_once() {
                     amount: 50.0,
                     maturity_epochs: MATURITY,
                     arb: None,
+                    offline: None,
                 },
                 vec![key(seller as usize), key(buyer as usize)],
             )
@@ -2237,6 +2283,7 @@ mod final_review_free_classes {
         let mut c = Chain::founded(1, 2);
         c.back(0, 1, 500.0);
         c.lend(2, 1, 100.0);
+        c.ask_to_leave(1, &[key(1)]);
         let free = edet_state::bond::free_remaining(&c.st, 1);
         assert!(free > 0, "an established debtor holds an allowance");
         let ids = c.st.applied_count();
@@ -2280,6 +2327,7 @@ mod final_review_free_classes {
                     amount: 1.0,
                     maturity_epochs: MATURITY,
                     arb: None,
+                    offline: None,
                 }
             ),
             Ok(()),

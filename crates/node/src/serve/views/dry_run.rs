@@ -4,10 +4,11 @@
 use serde_json::{json, Value};
 
 use edet_state::types::{Owed, Party};
+use edet_state::State;
 
-use crate::serve::core::{Generation, NodeCore};
+use crate::serve::core::{NodeCore, ReadBase, ReadSide};
 use crate::serve::http::MAX_SIGNERS;
-use crate::serve::pending::ed25519_verify;
+use crate::serve::pending::{ed25519_verify, PendingPool};
 
 /// Dry-run a transaction against a clone of current state at `now_secs`.
 /// Lets a client surface the exact rejection code before submitting —
@@ -24,23 +25,26 @@ use crate::serve::pending::ed25519_verify;
 /// signature over this envelope's digest — in the request, or already held
 /// by this node's pending pool.
 ///
-/// The whole check under one borrow, for an in-process caller: the four steps
-/// the HTTP handler takes around the node lock (`check_tx_begin`,
-/// `Verify::verify`, `check_tx_prepare`, `Checked::finish`), in a row.
-pub fn check_tx(core: &mut NodeCore, tx: &crate::block::SignedTx, now_secs: u64, viewer: Option<u64>) -> Value {
-    match check_tx_begin(core, tx, viewer) {
+/// The whole check for an in-process caller holding the node lock: the four
+/// steps the HTTP handler takes with no node lock (`check_tx_begin`,
+/// `Verify::verify`, `check_tx_prepare`, `Checked::finish`), in a row, read on
+/// the replica's own ledger and dry-run on the published copy
+/// (`NodeCore::read_base`).
+pub fn check_tx(core: &NodeCore, tx: &crate::block::SignedTx, now_secs: u64, viewer: Option<u64>) -> Value {
+    let live = &core.replica.state;
+    match check_tx_begin(&core.reads, live, tx, viewer) {
         Begun::Done(v) => v,
         Begun::Throttled { bond } => Checked::Throttled { bond }.finish(now_secs),
         Begun::Verify(v) => {
             let verified = v.verify();
-            check_tx_prepare(core, tx, verified).finish(now_secs)
+            check_tx_prepare(&core.reads, live, core.read_base(), tx, verified).finish(now_secs)
         }
     }
 }
 
-/// What `check_tx` knows once it has read who is asking, under the lock: an
-/// answer, a refusal to copy the ledger, or the signatures still to verify
-/// OFF the lock before anything sealed is read.
+/// What `check_tx` knows once it has read who is asking: an answer, a refusal
+/// to copy the ledger, or the signatures still to verify, with no lock held,
+/// before anything sealed is read.
 pub enum Begun {
     Done(Value),
     Throttled { bond: Value },
@@ -84,25 +88,21 @@ impl Verify {
 /// execute on its own copy of the ledger. The dry run runs off the node lock:
 /// a transition's cost is the ledger's to bound, and one slow dry run held
 /// under the lock would hold every block the engine commits behind it. So does
-/// its copy, taken from the generation's shared one
-/// (`NodeCore::generation_copy`), which the lock pays for once per generation.
-/// A copy is the whole ledger
-/// all the same, so a party takes a dry run only from its own bucket
-/// (`NodeCore::allow_dry_run`): empty, the answer is `Throttled`, which the
-/// HTTP surface serves as 429 and an in-process caller as the public quote.
+/// its copy, taken from the one the last commit that wrote published
+/// (`NodeCore::publish`). A copy is the whole ledger all the same, so a party
+/// takes a dry run only from its own bucket (`ReadSide::allow_dry_run`):
+/// empty, the answer is `Throttled`, which the HTTP surface serves as 429 and
+/// an in-process caller as the public quote.
 pub enum Checked {
     Done(Value),
     DryRun(Box<DryRun>),
     Throttled { bond: Value },
 }
 
-/// A dry run of one envelope, from the generation's shared copy of the ledger
-/// (`NodeCore::generation_copy`), which it copies again for itself off the
-/// lock.
+/// A dry run of one envelope, from the published copy of the ledger
+/// (`NodeCore::publish`), which it copies again for itself off the lock.
 pub struct DryRun {
-    base: std::sync::Arc<Generation>,
-    /// The copy the shared one replaced, dropped here, off the lock.
-    retired: Option<std::sync::Arc<Generation>>,
+    base: ReadBase,
     tx: edet_state::Tx,
     tx_id: [u8; 32],
     not_after_epoch: u64,
@@ -122,10 +122,9 @@ impl Checked {
                 #[cfg(test)]
                 let _slot = d.gauge.enter();
                 #[cfg(test)]
-                let DryRun { base, retired, tx, tx_id, not_after_epoch, signers, bond, gauge: _ } = *d;
+                let DryRun { base, tx, tx_id, not_after_epoch, signers, bond, gauge: _ } = *d;
                 #[cfg(not(test))]
-                let DryRun { base, retired, tx, tx_id, not_after_epoch, signers, bond } = *d;
-                drop(retired);
+                let DryRun { base, tx, tx_id, not_after_epoch, signers, bond } = *d;
                 let mut st = base.state().clone();
                 drop(base);
                 st.begin_block(now_secs);
@@ -153,6 +152,11 @@ impl Checked {
 /// `original`, what the buyer owes — what the buy form shows as "covered X,
 /// Y as an IOU". `None`, and the key absent, where the sale booked nothing: a
 /// repayment in kind, a payment down, a purchase a balance paid in full.
+///
+/// **An offline purchase's split is the one its buyer's count orders**
+/// (`edet_state::count`): the copy applies the purchase as signed, so inside
+/// its cover window the cover is no more than its stretch claims and none of
+/// what the buyer's own offline promises below it hold, and past it none.
 ///
 /// Served only beside `ok`: the outcome reaches only a party to the draft or
 /// a validator (`check_tx_begin`), and the dry run executes only as the
@@ -189,16 +193,17 @@ fn public_bond(live: &edet_state::State, tx: &edet_state::Tx) -> Value {
 
 /// Step one, under the lock: who the caller is, the dry-run token, and what
 /// is left to verify. **Nothing sealed is read and no signature verified
-/// before the caller's own bucket has paid** (`NodeCore::allow_dry_run`): the
+/// before the caller's own bucket has paid** (`ReadSide::allow_dry_run`): the
 /// party gate reads which member holds which claimed key, the token is taken,
-/// and only then the digest and the pool are asked.
-pub fn check_tx_begin(core: &mut NodeCore, tx: &crate::block::SignedTx, viewer: Option<u64>) -> Begun {
+/// and only then the digest and the pool are asked. `live` is the ledger it
+/// reads: as published (`ReadBase`) for a caller with no node lock, the
+/// replica's own for one holding it.
+pub fn check_tx_begin(reads: &ReadSide, live: &State, tx: &crate::block::SignedTx, viewer: Option<u64>) -> Begun {
     // **Who the caller is, decided BEFORE anything is cloned.** The whole
     // ledger is copied to dry-run a transaction on, and an anonymous caller
     // never reaches the dry run — so cloning first hands one unauthenticated
-    // request a copy of the entire state, under the node lock, per call. Read
-    // off the live state; both reads are cheap map lookups.
-    let live = &core.replica.state;
+    // request a copy of the entire state per call. Both reads are cheap map
+    // lookups.
     // The OUTCOME is disclosed only to a party to this transaction (or a
     // validator); the bond quote is public and always returned. A refusal
     // code is a function of every party's private position, so to an
@@ -225,17 +230,16 @@ pub fn check_tx_begin(core: &mut NodeCore, tx: &crate::block::SignedTx, viewer: 
     // a curve operation per claimed signer: one token of the viewer's own
     // bucket for both, taken before either, and the public quote alone when
     // it is empty.
-    if !core.allow_dry_run(viewer) {
+    if !reads.allow_dry_run(viewer) {
         return Begun::Throttled { bond: public };
     }
-    let live = &core.replica.state;
     let Ok(tx_id) = tx.id(&live.chain_id) else {
         let mut bond = public;
         bond["allowance_applies"] = json!(edet_state::bond::allowance_applies(live, &tx.tx));
         return Begun::Done(json!({ "ok": false, "code": edet_state::errors::ET_TX_UNDIGESTABLE, "bond": bond }));
     };
-    let counted =
-        |k: &edet_state::types::Key| signs_for(live, k) == Some(viewer) || core.pending.holds_signature(&tx_id, k);
+    let pool = reads.pending();
+    let counted = |k: &edet_state::types::Key| signs_for(live, k) == Some(viewer) || pool.holds_signature(&tx_id, k);
     let to_verify = tx
         .signers
         .iter()
@@ -246,13 +250,19 @@ pub fn check_tx_begin(core: &mut NodeCore, tx: &crate::block::SignedTx, viewer: 
     Begun::Verify(Box::new(Verify { tx_id, viewer, signers: tx.signers.len(), to_verify }))
 }
 
-/// Step three, under the lock again: the quote, read as far as the signers
-/// who signed allow (`quoted_multiple`), and the dry run on the generation's
-/// shared copy of the ledger.
-pub fn check_tx_prepare(core: &mut NodeCore, tx: &crate::block::SignedTx, verified: Verified) -> Checked {
+/// Step three: the quote, read on `live` as far as the signers who signed
+/// allow (`quoted_multiple`), and the dry run on `base`, the published copy of
+/// the ledger. `live` is that copy for a caller with no node lock, the
+/// replica's own ledger for one holding it.
+pub fn check_tx_prepare(
+    reads: &ReadSide,
+    live: &State,
+    base: ReadBase,
+    tx: &crate::block::SignedTx,
+    verified: Verified,
+) -> Checked {
     let Verified { tx_id, viewer, signed } = verified;
-    let signers = counted_signers(core, tx, &tx_id, viewer, &signed);
-    let live = &core.replica.state;
+    let signers = counted_signers(live, &reads.pending(), tx, &tx_id, viewer, &signed);
     // What this transition class reserves, read off the SAME schedule the
     // gate enforces (`bond::bond_multiple`) rather than a table duplicated
     // client-side — a second copy would drift the first time the schedule
@@ -298,17 +308,15 @@ pub fn check_tx_prepare(core: &mut NodeCore, tx: &crate::block::SignedTx, verifi
     } else {
         tx.tx.clone()
     };
-    let (base, retired) = core.generation_copy();
     Checked::DryRun(Box::new(DryRun {
         base,
-        retired,
         tx: run,
         tx_id,
         not_after_epoch: tx.not_after_epoch,
         signers,
         bond,
         #[cfg(test)]
-        gauge: core.dry_run_gauge.clone(),
+        gauge: reads.dry_run_gauge.clone(),
     }))
 }
 
@@ -398,7 +406,7 @@ fn priced_as_class(st: &edet_state::State, tx: &edet_state::Tx) -> edet_state::T
             member: *member,
             seed: edet_state::State::from_minor(st.seed_members.get(member).copied().unwrap_or(0)),
         },
-        edet_state::Tx::Sale { seller, buyer, amount, maturity_epochs, arb: None } => edet_state::Tx::Sale {
+        edet_state::Tx::Sale { seller, buyer, amount, maturity_epochs, arb: None, offline } => edet_state::Tx::Sale {
             seller: *seller,
             buyer: *buyer,
             amount: *amount,
@@ -409,6 +417,7 @@ fn priced_as_class(st: &edet_state::State, tx: &edet_state::Tx) -> edet_state::T
                 window_epochs: 0,
                 award_cap: 0.0,
             }),
+            offline: *offline,
         },
         other => other.clone(),
     }
@@ -435,22 +444,22 @@ fn priced_as_class(st: &edet_state::State, tx: &edet_state::Tx) -> edet_state::T
 /// the caller's own half: the gate billed to them, then `ET-MEM-003` where
 /// the transition asks for a signature it does not have.
 ///
-/// The caller's own keys are read again here, under the lock that prices the
-/// draft: a key a rotation moved between the steps counts for its holder now.
+/// The caller's own keys are read here on the ledger the draft is priced on:
+/// a key a rotation moved counts for its holder there.
 fn counted_signers(
-    core: &NodeCore,
+    st: &State,
+    pool: &PendingPool,
     tx: &crate::block::SignedTx,
     digest: &[u8; 32],
     viewer: u64,
     verified: &[bool],
 ) -> Vec<edet_state::types::Key> {
-    let st = &core.replica.state;
     tx.signers
         .iter()
         .enumerate()
         .filter(|&(i, k)| {
             signs_for(st, k) == Some(viewer)
-                || core.pending.holds_signature(digest, k)
+                || pool.holds_signature(digest, k)
                 || verified.get(i).copied().unwrap_or(false)
         })
         .map(|(_, k)| *k)
@@ -477,7 +486,8 @@ fn required_signers(st: &edet_state::State, tx: &edet_state::Tx) -> Vec<u64> {
         | Tx::SetConsensusKey { member, .. }
         | Tx::Exit { member }
         | Tx::DeclareSeed { member, .. }
-        | Tx::Assent { member, .. } => vec![*member],
+        | Tx::Assent { member, .. }
+        | Tx::Stay { member } => vec![*member],
         Tx::ListBeneficiaries { supporter, .. } => vec![*supporter],
         Tx::Propose { author, .. } | Tx::Withdraw { author, .. } => vec![*author],
         Tx::CorridorSend { sender, .. } => vec![*sender],
@@ -536,13 +546,18 @@ fn signs_for(st: &edet_state::State, key: &edet_state::types::Key) -> Option<u64
 /// (`SignedTx::id`), which a co-signer who did not submit holds. "pending" is
 /// answered for the hash only: the mempool is keyed by it.
 pub fn tx_outcome(core: &NodeCore, hash_hex: &str, viewer: Option<&Party>) -> Value {
+    tx_outcome_on(&core.reads, &core.replica.state, hash_hex, viewer)
+}
+
+/// `tx_outcome` with no node lock: the read side's outcomes and queue, and
+/// `st`, the ledger as published, for who the signers are.
+pub fn tx_outcome_on(reads: &ReadSide, st: &State, hash_hex: &str, viewer: Option<&Party>) -> Value {
     let unknown = json!({ "status": "unknown" });
     let Some(h) = crate::block::unhex32(hash_hex) else {
         return unknown;
     };
-    let st = &core.replica.state;
-    if let Some((outcome, signers)) = core.tx_outcome_and_signers(&h) {
-        if !outcome_is_told_to(st, viewer, signers) {
+    if let Some((outcome, signers)) = reads.outcome(&h) {
+        if !outcome_is_told_to(st, viewer, &signers) {
             return unknown;
         }
         return match outcome {
@@ -550,8 +565,8 @@ pub fn tx_outcome(core: &NodeCore, hash_hex: &str, viewer: Option<&Party>) -> Va
             Err(e) => json!({ "status": "rejected", "code": e.0 }),
         };
     }
-    match core.mempool.signers_of(&h) {
-        Some(signers) if outcome_is_told_to(st, viewer, signers) => json!({ "status": "pending" }),
+    match reads.queued_signers(&h) {
+        Some(signers) if outcome_is_told_to(st, viewer, &signers) => json!({ "status": "pending" }),
         _ => unknown,
     }
 }

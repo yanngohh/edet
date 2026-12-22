@@ -76,10 +76,10 @@ pub use stake::{committed_total, decay, reserved_total, seed_floor, stake};
 /// would raise the LENDER's own limit, so a member could grow their capacity
 /// by lending — which is backwards, and which a symmetric graph cannot
 /// express its way out of.
-pub type Edges = BTreeMap<(usize, usize), u64>;
+pub type Edges = edet_chunked::ChunkMap<(usize, usize), u64>;
 
 /// Flow currently held against outstanding credit, keyed like [`Edges`].
-pub type Reservations = BTreeMap<(usize, usize), u64>;
+pub type Reservations = edet_chunked::ChunkMap<(usize, usize), u64>;
 
 /// Sub-units of a minor unit a stake carries below the figure every query
 /// reads: a millionth. What [`decay`]'s floor would otherwise throw away.
@@ -90,7 +90,7 @@ pub const STAKE_SUB_UNITS: u64 = 1_000_000;
 /// and never beside an edge that is not there. A stake is `w + part / 10^6`
 /// minor units; every query reads `w`, and only the decay and a
 /// re-denomination read the part.
-pub type Remainders = BTreeMap<(usize, usize), u32>;
+pub type Remainders = edet_chunked::ChunkMap<(usize, usize), u32>;
 
 /// What each edge holds, read in ONE pass beside the edge map.
 ///
@@ -106,7 +106,7 @@ pub type Remainders = BTreeMap<(usize, usize), u32>;
 /// at 20,000, against 33 ms and 4.4 ms with nothing reserved. Keys must be
 /// asked in ascending order, which `debug_assert` holds.
 struct ReservedCursor<'a> {
-    next: std::iter::Peekable<std::collections::btree_map::Iter<'a, (usize, usize), u64>>,
+    next: std::iter::Peekable<edet_chunked::Iter<'a, (usize, usize), u64>>,
     #[cfg(debug_assertions)]
     last: Option<(usize, usize)>,
 }
@@ -188,7 +188,7 @@ pub struct PoolMut<'a> {
 /// maps apart — in journals the root reads — hands a query.
 pub type FlowRef<'a> = (&'a Reservations, &'a Committed);
 
-static NO_ARCS: Reservations = BTreeMap::new();
+static NO_ARCS: Reservations = edet_chunked::ChunkMap::new();
 
 /// What a query subtracts from the graph, and what it may move.
 ///
@@ -222,4 +222,21 @@ pub type SeedMembers = [(usize, u64)];
 /// entry naming no edge is skipped where it is read, an edge with no entry
 /// here is a node no query would find. So the one property a keeper must hold
 /// is coverage, and a keeper that cannot vouch for it passes none.
-pub type Backers = BTreeMap<usize, Vec<usize>>;
+pub type Backers = edet_chunked::ChunkMap<usize, Vec<usize>>;
+
+/// The backers index of `arcs`, stakes keyed `(creditor, debtor)`: each
+/// debtor's creditors in ascending order. Built from the pairs sorted by
+/// debtor: written debtor by debtor in the arcs' order, each new debtor would
+/// land inside the map and copy the chunk it lands in.
+pub fn backers_of<'a>(arcs: impl IntoIterator<Item = &'a (usize, usize)>) -> Backers {
+    let mut pairs: Vec<(usize, usize)> = arcs.into_iter().map(|&(c, d)| (d, c)).collect();
+    pairs.sort_unstable();
+    let mut runs: Vec<(usize, Vec<usize>)> = Vec::new();
+    for (d, c) in pairs {
+        match runs.last_mut() {
+            Some((last, cs)) if *last == d => cs.push(c),
+            _ => runs.push((d, vec![c])),
+        }
+    }
+    runs.into_iter().collect()
+}

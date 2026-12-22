@@ -38,7 +38,7 @@ use edet_state::types::Party;
 mod common;
 use common::{
     await_epoch_settled, await_health, await_height, compare_stores, fail_stop_lines, heights, node_log, outcome_as,
-    run_cli_env, scratch, spawn_env, Budget,
+    run_cli_env, scratch, spawn_env, Budget, HANG,
 };
 
 const NODES: usize = 4;
@@ -72,7 +72,14 @@ fn client_args(client: u16) -> impl Fn(usize) -> Vec<String> {
 fn sale(amount: f64, n: u64, not_after_epoch: u64) -> SignedTx {
     sign_tx(
         DEV_CHAIN_ID,
-        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount, maturity_epochs: 30, arb: None },
+        Tx::Sale {
+            seller: Party::Member(1),
+            buyer: Party::Member(0),
+            amount,
+            maturity_epochs: 30,
+            arb: None,
+            offline: None,
+        },
         counter_nonce(n),
         not_after_epoch,
         &[dev_secret(0), dev_secret(1)],
@@ -139,9 +146,9 @@ async fn a_poisoned_sale_is_left_out_by_every_proposer_and_the_set_goes_on() {
     let armed = [("EDET_POISON_SALE", POISON_MINOR.to_string())];
     let _cluster = spawn_env(&home, &ALL, client_args(CLIENT), &armed);
     let client = common::client();
-    await_health(&client, &ports, Duration::from_secs(60)).await;
+    await_health(&client, &ports).await;
     await_height(&home, &ALL, 2, Budget::within(180)).unwrap_or_else(|why| panic!("the four start: {why}"));
-    let epoch = await_epoch_settled(&client, ports[0], Duration::from_secs(120)).await;
+    let epoch = await_epoch_settled(&client, ports[0]).await;
     for i in ALL {
         assert!(node_log(&home, i).contains("EDET_POISON_SALE=4100"), "node {i} armed the poison");
     }
@@ -191,8 +198,10 @@ fn halted_at(log: &str) -> Option<u64> {
 
 /// **A proposer without the rule halts the set, as before it**: what the
 /// docs say a federation on two builds still meets. The poison sent to the
-/// validator proposing unchecked is in its block at its slot, and all four
-/// halt at that height on the audit.
+/// validator proposing unchecked is in its block at its slot, and every
+/// validator that receives the certified block halts at that height on the
+/// audit: a quorum at least. One the others stopped before telling has nobody
+/// left to hear it from, and stays below.
 #[tokio::test]
 async fn a_proposer_without_the_rule_halts_the_set_at_its_slot() {
     const CONSENSUS: u16 = 28704;
@@ -210,32 +219,39 @@ async fn a_proposer_without_the_rule_halts_the_set_at_its_slot() {
         &[armed[0].clone(), ("EDET_PROPOSE_UNCHECKED", "1".to_string())],
     );
     let client = common::client();
-    await_health(&client, &ports, Duration::from_secs(60)).await;
+    await_health(&client, &ports).await;
     await_height(&home, &ALL, 2, Budget::within(180)).unwrap_or_else(|why| panic!("the four start: {why}"));
-    let epoch = await_epoch_settled(&client, ports[UNCHECKED], Duration::from_secs(120)).await;
+    let epoch = await_epoch_settled(&client, ports[UNCHECKED]).await;
     assert!(node_log(&home, UNCHECKED).contains("EDET_PROPOSE_UNCHECKED:"), "the override reached the process");
 
     let poison = sale(POISON, 2, epoch + 10);
     let answer = submit(&client, ports[UNCHECKED], &poison).await;
     assert_eq!(answer["queued"], true, "the unchecked validator takes it: {answer}");
 
-    let until = Instant::now() + Duration::from_secs(180);
+    let until = Instant::now() + HANG;
+    let mut quorum: Option<Instant> = None;
     let halts = loop {
         let halts: Vec<Option<u64>> = ALL.iter().map(|&i| halted_at(&node_log(&home, i))).collect();
-        if halts.iter().all(Option::is_some) {
+        let stopped = halts.iter().flatten().count();
+        if stopped >= 3 {
+            quorum.get_or_insert_with(Instant::now);
+        }
+        if stopped == NODES || quorum.is_some_and(|at| at.elapsed() > Duration::from_secs(10)) {
             break halts;
         }
-        assert!(Instant::now() < until, "all four halt on the poison: {halts:?} at {:?}", heights(&home, &ALL));
+        assert!(Instant::now() < until, "a quorum halts on the poison: {halts:?} at {:?}", heights(&home, &ALL));
         std::thread::sleep(Duration::from_millis(200));
     };
-    let at = halts[0].expect("a height");
-    assert!(halts.iter().all(|h| *h == Some(at)), "at one height together: {halts:?}");
+    let at = halts.iter().flatten().copied().next().expect("a height");
+    assert!(halts.iter().flatten().all(|h| *h == at), "at one height together: {halts:?}");
+    let tops = heights(&home, &ALL);
+    assert!(tops.iter().all(|&h| h < at), "nobody commits it, halted or not: {tops:?} against {at}");
     let log = node_log(&home, UNCHECKED);
     assert!(
         log.contains(&format!("EDET_PROPOSE_UNCHECKED: height {at}'s batch")),
         "the height the unchecked validator proposed unchecked:\n{log}"
     );
-    for i in ALL {
+    for i in ALL.into_iter().filter(|&i| halts[i].is_some()) {
         let line = node_log(&home, i)
             .lines()
             .find(|l| l.contains("HALT:"))

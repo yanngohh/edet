@@ -342,6 +342,18 @@ impl Service {
         self
     }
 
+    /// Every forward at rest has rested its `forward_retry` out: what the wait
+    /// would do, done to the record, so a test of what follows the rest waits
+    /// for nothing and depends on no machine's pace.
+    #[cfg(test)]
+    pub(crate) fn forward_rests_are_over(&self) {
+        for at in held(&self.retry).values_mut() {
+            *at = at
+                .checked_sub(self.forward_retry)
+                .expect("a rest short enough to count back from now");
+        }
+    }
+
     /// The same service resting a corridor's loop from `first` to `max` after
     /// a panic, where a test cannot wait the seconds.
     #[cfg(test)]
@@ -415,7 +427,9 @@ impl Service {
                 }
             })
             .await;
-            let Err(e) = ended else { return };
+            // The loop never returns, so its task ends only by a panic or a
+            // cancellation.
+            let Err(e) = ended;
             if !e.is_panic() {
                 (self.say)(&format!("corridors: {partner}: the corridor's loop ended: {e}"));
                 return;
@@ -460,7 +474,7 @@ impl Service {
         #[cfg(test)]
         {
             use std::sync::atomic::Ordering::SeqCst;
-            if self.injected.left.fetch_update(SeqCst, SeqCst, |n| n.checked_sub(1)).is_ok() {
+            if self.injected.left.try_update(SeqCst, SeqCst, |n| n.checked_sub(1)).is_ok() {
                 panic!("an injected panic in the duties of {partner}");
             }
             self.injected.polls.fetch_add(1, SeqCst);
@@ -522,7 +536,7 @@ impl Service {
         for (partner, urls) in self.cfg.partners.iter().filter(|(p, _)| p.as_str() == only) {
             let open = st.corridors.get(partner).filter(|c| c.status == CorridorStatus::Open);
             let Some(c) = open else {
-                core.pending.drop_corridor(partner);
+                core.pending().drop_corridor(partner);
                 continue;
             };
             let unhandled = unhandled_numbers(c);
@@ -532,7 +546,7 @@ impl Service {
             // apply (`ET-COR-014`); both are dropped, the latter to be
             // offered again at the rate in force.
             let mut entries: BTreeMap<u64, ([u8; 32], u64, u64)> = core
-                .pending
+                .pending()
                 .corridor_entries(partner)
                 .into_iter()
                 .map(|(n, (digest, e))| {
@@ -575,7 +589,7 @@ impl Service {
                 queued,
             }));
             for n in stale {
-                core.pending.drop_corridor_number(partner, n);
+                core.pending().drop_corridor_number(partner, n);
             }
         }
         Ledger {

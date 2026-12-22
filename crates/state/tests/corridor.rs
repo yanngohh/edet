@@ -975,6 +975,7 @@ fn a_refund_to_a_sender_that_left_goes_to_the_reserve() {
     assert_eq!(c.st.members[&4].pos, 0);
     let release = c.st.epoch + c.st.params.bond_release_epochs + 1;
     c.goto(release);
+    c.ask_to_leave(4, &[b4]);
     c.ok(Tx::Exit { member: 4 }, &[b4]);
     assert_eq!(c.st.members[&4].status, MemberStatus::Exited);
 
@@ -3022,13 +3023,14 @@ fn a_send_of_a_non_number_is_not_finite() {
 /// The encoding is append-only: the corridor transitions and votes take the
 /// indices after the ones before them, the unit update after the set update,
 /// the forward after the unit update, the rate vote after the repointing and
-/// the forwarding switch after the rate, and the protocol is the twenty-fourth,
-/// on the state shape of the twentieth (`STATE_SHAPE_STAMP`). Evidence
-/// carries a height on each attestation and none of its own.
+/// the forwarding switch after the rate, the call-off of an exit after the
+/// forward, and the protocol is the twenty-sixth, on the state shape of the
+/// twenty-fifth (`STATE_SHAPE_STAMP`). Evidence carries a height
+/// on each attestation and none of its own.
 #[test]
-fn the_new_variants_are_appended_and_the_protocol_is_the_twenty_fourth() {
+fn the_new_variants_are_appended_and_the_protocol_is_the_twenty_sixth() {
     use edet_state::codec::{decode, encode, PROTOCOL_VERSION, STATE_SHAPE_STAMP};
-    assert_eq!((PROTOCOL_VERSION, STATE_SHAPE_STAMP), (24, 20));
+    assert_eq!((PROTOCOL_VERSION, STATE_SHAPE_STAMP), (26, 25));
     let index = |tx: &Tx| u32::from_le_bytes(encode(tx).unwrap()[..4].try_into().unwrap());
     assert_eq!(index(&Tx::Withdraw { author: 0, proposal: 0 }), 15, "Withdraw has not moved");
     let ev =
@@ -3048,6 +3050,7 @@ fn the_new_variants_are_appended_and_the_protocol_is_the_twenty_fourth() {
         let back: Tx = decode(&encode(tx).unwrap()).unwrap();
         assert_eq!(encode(&back).unwrap(), encode(tx).unwrap());
     }
+    assert_eq!(index(&Tx::Stay { member: 0 }), 23, "the call-off of an exit follows the forward");
     // Evidence in the consensus encoding: the path and body length-prefixed,
     // the nonce as it is, then the attestations behind their count, each the
     // key, its height and the signature, none of them prefixed.

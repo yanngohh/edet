@@ -160,6 +160,27 @@ impl Chain {
         self.0.goto(epoch)
     }
 
+    /// **`member` asks to leave, and its wait runs out at once**: the first
+    /// `Exit`, applied, then the epoch its exit falls due at moved to this
+    /// one, as it would stand `EXIT_DELAY_EPOCHS` after the request had
+    /// nothing else moved. The next `Exit` is the second act, on today's
+    /// checks. For a probe of what leaving refuses or leaves behind; a probe
+    /// of the wait itself drives the epochs (`tests/exit.rs`).
+    pub fn ask_to_leave(&mut self, member: MemberId, signers: &[Key]) {
+        self.ok(Tx::Exit { member }, signers);
+        self.exit_falls_due(member);
+    }
+
+    /// **`member`'s pending exit falls due now**: the epoch it falls due at
+    /// moved to this one, as the wait would leave it with nothing else moved.
+    pub fn exit_falls_due(&mut self, member: MemberId) {
+        let now = self.st.epoch;
+        if let Some(m) = self.st.members.get_mut(&member) {
+            assert!(m.exit_at.is_some(), "fixture: member {member} has asked to leave");
+            m.exit_at = Some(now);
+        }
+    }
+
     /// Book an obligation. Returns the contract id.
     pub fn lend(&mut self, creditor: MemberId, debtor: MemberId, amount: f64) -> ContractId {
         let id = self.st.next_contract;
@@ -170,6 +191,7 @@ impl Chain {
                 amount,
                 maturity_epochs: MATURITY,
                 arb: None,
+                offline: None,
             },
             &[key(creditor as usize), key(debtor as usize)],
         );

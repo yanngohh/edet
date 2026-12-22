@@ -28,7 +28,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 mod common;
-use common::{await_height, heights, node_log, observe, run_cli_env, run_cli_out, scratch, spawn_env, Budget};
+use common::{await_height, heights, node_log, observe, run_cli_env, run_cli_out, scratch, spawn_env, Budget, HANG};
 
 const CONSENSUS: u16 = 28610;
 const METRICS: u16 = 29920;
@@ -81,8 +81,8 @@ fn await_a_locked_value(home: &Path) -> String {
             }
         }
         assert!(
-            start.elapsed() < Duration::from_secs(120),
-            "A, B and C never locked a value in two minutes (heights {:?})\nA:\n{a}",
+            start.elapsed() < HANG,
+            "A, B and C never locked a value (heights {:?})\nA:\n{a}",
             heights(home, &[A, B, C])
         );
         std::thread::sleep(Duration::from_millis(250));
@@ -105,8 +105,8 @@ fn await_refusals(home: &Path, value: &str, at_least: usize) -> Vec<String> {
             return refused;
         }
         assert!(
-            start.elapsed() < Duration::from_secs(300),
-            "D refused the locked value {value} {} time(s) in five minutes (heights {:?})\nD's log:\n{log}",
+            start.elapsed() < HANG,
+            "D refused the locked value {value} {} time(s) and no more (heights {:?})\nD's log:\n{log}",
             refused.len(),
             heights(home, &[A, B, C, D])
         );

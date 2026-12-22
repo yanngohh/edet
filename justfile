@@ -45,7 +45,10 @@ node-release:
 # consensus 29010-29044 with each node on a loopback address of its own (127.0.0.20-127.0.0.26),
 # and both their metrics 29050-29066, configured and never bound). Check `ss -ltn` first.
 # The engine's integration tests: real processes, gossip, signatures, codec
-engine-test:
+engine-test: engine-test-1 engine-test-2
+
+# The engine's integration tests, first half: up to the corridors
+engine-test-1:
     cargo nextest run -p edet-node --features malachite --test malachite_app
     cargo nextest run -p edet-node --features malachite --test malachite_cluster
     cargo nextest run -p edet-node --features malachite --test malachite_http
@@ -67,6 +70,9 @@ engine-test:
     cargo nextest run -p edet-node --features malachite --test malachite_corridor_flood
     cargo nextest run -p edet-node --features malachite --test malachite_corridor_hop
     cargo nextest run -p edet-node --features malachite --test malachite_corridor_route
+
+# The engine's integration tests, second half: the ones that run one test at a time
+engine-test-2:
     cargo nextest run -p edet-node --features malachite --test malachite_recovery --test-threads=1
     cargo nextest run -p edet-node --features malachite --test malachite_clock --test-threads=1
     cargo nextest run -p edet-node --features malachite --test malachite_upgrade --test-threads=1
@@ -224,7 +230,7 @@ arm-pins SCOPE='quick':
     #!/usr/bin/env bash
     set -euo pipefail
     runner=$(command -v qemu-aarch64-static || command -v qemu-aarch64 || true)
-    [ -n "$runner" ] || { echo "arm-pins: no qemu-aarch64 (qemu-user-static on apt, qemu-user in nix develop): the gate cannot run" >&2; exit 2; }
+    [ -n "$runner" ] || { echo "arm-pins: no qemu-aarch64 (qemu-user, on apt and in nix develop): the gate cannot run" >&2; exit 2; }
     export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
     export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUNNER="$runner"
     target=aarch64-unknown-linux-musl
@@ -388,7 +394,7 @@ cost:
 size-seed:
     cargo nextest run --release -p edet-state --test sizing --run-ignored=only --no-capture --test-threads=1
 
-# The first-contact journey against a real node, as an ordinary member
+# The first-contact journey and a purchase signed with no node in reach, against a real node, as an ordinary member
 e2e: ui-install
     #!/usr/bin/env bash
     set -euo pipefail
@@ -438,6 +444,7 @@ e2e: ui-install
       sleep 0.25
     done
     node ui/wallet/scripts/e2e-first-contact.mjs http://127.0.0.1:7598
+    node ui/wallet/scripts/e2e-offline.mjs http://127.0.0.1:7598
 
 # The client's dependency graph still resolves
 tauri-deps:
@@ -475,7 +482,22 @@ audit:
     exit "$status"
 
 # Everything CI runs; read its exit code (`just ci | tail` reports tail's)
-ci: fmt-check paper-constants-check paper-figures-check seed-table-check proof-fixture-check tx-digest-check attest-fixture-check view-shape-check rulebook-check vocabulary-check toolchain-check clippy test fuzz-corpus engine-check engine-test sim swarm arm-pins ui-check ui-test e2e tauri-deps tauri-check audit
+ci: ci-checks ci-engine-1 ci-engine-2 ci-rest
+
+# The four parts of `ci`. GitHub Actions runs each in a job of its own, side by side
+# (`.github/workflows/ci.yaml`; `toolchain-check` holds its list to the line above), so a part
+# relies on nothing another part built. A new gate goes in one of these lines.
+# CI's part one: the static checks, the lints and the workspace's tests
+ci-checks: fmt-check paper-constants-check paper-figures-check seed-table-check proof-fixture-check tx-digest-check attest-fixture-check view-shape-check rulebook-check vocabulary-check toolchain-check clippy test fuzz-corpus
+
+# CI's part two: the engine builds, and the first half of its integration tests
+ci-engine-1: engine-check engine-test-1
+
+# CI's part three: the second half of the engine's integration tests
+ci-engine-2: engine-test-2
+
+# CI's part four: the simulations, the second architecture, the wallet, the client and the audit
+ci-rest: sim swarm arm-pins ui-check ui-test e2e tauri-deps tauri-check audit
 
 # --- paper -----------------------------------------------------------------
 
@@ -527,11 +549,11 @@ tx-digest-fixture:
 tx-digest-check:
     python3 scripts/tx-digest-fixture.py --check
 
-# Regenerate the wallet's attestation, envelope and viewer-credential vectors
+# Regenerate the wallet's attestation, envelope, viewer-credential and pass vectors
 attest-fixture:
     python3 scripts/attest-fixture.py
 
-# Gate: the wallet recomputes what validators sign, what is sealed and what a credential signs
+# Gate: the wallet recomputes what validators sign, what is sealed, what a credential signs and the pass it shows a seller
 attest-fixture-check:
     python3 scripts/attest-fixture.py --check
 
@@ -764,7 +786,11 @@ dev N='2':
     ( cd ui/wallet && npm install --silent )
     BIN=target/debug/edet-node
     HOME_DIR=$(mktemp -d /tmp/edet-malachite-dev.XXXXXX)
-    "$BIN" malachite testnet --home "$HOME_DIR" --nodes {{N}}
+    # The set each wallet is declared beside the chain id, as a real chain's
+    # publisher declares it: printed by the step that wrote the genesis, never
+    # read off a node.
+    VALSET=$("$BIN" malachite testnet --home "$HOME_DIR" --nodes {{N}} | tee /dev/stderr | awk '/^validator set fingerprint /{print $4}')
+    [ -n "$VALSET" ] || { echo "malachite testnet printed no validator set fingerprint" >&2; exit 1; }
     PEERS=$(seq 0 $(({{N}}-1)) | awk '{printf "%shttp://127.0.0.1:%d", (NR>1?",":""), 7301+$1}')
     CORS=$(seq 0 $(({{N}}-1)) | awk '{printf "%s%d", (NR>1?",":""), 5173+$1}')
     pids=()
@@ -777,7 +803,7 @@ dev N='2':
       pids+=($!)
     done
     for i in $(seq 0 $(({{N}}-1))); do
-      ( cd ui/wallet && EDET_NODE="http://127.0.0.1:$((7301+i))" EDET_CHAIN="edet-dev" \
+      ( cd ui/wallet && EDET_NODE="http://127.0.0.1:$((7301+i))" EDET_CHAIN="edet-dev" EDET_VALSET="$VALSET" \
         npx vite --port $((5173+i)) --strictPort > "/tmp/edet-malachite-ui-$i.log" 2>&1 ) &
       pids+=($!)
     done

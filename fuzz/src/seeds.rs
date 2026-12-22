@@ -47,7 +47,7 @@ use edet_state::corridor::{
     mirrors_page_path, sends_page_path, MirrorRow, MirrorsPage, SendRow, SendsPage, UnitBody, WireMirrorStatus,
     WireSendStatus, UNIT_PATH,
 };
-use edet_state::shape::{self, s16, s17};
+use edet_state::shape::{self, s16, s17, s20};
 use edet_state::tx::Tx;
 use edet_state::types::{ArbTermsWire, Evidence, Key, Party, ProposalKind};
 
@@ -79,6 +79,7 @@ pub fn all() -> Vec<Seed> {
     out.extend(structured_runs());
     out.extend(sealed());
     out.extend(credentials());
+    out.extend(passes());
     out
 }
 
@@ -113,6 +114,10 @@ pub fn accepted(target: &str, bytes: &[u8]) -> bool {
         }
         "engine_codec" => engine_accepts(bytes),
         "corridor" => corridor_accepts(bytes),
+        "pass_bytes" => {
+            edet_node::pass::Pass::from_bytes(bytes).is_ok()
+                || (bytes.len() >= 96 && edet_node::pass::Pass::from_bytes(&bytes[96..]).is_ok())
+        }
         "sealed_open" => {
             let sk = SigningKey::from_bytes(&[7u8; 32]);
             edet_node::serve::sealed::open_with(CHAIN, bytes, &sk).is_ok() || bytes.len() >= 60
@@ -208,6 +213,7 @@ fn dev_txs() -> Vec<SignedTx> {
                 amount: 100.0,
                 maturity_epochs: 30,
                 arb: Some(ArbTermsWire { arbiters: [1, 2].into(), quorum: 2, window_epochs: 20, award_cap: 50.0 }),
+                offline: None,
             },
             1,
             &[0, 5],
@@ -276,14 +282,18 @@ fn states() -> Vec<Seed> {
     let now = STATE_SHAPE_STAMP;
     let mut out = vec![
         seed("state_decode", &format!("dev_genesis_shape_{now}"), codec::encode(&dev).expect("encodes")),
+        seed("state_decode", "dev_genesis_shape_20", codec::encode(&s20::State::from(&dev)).expect("encodes")),
         seed("state_decode", "dev_genesis_shape_17", codec::encode(&s17::State::from(&dev)).expect("encodes")),
         seed("state_decode", "dev_genesis_shape_16", codec::encode(&s16::State::from(&dev)).expect("encodes")),
         seed("state_decode", &format!("founded_shape_{now}"), codec::encode(&founded).expect("encodes")),
+        seed("state_decode", "founded_shape_20", codec::encode(&s20::State::from(&founded)).expect("encodes")),
         seed("state_decode", "founded_shape_17", codec::encode(&s17::State::from(&founded)).expect("encodes")),
         seed("state_decode", "founded_shape_16", codec::encode(&s16::State::from(&founded)).expect("encodes")),
     ];
     let payload = codec::encode(&dev).expect("encodes");
     out.push(seed("state_decode", &format!("snapshot_file_shape_{now}"), snapshot_file(now, 40, &payload)));
+    let old = codec::encode(&s20::State::from(&dev)).expect("encodes");
+    out.push(seed("state_decode", "snapshot_file_shape_20", snapshot_file(20, 40, &old)));
     let old = codec::encode(&s17::State::from(&dev)).expect("encodes");
     out.push(seed("state_decode", "snapshot_file_shape_17", snapshot_file(17, 40, &old)));
     let old = codec::encode(&s16::State::from(&dev)).expect("encodes");
@@ -614,6 +624,42 @@ fn sealed() -> Vec<Seed> {
     layout.extend_from_slice(&[3, 0x10, 5, 0]);
     layout.extend_from_slice(br#"{"members":[0,1,2]}"#);
     vec![seed("sealed_open", "envelope.json", envelope), seed("sealed_open", "layout", layout)]
+}
+
+// ----------------------------------------------------------------- passes --
+
+/// A pass as a node writes it, one naming every key an account may hold at
+/// the count's end, and a stranger's answer: a validator's key, its signature
+/// and the pass.
+fn passes() -> Vec<Seed> {
+    use edet_node::pass::{digest, Pass, MAX_PASS_KEYS};
+
+    let pass = Pass {
+        chain_id: CHAIN.to_string(),
+        member: 7,
+        keys: vec![[0x21; 32]],
+        read_epoch: 40,
+        good_until: 43,
+        top: 12_000,
+        ceiling: 20_192,
+    };
+    let full = Pass {
+        keys: (1..=MAX_PASS_KEYS as u8).map(|i| [i; 32]).collect(),
+        good_until: 40 + edet_kernel::constants::MAX_PASS_LIFE_EPOCHS,
+        top: edet_state::count::MAX_COUNT,
+        ceiling: edet_state::count::MAX_COUNT,
+        ..pass.clone()
+    };
+    let signer = SigningKey::from_bytes(&[0x55; 32]);
+    let bytes = pass.to_bytes();
+    let mut answer = signer.verifying_key().to_bytes().to_vec();
+    answer.extend_from_slice(&signer.sign(&digest(&bytes)).to_bytes());
+    answer.extend_from_slice(&bytes);
+    vec![
+        seed("pass_bytes", "pass", bytes),
+        seed("pass_bytes", "full", full.to_bytes()),
+        seed("pass_bytes", "answer", answer),
+    ]
 }
 
 // ------------------------------------------------------------ credentials --

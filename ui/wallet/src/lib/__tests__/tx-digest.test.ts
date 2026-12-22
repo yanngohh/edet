@@ -89,248 +89,262 @@ const RUST_TX_DIGESTS = [
     },
     {
         name: 'sale_member',
-        tx: {"Sale":{"seller":{"Member":7},"buyer":{"Member":3},"amount":1234.56,"maturity_epochs":45,"arb":null}},
+        tx: {"Sale":{"seller":{"Member":7},"buyer":{"Member":3},"amount":1234.56,"maturity_epochs":45,"arb":null,"offline":null}},
         nonce: [9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
         not_after_epoch: 20108,
-        digest: '0cbe445d1a4e80a4ce35afeb7134a90bcfee6834ed881d98202625823cddcf64',
+        digest: 'e53be7a6133cb2372cf8f75538dbb720cd9a7f68218c9c9fd554ffcbf8e94cd5',
+    },
+    {
+        name: 'sale_offline',
+        tx: {"Sale":{"seller":{"Member":7},"buyer":{"Member":3},"amount":1234.56,"maturity_epochs":45,"arb":null,"offline":{"pass_epoch":86363370884109,"stretch":{"lo":4237573850073609,"hi":4237573850197065}}}},
+        nonce: [10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20109,
+        digest: '05886683e725828a9f4bddc3b2e30481fe3ac49ec420faffef40162633e62dc9',
     },
     {
         name: 'sale_by_key',
-        tx: {"Sale":{"seller":{"Member":7},"buyer":{"Key":[179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179]},"amount":0.07,"maturity_epochs":30,"arb":null}},
-        nonce: [10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20109,
-        digest: '0fde89de55cc01f6ba11cf6c68628f89f3f231dd06d8396b07aa6030a889c5be',
+        tx: {"Sale":{"seller":{"Member":7},"buyer":{"Key":[179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179,179]},"amount":0.07,"maturity_epochs":30,"arb":null,"offline":null}},
+        nonce: [11, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20110,
+        digest: '6de5e1c890289c444df8e53f5ed54725cc71ec33f9979fc39b7bfc09bc20c548',
     },
     {
         name: 'sale_no_term',
-        tx: {"Sale":{"seller":{"Member":7},"buyer":{"Member":3},"amount":33.33,"maturity_epochs":0,"arb":null}},
-        nonce: [11, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20110,
-        digest: '3271ac7b7fd613d2ff75d8b6baef04e1d2d9475105d67041b61951c9dfd8f08a',
+        tx: {"Sale":{"seller":{"Member":7},"buyer":{"Member":3},"amount":33.33,"maturity_epochs":0,"arb":null,"offline":null}},
+        nonce: [12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20111,
+        digest: '9aa9a4d0cd93d174cf05b76a74aca94b257b1be7b2aadf092dee62c98118c5c7',
     },
     {
         name: 'declare_seed',
         tx: {"DeclareSeed":{"member":7,"seed":2499.99}},
-        nonce: [12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20111,
-        digest: 'bf47eb16fd5ba0f9d8558fbbf6346ebbdeeef01b755eaa76e4575ae05be0516c',
+        nonce: [13, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20112,
+        digest: '53145d42bc828da118517511578403c39ca4adf8801b981dc3d8338db6cf3afa',
     },
     {
         name: 'sale_with_arb',
-        tx: {"Sale":{"seller":{"Member":7},"buyer":{"Key":[212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212]},"amount":42.42,"maturity_epochs":90,"arb":{"arbiters":[2,5,9],"quorum":2,"window_epochs":60,"award_cap":500.5}}},
-        nonce: [13, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20112,
-        digest: 'f57dd9dd9ce43aa29b7d221fe9d133a81046b408e0a227523e04c5bf848f4fac',
+        tx: {"Sale":{"seller":{"Member":7},"buyer":{"Key":[212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212,212]},"amount":42.42,"maturity_epochs":90,"arb":{"arbiters":[2,5,9],"quorum":2,"window_epochs":60,"award_cap":500.5},"offline":null}},
+        nonce: [14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20113,
+        digest: '089cdc66c1f9e0bc49d30193344d5223d07073bf9a1bd8940317f42cf699f19d',
     },
     {
         name: 'extend',
         tx: {"Extend":{"contract":12,"new_maturity_epoch":20001}},
-        nonce: [14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20113,
-        digest: 'd0172e20ead4c34c664c8e82e4f77204da4c392643c6158090925ae4455303f8',
+        nonce: [15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20114,
+        digest: '3ec089e8aa420c365bd71e778c6571196c870be39d499c136f77a846b48ef96a',
     },
     {
         name: 'mark_expired',
         tx: {"MarkExpired":{"contract":12}},
-        nonce: [15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20114,
-        digest: 'f204a74d3e1d472f1177ba148ae3256a2b521e8c449d956b92e71e5ed24d863f',
+        nonce: [16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20115,
+        digest: '7fd9ba67cbd77764d6144efa600efb09f6f965db27dca7cc033c9cf8047d2263',
     },
     {
         name: 'arb_attest',
         tx: {"ArbAttest":{"contract":12,"arbiter":5,"amount":250.25}},
-        nonce: [16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20115,
-        digest: '1ba1c08687235d6109e31b9b618623ae17ecb2d69e050a497ad943668a6e79fd',
+        nonce: [17, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20116,
+        digest: '6c1d29654d7f366403f263dfa0623227cb535e02f84b21f51d6386e271b4fcd0',
     },
     {
         name: 'propose_param_change',
         tx: {"Propose":{"author":7,"kind":{"ParamChange":{"key":"StakeDecay","value":980.0}}}},
-        nonce: [17, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20116,
-        digest: 'e198e92f84fac8c6ae977c5b337ece31d1ad07c60a40444104b10640cf639437',
+        nonce: [18, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20117,
+        digest: '6415cc72c4253862e63dc8d4f20bb5b5307263aafa6b25f554c289c4c77ddd7b',
     },
     {
         name: 'propose_param_change_horizon',
         tx: {"Propose":{"author":7,"kind":{"ParamChange":{"key":"CoverHorizon","value":180.0}}}},
-        nonce: [18, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20117,
-        digest: '6d7b948190c3a811b7ae4decaa2f3aa8bb0242698b8666856e8c306c2e7dab05',
+        nonce: [19, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20118,
+        digest: '35af8aca98d2784d99e0459a67edf5a7155f8135015cc5ccbd28fc7284ccb9b4',
     },
     {
         name: 'propose_param_change_fade',
         tx: {"Propose":{"author":7,"kind":{"ParamChange":{"key":"FadeTerms","value":3.0}}}},
-        nonce: [19, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20118,
-        digest: '11e7b67c561342d105c3b5aa9141cfea6b9972bf76f887b2176199d8f8fac5c4',
+        nonce: [20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20119,
+        digest: '9985de5166a1fe3a9e69be761aeee46af49c3706e2b3913051cdc57cd4eb2b56',
     },
     {
         name: 'propose_param_change_seat_fraction',
         tx: {"Propose":{"author":7,"kind":{"ParamChange":{"key":"SeatFraction","value":0.005}}}},
-        nonce: [20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20119,
-        digest: 'ee3f5ad7004e00c6f87f532aeaac719d0ce0a1e9155ad306812fa880c6c638b5',
+        nonce: [21, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20120,
+        digest: '15be42f14ac0016faeac5c754cc824ab683727a90185c9a8d76ec91206e7451c',
     },
     {
         name: 'propose_param_change_stake_fraction',
         tx: {"Propose":{"author":7,"kind":{"ParamChange":{"key":"StakeFraction","value":0.25}}}},
-        nonce: [21, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20120,
-        digest: 'f44d11d976699a815186c992733a484924eb527ed9936321cc1bd61916c20232',
+        nonce: [22, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20121,
+        digest: '23227d36dd81931986b5d8dd3a8533a6ec3f223acfafdf71963a6a0dd830ed11',
     },
     {
         name: 'propose_redenominate',
         tx: {"Propose":{"author":7,"kind":{"Redenominate":{"num":3,"den":2}}}},
-        nonce: [22, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20121,
-        digest: '827e0c26318a322f310c22748bee8b84b54b1315a7597dd9142c0b49bbcfcddf',
+        nonce: [23, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20122,
+        digest: 'cb8ecc622b8df3efc5c342696d7f04a312e78e73398f3b6281b6b33e3c76fb7c',
     },
     {
         name: 'propose_suspend',
         tx: {"Propose":{"author":7,"kind":{"Suspend":{"member":3}}}},
-        nonce: [23, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20122,
-        digest: 'e69c70134e58c9b1b21e9a59107757e968f371fe71f9c891a4980e92c296ac66',
+        nonce: [24, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20123,
+        digest: '97a11dc6b8406af2136f0fdc489b76c27bc03aa0b79403b9f89b0d89906e5036',
     },
     {
         name: 'propose_unsuspend',
         tx: {"Propose":{"author":7,"kind":{"Unsuspend":{"member":3}}}},
-        nonce: [24, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20123,
-        digest: '4b9c78e4bbbbf31633ab87534f52d020dabca3a7faecc7ea42afe153cfafd3b1',
+        nonce: [25, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20124,
+        digest: 'da5acbd150cc3b9fbbcfcd04321db050785b80f85561e86942f10ed8f9503d23',
     },
     {
         name: 'propose_validator_power',
         tx: {"Propose":{"author":7,"kind":{"ValidatorPower":{"member":3,"power":1}}}},
-        nonce: [25, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20124,
-        digest: '75f752cccf4a619c4557c6ab318ff7f633ac57d0b2bd92dba54757da68478dde',
+        nonce: [26, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20125,
+        digest: 'd7e96d12b7f87c31c91259a3441ce98e4fe12ee2e2011925bc3a96da05df9283',
     },
     {
         name: 'propose_seed_amendment',
         tx: {"Propose":{"author":7,"kind":{"SeedAmendment":{"amount":100.0}}}},
-        nonce: [26, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20125,
-        digest: '0936af541424d4f5b1f59e9b45675b635746368208da006c18afcde47e520497',
+        nonce: [27, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20126,
+        digest: '188f6910b834ce1bd65806edbc53de0ecbf79d92b8bd079478ad3ba3fae07ffc',
     },
     {
         name: 'assent',
         tx: {"Assent":{"member":7,"proposal":4}},
-        nonce: [27, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20126,
-        digest: 'a30dfcddae330a24cae2efa8d63c7df2a7369cd7444e10ead4fe562f2d545e5e',
+        nonce: [28, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20127,
+        digest: '7b9f4197366e6f48cef1b1ef6b812659e3d64c0daf9b5001e3b55a8cea264fe5',
     },
     {
         name: 'forfeit_bonds',
         tx: {"ForfeitBonds":{"member":3}},
-        nonce: [28, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20127,
-        digest: '5ab5110bf77c9cbcd4379c0e773e0df1536b9351d48f907c9f37ef33b0e5d2f9',
+        nonce: [29, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20128,
+        digest: 'd7ae4aeaee6e31497e0672fb3426b103a2ac1d8087147ca86a601dfb81ea14bf',
     },
     {
         name: 'withdraw',
         tx: {"Withdraw":{"author":7,"proposal":4}},
-        nonce: [29, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20128,
-        digest: 'aad4c483503fff88b62f5e0846a7d856c45c343847757b287d70bfdffe6c21a9',
+        nonce: [30, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20129,
+        digest: '01a83ae9ea0f7bf9414b299c804138edae3d05eb7f4544f03d1134315e2c17f7',
     },
     {
         name: 'corridor_send',
         tx: {"CorridorSend":{"sender":7,"partner":"edet-partner-chain","beneficiary":[185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185],"amount":12.34,"maturity_epochs":45,"route":[]}},
-        nonce: [30, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20129,
-        digest: '79139d0e3dfab50f2df3b10bb788bd39a015c722232ff72d6f1b265da76e0829',
+        nonce: [31, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20130,
+        digest: 'a6382cee0af45d9fdf2f0c2f619d37c4f8a384b6c432f3e711b56e22f7f5c12b',
     },
     {
         name: 'corridor_send_routed',
         tx: {"CorridorSend":{"sender":7,"partner":"edet-partner-chain","beneficiary":[185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185],"amount":12.34,"maturity_epochs":45,"route":["edet-hub-chain","edet-far-chain"]}},
-        nonce: [31, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20130,
-        digest: '212b356508f01f4cd2c2fae24134ce24957a3952f7e8c089de5416283704563f',
+        nonce: [32, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20131,
+        digest: '4dba17cab65920fb990eaf9dbe2bbbd604f56ecba8529aa00f115be3e3b5aa6f',
     },
     {
         name: 'corridor_mirror',
         tx: {"CorridorMirror":{"partner":"edet-partner-chain","n":3,"evidence":{"path":"/corridor/edet-fixture-chain/send/3","body":[123,34,110,34,58,51,44,34,115,116,97,116,117,115,34,58,34,115,101,110,116,34,125],"nonce":[43,43,43,43,43,43,43,43,43,43,43,43,43,43,43,43],"attestations":[[[225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225],4242,[90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90]],[[226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226],4239,[165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165]]]},"seller":{"Key":[185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185,185]},"maturity_epochs":45,"rate_ppb":1250000000}},
-        nonce: [32, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20131,
-        digest: '1ceffa9bd2746bbe075173b32ed00d7852d9427fbcc96c4c92c2e084f5cbe214',
+        nonce: [33, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20132,
+        digest: '58f58a6f4d25bf54aefb8c47d6c6d2d873a18adbda9c8593de0dad03b4bec163',
     },
     {
         name: 'corridor_mirror_member',
         tx: {"CorridorMirror":{"partner":"edet-partner-chain","n":3,"evidence":{"path":"/corridor/edet-fixture-chain/send/3","body":[123,34,110,34,58,51,44,34,115,116,97,116,117,115,34,58,34,115,101,110,116,34,125],"nonce":[43,43,43,43,43,43,43,43,43,43,43,43,43,43,43,43],"attestations":[[[225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225],4242,[90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90]],[[226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226],4239,[165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165]]]},"seller":{"Member":7},"maturity_epochs":45,"rate_ppb":1099511627776}},
-        nonce: [33, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20132,
-        digest: 'df70dc189a6e1ad70e26e0eab1bda5d15504362fe62202d518b7f301e4988f97',
+        nonce: [34, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20133,
+        digest: '5cfff66965c241ea5752baed91fbb7a4203e911eb3e02fdf21d3f7967efef233',
     },
     {
         name: 'corridor_refuse',
         tx: {"CorridorRefuse":{"partner":"edet-partner-chain","evidence":{"path":"/corridor/edet-fixture-chain/send/3","body":[123,34,110,34,58,51,44,34,115,116,97,116,117,115,34,58,34,115,101,110,116,34,125],"nonce":[43,43,43,43,43,43,43,43,43,43,43,43,43,43,43,43],"attestations":[[[225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225],4242,[90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90]],[[226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226],4239,[165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165]]]}}},
-        nonce: [34, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20133,
-        digest: '9c05f32ab4befcc0d2bab7894139bf5e34bff7d5273d4c30f15607a25fbe4ceb',
+        nonce: [35, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20134,
+        digest: 'b4e31f171cc91ff19c6527d4dbd06869127aeabd3e613a7aa47d7c583afe4c97',
     },
     {
         name: 'corridor_settle',
         tx: {"CorridorSettle":{"partner":"edet-partner-chain","evidence":{"path":"/corridor/edet-fixture-chain/send/3","body":[123,34,110,34,58,51,44,34,115,116,97,116,117,115,34,58,34,115,101,110,116,34,125],"nonce":[43,43,43,43,43,43,43,43,43,43,43,43,43,43,43,43],"attestations":[[[225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225],4242,[90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90]],[[226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226],4239,[165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165]]]}}},
-        nonce: [35, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20134,
-        digest: '133cec3a18b41ea3cba8eff0c6411daa42e9d85aec1ad147697600d7b32efda5',
+        nonce: [36, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20135,
+        digest: '0ee51ea8b8763dc9af2011b3050416a2d557e85cbeeb200dc4c3355aa9b16a89',
     },
     {
         name: 'corridor_set_update',
         tx: {"CorridorSetUpdate":{"partner":"edet-partner-chain","evidence":{"path":"/corridor/edet-fixture-chain/send/3","body":[123,34,110,34,58,51,44,34,115,116,97,116,117,115,34,58,34,115,101,110,116,34,125],"nonce":[43,43,43,43,43,43,43,43,43,43,43,43,43,43,43,43],"attestations":[[[225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225],4242,[90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90]],[[226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226],4239,[165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165]]]}}},
-        nonce: [36, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20135,
-        digest: 'a067c336834e81c9cf42ac265d92bb033d06c1fe296e49a9d9dcbc05f8e7b48f',
+        nonce: [37, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20136,
+        digest: '0f578bdda0bcd3aee8b4537f48818185c7b25f6302d93a3ef1748c99140fb6a5',
     },
     {
         name: 'corridor_partner_unit',
         tx: {"CorridorPartnerUnit":{"partner":"edet-partner-chain","evidence":{"path":"/corridor/edet-fixture-chain/send/3","body":[123,34,110,34,58,51,44,34,115,116,97,116,117,115,34,58,34,115,101,110,116,34,125],"nonce":[43,43,43,43,43,43,43,43,43,43,43,43,43,43,43,43],"attestations":[[[225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225],4242,[90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90]],[[226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226],4239,[165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165]]]}}},
-        nonce: [37, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20136,
-        digest: '9587b0797177c11808069e70f8a283240dbd10f5b69d76f124db306aeb7e89db',
+        nonce: [38, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20137,
+        digest: 'c96dedc2c37775c553cd2ed6a2ab2925600abdf20ed9eaecbb2c57c8c93fd473',
     },
     {
         name: 'corridor_forward',
         tx: {"CorridorForward":{"partner":"edet-partner-chain","n":3,"evidence":{"path":"/corridor/edet-fixture-chain/send/3","body":[123,34,110,34,58,51,44,34,115,116,97,116,117,115,34,58,34,115,101,110,116,34,125],"nonce":[43,43,43,43,43,43,43,43,43,43,43,43,43,43,43,43],"attestations":[[[225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225],4242,[90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90,90]],[[226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226],4239,[165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165,165]]]}}},
-        nonce: [38, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20137,
-        digest: 'b52227cd7f47b3467b0a06776f5f5e8b678dc0bda20ebed6c2b2365a914eaa12',
+        nonce: [39, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20138,
+        digest: 'a44674fa71feae5621bd717fe7556f82193f4bd08296b965a1f8d9d661f438dd',
+    },
+    {
+        name: 'stay',
+        tx: {"Stay":{"member":7}},
+        nonce: [40, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20139,
+        digest: '6d69ff98ce6291d4d7c55232ee0a70f11deb921f992b42a2f3abc6cfb6932344',
     },
     {
         name: 'propose_open_corridor',
         tx: {"Propose":{"author":7,"kind":{"OpenCorridor":{"partner_chain_id":"edet-partner-chain","partner_set":[[[225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225,225],3],[[226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226,226],5]],"partner_height":4242,"partner_unit":123457,"forwarding":true}}}},
-        nonce: [39, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20138,
-        digest: 'e7052cd811cc47d768a9bd7b6b5ecc93302a7e07b813b09e2615da47f8277939',
+        nonce: [41, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20140,
+        digest: '053e60a85308a1d05d7962a371e3b5ec08441e9601afb247f0182dda09ca3cbb',
     },
     {
         name: 'propose_close_corridor',
         tx: {"Propose":{"author":7,"kind":{"CloseCorridor":{"partner_chain_id":"edet-partner-chain"}}}},
-        nonce: [40, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20139,
-        digest: '2e0a3413b7bc50ced5d200d2680e853fcc7cc3a3a81db48dfc033dce84008a22',
+        nonce: [42, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20141,
+        digest: '2320a4c0a37552b1555e4be67580ff70886aed37e02b213415a9cbe4c689c46b',
     },
     {
         name: 'propose_repoint_corridor',
         tx: {"Propose":{"author":7,"kind":{"RepointCorridor":{"partner_chain_id":"edet-partner-chain","new_chain_id":"edet-partner-chain-2","partner_set":[[[227,227,227,227,227,227,227,227,227,227,227,227,227,227,227,227,227,227,227,227,227,227,227,227,227,227,227,227,227,227,227,227],7]],"partner_height":4343,"partner_unit":98761,"forwarding":false}}}},
-        nonce: [41, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20140,
-        digest: '4f320a423cba571653c164293ea7224594c24d8fa62a65f1b7c34c419e4c3c99',
+        nonce: [43, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20142,
+        digest: 'c7777cd4405fec07cbad42dbac92cbea5cdc2c1ac64c0235f62ae7eec4c918c9',
     },
     {
         name: 'propose_corridor_rate',
         tx: {"Propose":{"author":7,"kind":{"CorridorRate":{"partner_chain_id":"edet-partner-chain","rate_ppb":1234567891}}}},
-        nonce: [42, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20141,
-        digest: '9678d988f1561f8f4af0ec0633d6d362f8c861f04485c17bf5b59181b8b03c8c',
+        nonce: [44, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20143,
+        digest: '8099e42370fae55c34e76fb58f834a3b6facf7a509a474698baa69d026787ba9',
     },
     {
         name: 'propose_corridor_forwards',
         tx: {"Propose":{"author":7,"kind":{"CorridorForwards":{"partner_chain_id":"edet-partner-chain","forwarding":true}}}},
-        nonce: [43, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        not_after_epoch: 20142,
-        digest: 'c39652e651361e53a9c6269983d51358b8ed383520202ed73638530fe5cde780',
+        nonce: [45, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        not_after_epoch: 20144,
+        digest: '194c72dd66e166b1a498bc82282e86a75162ad9ec5a8a6a6ac9aa732b9be0203',
     },
 ];
 
@@ -355,7 +369,7 @@ describe('the digest this device signs', () => {
     /** Every variant, so a new transaction cannot arrive unpinned. */
     it('covers the whole alphabet', () => {
         const names = new Set((RUST_TX_DIGESTS as Vector[]).map((v) => Object.keys(v.tx)[0]));
-        expect(names.size).toBe(23);
+        expect(names.size).toBe(24);
     });
 
     /**
@@ -520,7 +534,7 @@ describe('the corridor variants', () => {
 
     it('tags every transaction with its place in the Rust enum', () => {
         const rust = variants('tx.rs', 'Tx');
-        expect(rust.slice(-7)).toEqual([
+        expect(rust.slice(-8)).toEqual([
             'CorridorSend',
             'CorridorMirror',
             'CorridorRefuse',
@@ -528,6 +542,7 @@ describe('the corridor variants', () => {
             'CorridorSetUpdate',
             'CorridorPartnerUnit',
             'CorridorForward',
+            'Stay',
         ]);
         rust.forEach((name, index) => {
             const v = vectors.find((x) => Object.keys(x.tx)[0] === name);
@@ -709,6 +724,56 @@ describe('the stamp-13 fields, from the encoding rules', () => {
         });
         expect(bytes(forwards(true))).toEqual([...u32(12), ...u64(7), ...u32(10), ...str('edet-hub'), 1]);
         expect(bytes(forwards(false))).toEqual([...u32(12), ...u64(7), ...u32(10), ...str('edet-hub'), 0]);
+    });
+});
+
+/**
+ * **Protocol 25's fields, byte for byte, from the rules alone**: an `Option`
+ * is a tag byte, 0 for `None` (absent or `null`, as the node reads a missing
+ * field) and 1 before the value; a purchase writes its offline terms after
+ * the panel, the pass's epoch and then the stretch of the buyer's count, its
+ * two ends each a `u64`; and a pending exit called off is variant 23, the
+ * member. A client that put the stretch before the pass's
+ * epoch, or wrote missing terms as nothing, would disagree here before any
+ * fixture is regenerated.
+ *
+ * Mutations that bite: write the stretch before the pass's epoch in
+ * `offlineOpt`, or drop its tag byte for `None`.
+ */
+describe('the stamp-25 fields, from the encoding rules', () => {
+    const u32 = (n: number) => [n & 0xff, (n >>> 8) & 0xff, (n >>> 16) & 0xff, (n >>> 24) & 0xff];
+    const u64 = (n: number) => {
+        const b = new Uint8Array(8);
+        new DataView(b.buffer).setBigUint64(0, BigInt(n), true);
+        return [...b];
+    };
+    const f64 = (x: number) => {
+        const b = new Uint8Array(8);
+        new DataView(b.buffer).setFloat64(0, x, true);
+        return [...b];
+    };
+    const bytes = (tx: unknown) => [...encodeTx(tx as Tx)];
+    const sale = (extra: Record<string, unknown>) => ({
+        Sale: { seller: { Member: 7 }, buyer: { Member: 3 }, amount: 98.76, maturity_epochs: 45, arb: null, ...extra },
+    });
+    const head = [...u32(7), ...u32(0), ...u64(7), ...u32(0), ...u64(3), ...f64(98.76), ...u64(45), 0];
+
+    it('writes a purchase’s offline terms after the panel: the pass’s epoch, then the stretch', () => {
+        expect(bytes(sale({}))).toEqual([...head, 0]);
+        expect(bytes(sale({ offline: null }))).toEqual([...head, 0]);
+        expect(bytes(sale({ offline: { pass_epoch: 20_100, stretch: { lo: 123_456, hi: 133_332 } } }))).toEqual([
+            ...head,
+            1,
+            ...u64(20_100),
+            ...u64(123_456),
+            ...u64(133_332),
+        ]);
+        // A stretch is a pair of u64s the encoder writes exactly, or refuses.
+        expect(() => encodeTx(sale({ offline: { pass_epoch: 1, stretch: { lo: -1, hi: 3 } } }) as unknown as Tx)).toThrow(TxEncodeError);
+    });
+
+    it('writes a pending exit called off as variant 23: the member', () => {
+        expect(bytes({ Stay: { member: 7 } })).toEqual([...u32(23), ...u64(7)]);
     });
 });
 

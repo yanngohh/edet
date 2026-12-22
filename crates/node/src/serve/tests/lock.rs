@@ -42,8 +42,14 @@ async fn no_signature_is_verified_under_the_node_lock() {
     let verdict = opened(res, &dev_secret(0)).await;
     assert_eq!(verdict["ok"].as_bool(), Some(false), "the dry run ran to a verdict: {verdict}");
 
-    let tx =
-        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 12.0, maturity_epochs: 30, arb: None };
+    let tx = Tx::Sale {
+        seller: Party::Member(1),
+        buyer: Party::Member(0),
+        amount: 12.0,
+        maturity_epochs: 30,
+        arb: None,
+        offline: None,
+    };
     let nonce = next_nonce();
     let opened_entry =
         post_json(&client, port, "/pending/sign", &sign_pending(0, &tx, nonce, TEST_NOT_AFTER_EPOCH)).await;
@@ -245,8 +251,14 @@ async fn a_signed_page_rewritten_on_the_wire_is_refused_and_the_original_still_a
 async fn a_dry_run_moved_onto_another_draft_on_the_wire_is_refused_and_the_original_still_answered() {
     let (_node, port) = start_solo(dev_genesis(5)).await;
     let client = reqwest::Client::new();
-    let sale =
-        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 30.0, maturity_epochs: 30, arb: None };
+    let sale = Tx::Sale {
+        seller: Party::Member(1),
+        buyer: Party::Member(0),
+        amount: 30.0,
+        maturity_epochs: 30,
+        arb: None,
+        offline: None,
+    };
     let asked =
         sign_tx(DEV_CHAIN_ID, sale, next_nonce(), TEST_NOT_AFTER_EPOCH, &[dev_secret(0), dev_secret(1)]).expect("sign");
     let swapped = SignedTx {

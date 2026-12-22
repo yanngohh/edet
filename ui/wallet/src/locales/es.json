@@ -47,7 +47,10 @@
         "maxTermDays": "Se firma por ti si vence dentro de (días)",
         "maxTermEpochs": "Se firma por ti si vence dentro de (épocas)",
         "maxTermSummary": "Una solicitud que vence más tarde te espera, esté como esté cubierta.",
-        "maxTermNote": "El vencimiento lo elige el comprador, y lo que la comunidad cubre te paga al instante sea cual sea. Pero un vencimiento lejano bloquea la cobertura de la comunidad hasta entonces, así que la regla firma una que venza dentro de {terms} periodos de la comunidad salvo que elijas otra cosa, de {min} a {max}, y te deja a ti una que venza más tarde para que la leas."
+        "maxTermNote": "El vencimiento lo elige el comprador, y lo que la comunidad cubre te paga al instante sea cual sea. Pero un vencimiento lejano bloquea la cobertura de la comunidad hasta entonces, así que la regla firma una que venza dentro de {terms} periodos de la comunidad salvo que elijas otra cosa, de {min} a {max}, y te deja a ti una que venza más tarde para que la leas.",
+        "offlineMax": "Aceptar de un comprador sin conexión, como mucho",
+        "offlineMaxSummary": "Mientras ningún nodo responda, las compras de un comprador en espera en este dispositivo no pasan de esta cifra. Si la dejas vacía, no hay límite.",
+        "offlineMaxNote": "Mientras ningún nodo responda, la comunidad cubre una compra que firmes hasta donde llegue el pase del comprador, si llega al registro dentro de la ventana de cobertura del pase; el resto es un pagaré que queda solo en tus manos, y la tarjeta muestra cómo se prevé que se pague antes de que firmes. Si la dejas vacía, nada aquí limita lo que firmas mientras ningún nodo responda; una cifra que fijes se aplica a todos los compradores."
     },
     "background": {
         "serviceTitle": "Regla de aceptación activa",
@@ -81,14 +84,14 @@
         "recheckUse": "Volver a comprobar",
         "unreachable": "No se pudo buscar esta dirección: el nodo no respondió. Inténtalo de nuevo en un momento.",
         "unconfirmed": "No se pudo consultar esta dirección: los validadores no han avalado la respuesta del nodo. Inténtalo de nuevo en un momento.",
-        "pastList": "No se pudo buscar esta dirección: sin una cuenta, este dispositivo solo lee los primeros miembros del registro, y no está entre ellos."
+        "pastList": "No se pudo buscar esta dirección: sin una cuenta, este dispositivo solo lee los primeros miembros del registro, y no está entre ellos.",
+        "offline": "Ningún nodo responde y los validadores no han nombrado esta dirección a este dispositivo, así que no puedes comerciar con ella hasta que un nodo responda."
     },
     "app": {
         "browsing": {
             "cta": "Crear una",
             "note": "Estás echando un vistazo. Para intercambiar hace falta una identidad en este dispositivo."
         },
-        "connectionLost": "No se puede conectar con el nodo. Reintentando…",
         "name": "edet",
         "navigation": "Navegación",
         "sections": {
@@ -102,7 +105,8 @@
             "5": "Círculo de apoyo",
             "8": "Gobernanza",
             "12": "Red",
-            "13": "Ayuda"
+            "13": "Ayuda",
+            "14": "Nodo"
         },
         "skipToContent": "Saltar al contenido",
         "toggleNav": "Mostrar u ocultar la navegación",
@@ -115,7 +119,9 @@
         "resetVault": "Restaurar desde mi frase de recuperación",
         "resetConfirm": "Descartarla y restaurar desde mi frase",
         "resetConfirmBody": "Empezar de cero descarta para siempre la bóveda de este dispositivo, con todas las identidades selladas en ella. Tu frase de recuperación devuelve una identidad; una identidad de la que no tienes frase ni archivo de copia no vuelve.",
-        "protocol": "protocolo {n}"
+        "protocol": "protocolo {n}",
+        "offline": "Sin conexión: ningún nodo responde. Reintentando…",
+        "offlineAsOf": "Sin conexión: ningún nodo responde. Lo que ves se leyó el {time}. Reintentando…"
     },
     "bond": {
         "reserves": "Aparta {amount} de tu posición o de la deuda negativa que tienes hasta el {date}.",
@@ -232,12 +238,13 @@
         "latest": "El límite es el {date}.",
         "needsSignature": "{name} también lo firma, desde su propio dispositivo. Hasta que lo haga, el vencimiento queda como está.",
         "send": "Enviar para firma",
-        "gone": "Este contrato ya no se puede prorrogar."
+        "gone": "Este contrato ya no se puede prorrogar.",
+        "left": "{name} ha dejado la comunidad: lo que pagues de este pagaré va ahora a la reserva, y no queda nadie que, perdiendo con un vencimiento más lejano, pueda aceptarlo."
     },
     "errors": {
         "ET-ADM-002": "Una de las claves ya está registrada a nombre de un miembro.",
         "ET-ADM-003": "Esa lista de claves no es utilizable: está vacía, es más larga de lo que una cuenta puede tener, o nombra una clave que no es válida.",
-        "ET-ADM-005": "Una clave que la cuenta retiró no firma nada.",
+        "ET-ADM-005": "Una clave que la cuenta retiró no firma nada — salvo la clave que retiró su última rotación de claves, como comprador de una compra hecha sin que respondiera ningún nodo con un pase leído no después del día en que se pidió esa rotación.",
         "ET-ADM-006": "Esa prueba no corresponde a la clave. Una clave de validador se registra con su propia firma sobre este registro y tu dirección, que solo el servidor que la tiene puede producir.",
         "ET-ARB-001": "Este contrato no tiene panel de arbitraje.",
         "ET-ARB-002": "No estás en el panel de este contrato.",
@@ -253,6 +260,8 @@
         "ET-BND-006": "Has traído a tantos recién llegados como permite tu posición. Traer a alguien aparta una pequeña parte de tu posición mientras exista su cuenta y, a diferencia de una fianza, no vuelve al día siguiente. Más posición abre más; la deuda negativa que tienes no trae a nadie.",
         "ET-CAS-001": "Cada cuota debe ser superior al 0 % y como mucho del 100 %, todas juntas como mucho el 100 %, y no puedes listarte a ti mismo.",
         "ET-CAS-003": "Demasiados beneficiarios (máx. 64).",
+        "ET-CNT-001": "Esto indica un tramo de tu contador que ninguna compra puede reclamar: va hacia atrás, es más largo que la compra, o llega más allá del contador más alto que guarda el registro.",
+        "ET-CNT-004": "Esta compra firmada sin conexión no puede anotarse: la lectura de la cuenta con la que se firmó es posterior al día del registro, o se llevó más tiempo del que puede llevarse una compra hecha sin conexión, o no indica vencimiento o indica uno fuera de los límites de una deuda, o nombra árbitros (una compra hecha sin que responda ningún nodo no nombra panel), o una de las partes aún no tiene cuenta — una primera compra nunca se hace sin conexión.",
         "ET-CTR-001": "Contrato desconocido.",
         "ET-CTR-002": "El contrato no está en un estado que permita esto.",
         "ET-CTR-004": "Importe no válido.",
@@ -305,6 +314,8 @@
         "signingSeller": "Los validadores no han nombrado a este vendedor: solo lo ha hecho el nodo que lees. No se firmó nada. Inténtalo de nuevo en un momento o vuelve a escanear su código.",
         "ET-LIF-003": "Todavía tienes una deuda negativa. Gástala antes de marcharte.",
         "ET-LIF-004": "Un panel de arbitraje sobre una de tus compras o ventas sigue abierto. Podrás marcharte cuando se cierre su ventana.",
+        "ET-LIF-005": "Pediste marcharte y la espera aún no ha terminado: podrás marcharte cuando haya pasado, para que toda compra firmada a cargo de tu cuenta llegue antes al registro.",
+        "ET-LIF-006": "No has pedido marcharte, así que no hay nada que anular.",
         "ET-GOV-009": "Solo el miembro que la propuso puede retirar una propuesta.",
         "ET-GOV-010": "La depreciación de los respaldos avanza paso a paso: propón una razón a un paso como máximo de la vigente, para que cada valor por el que pase pueda revertirse aún con un voto.",
         "ET-GOV-012": "El horizonte de cobertura, la fracción de fianza, la fracción de plaza y la fracción de respaldo avanzan como mucho un factor de dos cada vez, y la ventana un periodo: propón un valor a un paso como máximo del vigente, para que cada valor por el que pase pueda revertirse aún con un voto.",
@@ -334,7 +345,9 @@
         "ET-COR-014": "La tasa del corredor cambió después de firmarse este pago, así que no se registró: un pago paga solo la cifra a la que consintió su firma. Fírmalo de nuevo a la tasa vigente cuando se te ofrezca.",
         "ET-COR-015": "Ese pago sigue hacia una comunidad a la que esta no reenvía: aquí no hay ningún corredor abierto hacia ella, o el reenvío hacia ella está desactivado. Se rechaza tras su espera y se reembolsa a quien lo envió.",
         "ET-COR-016": "Esa ruta no es válida: nombra más de tres comunidades, una de ellas dos veces, esta comunidad o el socio del corredor, o un identificador de cadena que no lo es.",
-        "ET-COR-017": "El conjunto de validadores de la otra comunidad se registró hace demasiado tiempo para confiar en él: vale 90 días desde el día en que se registró o se leyó de nuevo por última vez, y pasado ese tiempo nada de lo que atestigua se aplica. Se lee de nuevo con una actualización del conjunto, o se reapunta con una votación."
+        "ET-COR-017": "El conjunto de validadores de la otra comunidad se registró hace demasiado tiempo para confiar en él: vale 90 días desde el día en que se registró o se leyó de nuevo por última vez, y pasado ese tiempo nada de lo que atestigua se aplica. Se lee de nuevo con una actualización del conjunto, o se reapunta con una votación.",
+        "signingUnread": "Este dispositivo aún no ha leído esta red, así que no puede firmar mientras ningún nodo responda. No se firmó nada. Conéctate a un nodo una vez y vuelve a intentarlo.",
+        "signingStale": "Este dispositivo leyó el registro por última vez el {date}, así que una compra firmada ahora tendría muy poco tiempo para llegar a él. No se firmó nada. Conéctate a un nodo una vez y vuelve a intentarlo."
     },
     "governance": {
         "assent": "Asentir",
@@ -469,6 +482,7 @@
         "ruleOnNoCap": "Regla de aceptación: «{cap}» está en 0, así que ninguna compra se firma por ti; una que te dejaría un pagaré se rechaza si el comprador puntúa desde el {reject}% de riesgo, y el resto te espera.",
         "unknownMember": "Este miembro ya no existe en el libro mayor.",
         "unreadMember": "Tu cuenta no se pudo leer de este nodo por ahora; se vuelve a leer en la próxima consulta.",
+        "notReadOffline": "Tu cuenta aún no se ha leído en este dispositivo. Se lee en cuanto responda un nodo.",
         "validator": "validador",
         "bondSpentSummary": "Has usado todas las acciones gratuitas de hoy.",
         "bondForfeitSummary": "Llevas {epochs} días seguidos agotando tus acciones gratuitas.",
@@ -496,7 +510,7 @@
         "leviedHeading": "A devolverte"
     },
     "offers": {
-        "intro": "Su compra llega aquí si escanearon tu QR, o como un código que te muestran. Ya está firmada; tu firma crea su cuenta y registra la compra de una vez.",
+        "intro": "Su compra llega aquí si escanearon tu QR, o como un código que te muestran. Ya está firmada; tu firma registra la compra y crea su cuenta si no tienen una. Firmada mientras ningún nodo responde, espera en este dispositivo y se envía en cuanto uno responda; no nombra ningún panel de arbitraje, y la comunidad la cubre hasta donde llega el pase del comprador solo si llega al registro dentro de la ventana de cobertura del pase: después, es un pagaré que tienes tú.",
         "openLineSent": "Comprando {amount} a {seller} — enviado a su app, válido hasta el {date}",
         "scan": "Escanear el código de un comprador",
         "pasteLabel": "Código del comprador",
@@ -515,7 +529,7 @@
         "signed": "{seller} firmó tu compra de {amount}: ya está en tu historial.",
         "refused": "{seller} firmó tu compra de {amount}, pero el registro la rechazó: {reason}",
         "openTitle": "Códigos que has mostrado",
-        "openIntro": "Uno enviado a su app no necesita nada más; muestra el código solo si no consiguen verlo. En cuanto firmen, el intercambio aparece en tu historial.",
+        "openIntro": "Uno enviado a su app no necesita nada más; muestra el código solo si no consiguen verlo. En cuanto lo firmen y llegue al registro, el intercambio aparece en tu historial. Si te muestran su código firmado, introdúcelo abajo.",
         "openLine": "Comprando {amount} a {seller} — válido hasta el {date}",
         "showCode": "Mostrar código",
         "hideCode": "Ocultar código",
@@ -523,11 +537,37 @@
         "forget": "Olvidar",
         "forgetNote": "Un vendedor que ya tenga el código puede completarlo hasta que caduque.",
         "forgetSummary": "Olvidarlo solo lo elimina de este dispositivo.",
-        "introSummary": "Un comprador que aún no tiene cuenta puede mostrarte un código: introdúcelo aquí.",
+        "introSummary": "Un comprador que aún no tiene cuenta, o cualquier comprador mientras ningún nodo responda, puede mostrarte un código: introdúcelo aquí.",
         "newAccountSummary": "Este intercambio crea su cuenta. Tu posición la cubre hasta donde alcance; el resto es un pagaré que queda solo en tus manos.",
         "openSummary": "Compras que has firmado y esperan al vendedor.",
         "noSeat": "Tu posición no puede traer a ningún recién llegado ahora mismo, así que esta compra no puede abrir su cuenta. Acepta efectivo por ella hoy, o inténtalo de nuevo cuando tu posición haya crecido, o cuando un cliente que te debe algo tenga posición.",
-        "noSeatHeadroom": "Esta compra no puede abrir su cuenta hoy: abrir una también aparta una pequeña parte de tu posición, y todavía no tienes nada libre. Vender amortiza lo que debes y la libera; hasta entonces, cobra esto en efectivo."
+        "noSeatHeadroom": "Esta compra no puede abrir su cuenta hoy: abrir una también aparta una pequeña parte de tu posición, y todavía no tienes nada libre. Vender amortiza lo que debes y la libera; hasta entonces, cobra esto en efectivo.",
+        "offlineUnnamed": "Ningún nodo responde, y este comprador no muestra ningún pase con el que este dispositivo pueda contar ni es una cuenta que los validadores le hayan nombrado, así que no se puede firmar sin conexión. Fírmalo cuando un nodo responda.",
+        "offlineCeiling": "Mientras ningún nodo responda aceptas como mucho {ceiling} de un mismo comprador, la cifra que fijaste en Límites, en tu regla de aceptación, desde Mi cartera, y con esta sus compras en espera en este dispositivo suman {total}. No se firmó nada.",
+        "offlineSign": "Ningún nodo responde: al firmar se guarda en este dispositivo, y se envía cuando un nodo responda.",
+        "unplacedKey": "una clave que este dispositivo no puede asociar a una cuenta ({key})",
+        "signedUnreadable": "Eso no es un código firmado.",
+        "signedNotMine": "Este código firmado no es de una compra que hayas hecho tú.",
+        "signedUnknown": "Este código firmado no completa ninguno de los códigos que mostró este dispositivo, así que no se guarda.",
+        "signedTaken": "{seller} lo firmó. Quien de los dos llegue antes a un nodo lo envía; hasta que el registro lo anote, espera en Transacciones con cómo se prevé que se pague.",
+        "signedCodeSummary": "Firmado por los dos: deja que el comprador también lo escanee.",
+        "signedCodeBody": "Ningún nodo responde, así que este dispositivo guarda la compra y la envía en cuanto uno responda. El comprador también puede introducir este código y enviarla: quien de los dos llegue antes a un nodo la envía, y el registro la anota una sola vez. Hasta entonces se guarda en Transacciones.",
+        "signedLabel": "Su código firmado",
+        "scanSigned": "Escanear su código firmado",
+        "passDoubt": {
+            "none": "{buyer} no mostró ningún pase con este código.",
+            "unreadable": "El pase que mostró {buyer} no se puede leer.",
+            "noSet": "Este dispositivo no conoce validadores con los que comprobar el pase de {buyer}.",
+            "tooFew": "El pase de {buyer} no lo firmaron validadores que reúnan más de un tercio del poder de voto.",
+            "ended": "El pase de {buyer} ya no vale.",
+            "otherChain": "El pase de {buyer} es de otra red.",
+            "otherEpoch": "El pase de {buyer} no es aquel con el que se firmó esta compra.",
+            "otherKey": "El pase de {buyer} no nombra la clave con la que se firmó esta compra."
+        },
+        "offlineNoTerms": "Este código se hizo mientras un nodo respondía: la comunidad lo cubre hasta donde llegue la capacidad del comprador cuando el registro lo ordene, y el resto es un pagaré que queda solo en tus manos.",
+        "offlineRetiring": "Los validadores encontraron tu cuenta sin nada, y espera a ser retirada: si se retira antes de que esta compra llegue al registro, el registro la rechaza. Fírmala cuando un nodo responda.",
+        "offlineHeld": "Ya firmaste esta compra: espera en este dispositivo, en Transacciones, hasta que el registro la anote o la descartes.",
+        "offlineUnchecked": "Este dispositivo no guarda ningún pase tuyo que siga vigente, así que no puede saber si tu cuenta espera a ser retirada. Si se retira antes de que esta compra llegue al registro, el registro la rechaza."
     },
     "network": {
         "agree": "{count} coinciden en el bloque {height}",
@@ -584,6 +624,82 @@
         "validatorsTitle": "Validadores estatutarios",
         "crosscheckSummary": "Se comparan entre sí {n} nodos de esta red.",
         "crosscheck": "Tu app compara el compromiso de estado de {n} nodos de esta red; el recuadro de arriba muestra si coinciden. Las cifras en pantalla vienen de uno de ellos, bajo su palabra, salvo que los validadores las hayan confirmado — una cifra no confirmada se señala, y tu regla solo actúa sobre cifras confirmadas."
+    },
+    "node": {
+        "unitSystem": "{unit}, un servicio del sistema",
+        "unitUser": "{unit}, un servicio de esta cuenta",
+        "readFailed": "La app no pudo leer el nodo: {why}",
+        "systemctlSaid": "systemctl: {why}",
+        "state": {
+            "committing": "Confirmando bloques",
+            "stalled": "Ningún bloque desde hace {seconds} segundos",
+            "halted": "Detenido por error en el bloque {height}",
+            "haltedNoHeight": "Detenido por error",
+            "starting": "Arrancando",
+            "stopped": "Parado",
+            "restarting": "Reiniciando",
+            "stopping": "Parando",
+            "running": "En marcha",
+            "missing": "No existe ese servicio",
+            "unknown": "Desconocido"
+        },
+        "saysLabel": "En sus propias palabras:",
+        "detail": {
+            "starting": "Aún no responde: un nodo responde una vez que ha abierto y comprobado su registro, lo que tarda más cuanto mayor es el registro.",
+            "answering": "Responde; si confirma bloques se sabrá con su próximo bloque.",
+            "odd": "Su comprobación de salud respondió con el estado {status}: ni sano ni detenido por error.",
+            "missing": "systemd no conoce ningún servicio llamado {unit}.",
+            "restarting": "systemd lo vuelve a arrancar por sí solo.",
+            "failed": "systemd no lo vuelve a arrancar por sí solo."
+        },
+        "ended": {
+            "upgrade": "Se paró en el bloque {height}, como pedía el comando de su servicio (--halt-at).",
+            "atHaltHeight": "Su último bloque es el {height}, el bloque en el que lo para el comando de su servicio (--halt-at).",
+            "itself": "Se paró por sí solo, sin error.",
+            "status": "Terminó con el estado de error {status}.",
+            "stopped": "Se terminó desde fuera, como lo termina Parar.",
+            "signal": "Lo terminó la señal {signal}.",
+            "unrecorded": "systemd no guarda constancia de cómo terminó la última vez."
+        },
+        "endedAt": "Terminó el {time}",
+        "since": "En marcha desde el {time}",
+        "pace": "Bloques por segundo",
+        "paceOver": "en los últimos {seconds} segundos",
+        "peers": "Pares conectados",
+        "memory": "Memoria",
+        "round": "Ronda de consenso",
+        "roundHelp": "Cada altura empieza en la ronda 0; una ronda posterior significa que las anteriores terminaron sin bloque.",
+        "behind": "{blocks} bloques por detrás de los nodos que lee esta app, que están en el bloque {top}.",
+        "stranded": "Ninguno de ellos conserva ya el bloque {next}, el primero que le falta a este nodo, así que no puede ponerse al día por sí solo: llévale un estado de uno de ellos, con export-snapshot allí e import-snapshot aquí mientras este nodo está detenido.",
+        "otherChain": "Este nodo lleva la cadena {chain}, y esta app firma para {wallet}: sus alturas no se comparan.",
+        "noMetrics": "Los pares y la memoria salen de la página de métricas del nodo, que el comando de su servicio no activa (--metrics).",
+        "metricsSilent": "Su página de métricas, en 127.0.0.1:{port}, no responde.",
+        "start": "Arrancar",
+        "stop": "Parar",
+        "adminNote": "Un servicio del sistema: el ordenador puede pedir la contraseña de un administrador.",
+        "startFailed": "No arrancado: {why}",
+        "stopFailed": "No parado: {why}",
+        "stopTitle": "¿Parar el nodo?",
+        "stopBody": "Hasta que vuelva a arrancar no confirma bloques ni responde a nada. Si es un validador, la red ordena los bloques sin su voto, mientras los demás tengan suficiente peso de voto.",
+        "upgrade": {
+            "title": "Actualización coordinada",
+            "protocol": "Su registro está escrito para el protocolo {version}.",
+            "haltAt": "El comando de su servicio lo para una vez confirmado el bloque {height} (--halt-at).",
+            "stepsSummary": "Cómo cruzan juntos los validadores una actualización.",
+            "step1": "Acuerdan un bloque lo bastante adelante, y cada uno añade --halt-at con ese bloque al comando de su servicio y lo reinicia con el edet-node que usa ahora.",
+            "step2": "Cada nodo confirma ese bloque y se para por sí solo.",
+            "step3": "Con todos parados, cada uno ejecuta el nuevo edet-node: edet-node malachite upgrade --home {home}. Imprime el compromiso de estado en ese bloque, y lo comparan, un solo valor en cada validador, antes de que nadie arranque.",
+            "step4": "Cada uno quita --halt-at y arranca el nuevo edet-node: el bloque siguiente se decide cuando ha vuelto más de dos tercios del peso de voto."
+        },
+        "halts": {
+            "title": "Detenciones por error",
+            "none": "Ninguna detención por error entre las últimas {lines} líneas de su registro de eventos."
+        },
+        "logNote": "journalctl: {note}",
+        "logFailed": "No se pudo leer su registro de eventos: {why}",
+        "log": {
+            "title": "Su registro de eventos, las últimas {lines} líneas"
+        }
     },
     "onboarding": {
         "actorChoice": {
@@ -854,7 +970,7 @@
             "description": "Son miembros de confianza que nombras de antemano. Una rotación espera una ventana de veto durante la cual tu clave actual puede bloquear un robo.",
             "edit": "Cambiar guardianes",
             "exit": "Salir de la comunidad",
-            "exitBody": "No puedes tener deudas ni impagos abiertos, ni deuda negativa mientras estés activo — gástala antes; si estás suspendido, la que tienes va a la reserva de la comunidad —, ni ninguna fianza tuya aún apartada, ni ningún panel de arbitraje tuyo aún abierto, ni ninguna primera compra abierta de un recién llegado de la que respondas; debes haber retirado toda dotación que declaraste, y la comunidad debe seguir teniendo suficientes validadores sin ti. Al salir, renuncias a todo lo que se te deba devolver de las operaciones de la comunidad. Tu historial permanece en el libro mayor. Una clave que ha salido no puede volver como sí misma; una cuenta retirada por estar vacía sí.",
+            "exitBody": "Salir lleva dos pasos, con {days} días de distancia. Primero pides salir: es gratis, mientras tanto comercias como antes, y Quedarme lo cancela; pero mientras esperas los validadores no te dan ningún pase nuevo, así que, cuando deje de valer el que tienes, la comunidad no cubre nada de lo que compres mientras ningún nodo responda. La espera deja que toda compra firmada contra tu cuenta sin que respondiera ningún nodo llegue antes al registro. Luego sales: no puedes tener deudas ni impagos abiertos, ni deuda negativa mientras estés activo — gástala antes; si estás suspendido, la que tienes va a la reserva de la comunidad —, ni ninguna fianza tuya aún apartada, ni ningún panel de arbitraje tuyo aún abierto, ni ninguna primera compra abierta de un recién llegado de la que respondas; debes haber retirado toda dotación que declaraste, y la comunidad debe seguir teniendo suficientes validadores sin ti. Al salir, renuncias a todo lo que se te deba devolver de las operaciones de la comunidad, y a todo pagaré que aún se te deba: lo que su deudor pague de él va a la reserva de la comunidad. Tu historial permanece en el libro mayor. Una clave que ha salido no puede volver como sí misma; una cuenta retirada por estar vacía sí.",
             "exitBalance": "Estás suspendido y no puedes gastar la deuda negativa que tienes ({amount}): al salir renuncias a ella, y va a la reserva de la comunidad.",
             "exitIous": "Renuncias a los pagarés que otros aún te deben ({amount}): lo que paguen sobre ellos va a la reserva de la comunidad.",
             "finalize": "Finalizar rotación",
@@ -868,7 +984,14 @@
             "veto": "Vetar esta rotación",
             "windowOpen": "La ventana de veto sigue abierta, hasta el {date}; la rotación puede finalizarse después.",
             "vetoWindow": "Ventana de veto (días, {min}–{max})",
-            "descriptionSummary": "Los guardianes juntos pueden trasladar tu cuenta a una clave nueva si pierdes este dispositivo."
+            "descriptionSummary": "Los guardianes juntos pueden trasladar tu cuenta a una clave nueva si pierdes este dispositivo.",
+            "exitDue": "Pediste salir, y la espera ha terminado: puedes salir ahora, o quedarte.",
+            "exitPending": "Pediste salir. Puedes salir a partir del {date}; hasta entonces, Quedarme lo cancela.",
+            "exitWaiting": "En este dispositivo aún esperan compras firmadas sin que respondiera ningún nodo: si sales antes de que lleguen al registro, el registro las rechaza.",
+            "exitAsk": "Pedir salir",
+            "stay": "Quedarme",
+            "exitAskTitle": "¿Pedir salir?",
+            "exitAskBody": "Podrás salir a partir del {date}. Hasta entonces comercias como antes, y Quedarme lo cancela; pero los validadores no te dan ningún pase nuevo, así que, cuando deje de valer el que tienes, la comunidad no cubre nada de lo que compres mientras ningún nodo responda."
         },
         "theme": "Tema",
         "themeDark": "Oscuro",
@@ -895,6 +1018,29 @@
             "setUp": "Configurar una identidad",
             "changeBody": "Cambiar de identidad elimina la que guarda este dispositivo y te permite crear o restaurar otra. Tu cuenta sigue en el libro mayor; solo su frase de recuperación la devuelve a un dispositivo.",
             "changeProof": "{who} se elimina de este dispositivo. Sin su frase de recuperación no puede volver aquí."
+        },
+        "node": {
+            "title": "Nodo en este ordenador",
+            "summary": "Un nodo que ejecutas en este ordenador puede mostrarse aquí, y arrancarse y pararse.",
+            "detail": "Indica el servicio de systemd que lo ejecuta. La app lee el resto del comando de ese servicio: la carpeta home del nodo y sus puertos. No cambia nada en el nodo, y no crea ninguna cadena ni ninguna clave.",
+            "unit": "Servicio",
+            "system": "Un servicio del sistema",
+            "user": "Un servicio de esta cuenta",
+            "set": "Mostrar este nodo",
+            "statusLink": "Qué está haciendo, su registro de eventos, arrancar y parar: en Nodo",
+            "removeTitle": "¿Quitar este nodo de la app?",
+            "removeBody": "La app deja de mostrarlo, y Nodo sale del menú. El nodo y su servicio quedan como están: en marcha si funciona, parado si está parado.",
+            "removeFailed": "No quitado: {why}",
+            "refused": {
+                "unitName": "El nombre de un servicio termina en .service, como edet-node.service.",
+                "notFound": "systemd no conoce aquí ningún servicio con ese nombre. Puede ser un servicio del sistema o uno de esta cuenta: comprueba cuál.",
+                "notNode": "Ese servicio no ejecuta un nodo: su comando no es edet-node malachite con opciones.",
+                "noHome": "El comando de ese servicio no indica ningún --home.",
+                "badValue": "El comando de ese servicio tiene un puerto o una altura de bloque que no es un número.",
+                "noClientPort": "El comando de ese servicio no indica ningún --client-port: sin él, la app no puede preguntar al nodo cómo está.",
+                "home": "La carpeta home del nodo, {home}, no es una carpeta que esta cuenta pueda ver.",
+                "other": "No configurado: {why}"
+            }
         }
     },
     "support": {
@@ -985,6 +1131,7 @@
         "arbiters": "Direcciones de los árbitros (una por línea)",
         "badAmount": "Introduce un importe positivo.",
         "empty": "Nada aún — toca + para registrar tu primera compra.",
+        "notRead": "Tu historial aún no se ha leído en este dispositivo. Se lee en cuanto responda un nodo.",
         "history": "Tu historial de transacciones",
         "keyedExplainer": "Esta compra llega al vendedor gracias a su invitación, que lleva su QR; sin ella sale de este dispositivo como un código que le muestras. En cualquier caso, su firma crea tu cuenta y registra la compra de una vez.",
         "keyedSummary": "Comprar paga al vendedor al instante — y aún no tienes cuenta, así que su firma la crea. Su posición cubre esta primera compra hasta donde alcance, y lo que no cubre es un pagaré tuyo en sus manos.",
@@ -1001,6 +1148,7 @@
         "purchase": "Registrar una compra",
         "purchaseExplainer": "Introduce la dirección del monedero del vendedor o escanea su QR. La compra es vinculante cuando la firma desde su app.",
         "purchaseSummary": "Comprar paga al vendedor al instante: con tu deuda negativa, después con la cobertura de la comunidad hasta donde tu capacidad la lleve, y después con un pagaré en manos del vendedor.",
+        "purchaseSummaryOffline": "Comprar mientras ningún nodo responde paga al vendedor solo cuando el registro ordene la compra: con tu deuda negativa, después con la cobertura de la comunidad, prevista solo hasta donde llegue tu pase, y después con un pagaré en manos del vendedor.",
         "record": "Registrar compra",
         "sellerAddress": "Dirección del vendedor",
         "sentToSeller": "Enviado a {seller}: su app ahora le pide que lo firme. Una vez firmado, la compra aparece en tu historial; si no puede verlo, muéstrale el código guardado en Transacciones.",
@@ -1027,13 +1175,19 @@
         "historyNote": "Una pagada por completo con lo que el vendedor debe al comprador y con deuda negativa es un registro cerrado; una que registra algo es un contrato — una deuda con la comunidad, o un pagaré. Una venta que amortiza un pagaré se ve en el pagaré que paga.",
         "arbUnreachable": "No se pudo buscar la dirección del árbitro {address}: el nodo no respondió. Inténtalo de nuevo en un momento.",
         "arbUnconfirmed": "Los validadores no han nombrado la dirección de árbitro {address}: solo lo ha hecho el nodo que lees. Inténtalo de nuevo en un momento.",
-        "sellerUnconfirmed": "Los validadores no han nombrado a este vendedor: solo lo ha hecho el nodo que lees. Escanea su código o inténtalo de nuevo en un momento."
+        "sellerUnconfirmed": "Los validadores no han nombrado a este vendedor: solo lo ha hecho el nodo que lees. Escanea su código o inténtalo de nuevo en un momento.",
+        "offerBodyOffline": "Tu compra está firmada en este dispositivo. El vendedor escanea el código, o le envías el texto; lo comprueba y firma. Quien de los dos llegue antes a un nodo la envía, y el registro la anota una sola vez. Hasta entonces el código permanece en Transacciones, y si te muestra su código firmado, introdúcelo allí.",
+        "offerOfflineMark": "Hecha sin que respondiera ningún nodo. Previsto: {covered} cubierto por la comunidad y {iou} como pagaré que debes al vendedor, si llega al registro antes del {date}; después, la parte cubierta también es un pagaré.",
+        "offerOfflineMarkNone": "Hecha sin que respondiera ningún nodo. Tu pase no deja margen para ella: la comunidad no cubre nada, y se prevén {iou} como pagaré que debes al vendedor.",
+        "offlineSummary": "Ningún nodo responde, así que esta compra sale como un código que muestras al vendedor.",
+        "offlineExplainer": "Así solo se puede pagar a un vendedor que los validadores hayan nombrado a este dispositivo. Su firma la completa, y quien de los dos llegue antes a un nodo la envía. No nombra ningún panel de arbitraje. Tu pase muestra al vendedor hasta dónde cubre la comunidad lo que compras desde tu recuento; cómo se prevé que se pague esta compra está abajo.",
+        "offerOfflineMarkNoPass": "Hecha sin que respondiera ningún nodo y sin pase: la comunidad no cubre nada, y se prevén {iou} como pagaré que debes al vendedor."
     },
     "txkind": {
         "arbAttest": "{arbiter} atestigua {amount} en el contrato #{contract}",
         "assent": "Asentir a la propuesta #{proposal}",
         "declareSeed": "Reducir la dotación a {amount}",
-        "exit": "{member} sale de la comunidad",
+        "exit": "{member} pide salir de la comunidad, o sale una vez terminada la espera",
         "extend": "Prorrogar el contrato #{contract} al {date}",
         "listBeneficiaries": "{supporter} indica quién recibe una parte de sus ventas; beneficiarios: {count}",
         "markExpired": "Marcar el contrato #{contract} como impagado",
@@ -1069,7 +1223,8 @@
         "corridorMirrorForwarded": "{seller} recibe {paid} por un pago de {amount} unidades de {partner} reenviado por {partner} desde {origin}, a la tasa de esta comunidad; lo que no paguen la deuda negativa y la cobertura del corredor es un pagaré que le debe, {due}",
         "corridorMirrorForwardedUnpriced": "Un pago de {amount} unidades de {partner} reenviado por {partner} desde {origin} a través del corredor, pagado aquí a la tasa de esta comunidad, que este dispositivo no ha leído",
         "corridorSendRouted": "Enviar {amount} a {chain} a través de {via}",
-        "corridorForward": "Reenviar el pago n.º {n} de {partner} a la siguiente comunidad de su ruta"
+        "corridorForward": "Reenviar el pago n.º {n} de {partner} a la siguiente comunidad de su ruta",
+        "stay": "{member} se queda en la comunidad y cancela la salida"
     },
     "waiting": {
         "requestTitle": "Te está esperando",
@@ -1171,6 +1326,7 @@
         "paysNothingOf": "Eso no paga nada de los {amount} que debes a la comunidad, que vencen el {date}.",
         "paysNothingOfSeveral": "Eso no paga nada de los {amount} que debes a la comunidad; la primera de esas deudas vence el {date}.",
         "balanceUnknown": "El resto, {amount}, sale primero de la deuda negativa de {buyer}, hasta donde alcance; esta pantalla no muestra su deuda negativa.",
+        "balanceUnknownWhole": "{amount} sale primero de la deuda negativa de {buyer}, hasta donde alcance; esta pantalla no muestra su deuda negativa.",
         "balanceBuy": "{amount} de tu deuda negativa, primero la parte más reciente.",
         "balanceSell": "{amount} de la deuda negativa de {buyer}.",
         "noTerm": "No tiene vencimiento, así que no registra nada: el libro mayor la rechaza salvo que lo que el vendedor debe al comprador y la deuda negativa del comprador la paguen por completo.",
@@ -1202,7 +1358,14 @@
         "firstDefault": "{amount} a tu impago",
         "firstDebts": "{amount} a tus deudas",
         "firstOtherDebts": "{amount} a tus otras deudas",
-        "firstJoin": ", "
+        "firstJoin": ", ",
+        "titleExpected": "Cómo se prevé que se pague {amount}",
+        "coveredSellExpected": "Si llega al registro a tiempo, se prevé que hasta {amount} quede cubierto por la comunidad y se te pague: entonces {buyer} lo debe a la comunidad, no a ti.",
+        "paidInFullExpected": "Si llega al registro a tiempo, no se prevé que te quede nada como pagaré.",
+        "expectedNoPassBuy": "Previsto, aún no anotado: sin pase, la comunidad no cubre nada.",
+        "expectedNoPassSell": "Previsto, aún no anotado: sin un pase con el que este dispositivo pueda contar, cuenta con que la comunidad no cubra nada.",
+        "expectedBuy": "Previsto, aún no anotado. Vale si llega al registro antes del {date}, el fin de la ventana de cobertura de tu pase; después, lo que la comunidad cubriría también es un pagaré. Las compras que lleguen antes al registro, tuyas o de otros miembros, pueden usar la misma cobertura.",
+        "expectedSell": "Previsto, aún no anotado. Se basa en el pase de {buyer}, firmado por validadores que reúnen más de un tercio del poder de voto, y en lo que ya firmaste con él. Vale si llega al registro antes del {date}; después, lo que la comunidad cubriría también es un pagaré. Las compras que lleguen antes al registro pueden usar la misma cobertura."
     },
     "risk": {
         "noHistory": "todavía sin historial",
@@ -1233,7 +1396,7 @@
             "forget": "Esto elimina una identidad de este dispositivo.",
             "import": "Esto sustituye una clave que guarda este dispositivo por la de la copia de seguridad.",
             "network": "Esto cambia la red, y la cadena a la que se vinculan tus firmas.",
-            "exit": "Sales de la comunidad: una clave que ha salido no puede volver como sí misma.",
+            "exit": "Sales de la comunidad para siempre: una clave que ha salido no puede volver como sí misma.",
             "recovery": "Esto pone tu dotación detrás de refundar el registro bajo un nuevo conjunto de validadores, y el código no se puede retirar.",
             "policy": "Esto cambia lo que este dispositivo firma por ti, sin preguntar, mientras la aplicación está abierta."
         },
@@ -1504,6 +1667,60 @@
         "guardians": {
             "term": "Guardianes",
             "definition": "Miembros que nombras y que juntos pueden trasladar tu cuenta a una clave nueva si pierdes la tuya. Tu clave antigua puede vetarlo a tiempo."
+        },
+        "pass": {
+            "term": "Pase",
+            "definition": "Lo que los validadores firman sobre tu cuenta mientras un nodo responde: hasta dónde puede llegar tu recuento. Los vendedores lo leen cuando ningún nodo responde."
+        },
+        "count": {
+            "term": "Recuento",
+            "definition": "Total acumulado de la cobertura que reclamaron tus compras hechas sin que respondiera ningún nodo. La comunidad cubre cada importe una sola vez."
+        },
+        "coverWindow": {
+            "term": "Ventana de cobertura",
+            "definition": "Cuánto tiempo después de leído su pase sigue cubierta una compra hecha sin que respondiera ningún nodo. Después, es un pagaré. Se fija por votación."
+        }
+    },
+    "cosigned": {
+        "title": "En espera del registro",
+        "summary": "Firmadas por los dos mientras ningún nodo respondía.",
+        "summaryOffline": "Firmadas por los dos mientras ningún nodo respondía. Las fechas son estimaciones hasta que un nodo responda.",
+        "intro": "Cada una muestra cómo se preveía que se pagara cuando se firmó: cubierta hasta donde llega el pase del comprador si llega al registro dentro de la ventana de cobertura del pase, y un pagaré después. Quien de los dos llegue antes a un nodo la envía, y el registro la anota una sola vez; este dispositivo la envía por sí solo en cuanto un nodo responde, y dice cómo la anota el registro. Una vez anotada, aparece en tu historial.",
+        "buying": "Comprando {amount} a {name}",
+        "selling": "Vendiendo {amount} a {name}",
+        "replayed": "Ya llegó al registro, enviada desde el otro dispositivo: tu historial muestra si se anotó.",
+        "refusedLine": "El registro la rechazó: {reason}",
+        "expiredLine": "No se envió antes del {date}: si no está en tu historial, el registro ya no la anotará.",
+        "sendBy": "A enviar antes del {date}",
+        "dismiss": "Descartar",
+        "sold": "La compra de {amount} de {buyer} está en el registro: ya está en tu historial.",
+        "soldRefused": "El registro rechazó la compra de {amount} de {buyer}: {reason}",
+        "expectedBuy": "Previsto: {covered} cubierto por la comunidad y {iou} como pagaré, si llega al registro antes del {date}.",
+        "expectedBuyNone": "Previsto: nada cubierto por la comunidad, porque tu pase no deja margen para ella; {iou} como pagaré.",
+        "expectedSell": "Previsto: hasta {covered} cubierto por la comunidad, el resto de la deuda negativa de {name} o como pagaré que tienes tú, si llega al registro antes del {date}.",
+        "expectedSellNone": "Previsto: nada cubierto por la comunidad; todo de la deuda negativa de {name} o como pagaré que tienes tú.",
+        "expectedNone": "Previsto: nada cubierto por la comunidad, porque se firmó sin un pase con el que contar.",
+        "sentLine": "Como lo leía el registro cuando se envió: {covered} cubierto por la comunidad, {iou} como pagaré.",
+        "laterLine": "Aún no aceptada: {reason} Este dispositivo la vuelve a enviar por sí solo.",
+        "sentBuy": "Tu compra de {amount} a {name} va camino del registro, que, tal como la lee ahora, anota {covered} cubierto por la comunidad y {iou} como pagaré que debes a {name}.",
+        "sentSell": "La compra de {amount} de {name} va camino del registro, que, tal como la lee ahora, anota {covered} cubierto por la comunidad y {iou} como pagaré que tienes tú.",
+        "sentPaidBuy": "Los otros {paid} se pagan al momento, primero con lo que {name} te debe y después con tu deuda negativa.",
+        "sentPaidSell": "Los otros {paid} se pagan al momento, primero con lo que tú le debes a {name} y después con la deuda negativa de {name}.",
+        "lessCoveredWindow": "Cuando se firmó, se preveía que {expected} quedara cubierto. Llega al registro después del {date}, cuando terminó la ventana de cobertura del pase con el que se firmó, y pasada esa ventana una compra hecha sin que respondiera ningún nodo es un pagaré.",
+        "lessCoveredFirst": "Cuando se firmó, se preveía que {expected} quedara cubierto. Compras que llegaron antes al registro usaron primero la misma cobertura, y lo que dejaron es el pagaré.",
+        "later": "El registro aún no puede aceptar la compra de {amount} con {name}: {reason} Este dispositivo la vuelve a enviar por sí solo."
+    },
+    "pass": {
+        "held": "Tu pase, leído el {read}, vale hasta el {end}. Hasta {room} más de lo que compres mientras ningún nodo responda puede quedar cubierto.",
+        "none": {
+            "unread": "Aún no tienes pase: este dispositivo lee uno por sí solo mientras un nodo responde.",
+            "ended": "Tu pase valía hasta el {date}, y desde entonces ningún nodo ha respondido para leer otro.",
+            "notActive": "Los validadores no dan pase mientras tu cuenta no esté activa.",
+            "leaving": "Los validadores no dan pase mientras estás saliendo de la comunidad; Quedarme, en Ajustes, cancela la salida.",
+            "empty": "Los validadores no dan pase mientras tu cuenta no tiene nada y espera a ser retirada; una compra o una venta hecha mientras un nodo responde la conserva.",
+            "rotation": "Los validadores no dan pase mientras haya una rotación de claves pendiente para tu cuenta.",
+            "keys": "Los validadores no pueden nombrar en un pase las claves con las que firma tu cuenta.",
+            "unanswered": "La última vez que este dispositivo preguntó, demasiado pocos validadores respondieron con el mismo pase; vuelve a preguntar mientras un nodo responde."
         }
     }
 }

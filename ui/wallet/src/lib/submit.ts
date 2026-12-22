@@ -18,12 +18,14 @@ import { sha256 } from '@noble/hashes/sha2';
 import * as api from './api';
 import { oppositeOf } from './counterparty';
 import { currentActorId, heldSecret, heldSecretOfParty, holdsParty, holdsSecret, secretOfParty } from './actors';
-import { formatNumber } from '../common/functions';
+import { formatDate, formatNumber } from '../common/functions';
 import {
     activeBase,
+    contractsList,
     customChainId,
     distrustedNodes,
     memberKeyOf,
+    membersList,
     myMember,
     networkId,
     networkNodes,
@@ -45,34 +47,84 @@ import {
     offerEnvelope,
     offerTx,
     settledOffers,
+    type ExpectedSplit,
     type Offer,
     type OfferOutcome,
+    type OfflineTerms,
     type OpenOffer,
     type VerifiedOffer,
 } from './offer';
 import { inviteWire, type Invite } from './invite';
+import {
+    buyerWaiting,
+    dropWaiting,
+    encodeSigned,
+    holdRefusal,
+    keepWaiting,
+    markWaiting,
+    paidAtOnce,
+    signedUnderPass,
+    takeSignedCode,
+    waitingPurchases,
+    type HoldRefusal,
+    type WaitingPurchase,
+} from './cosigned';
+import { filingNow, keyFilingNow } from './filing';
+import {
+    claimable,
+    coverUntilOf,
+    coverWindowOf,
+    keepPromise,
+    keptPass,
+    OFFLINE_WINDOW_EPOCHS,
+    standOnPass,
+    usablePass,
+    type Pass,
+    type PassDoubt,
+    type ShownPass,
+} from './pass';
+import { owedTo, totalOwed, MINOR } from './repay';
+import { paymentLine } from './trade';
+import { usableSet } from './vouch';
+import { namedByKey } from './named';
+import { estimatedEpoch, lastRead, lastReadOf, offline, offlineWindow, OFFLINE_MIN_WINDOW_EPOCHS } from './offline';
+import { acceptancePolicy } from './policy';
 import { keyProof } from './viewer';
 import { errorStore } from '../common/errorStore';
 import { custodyDowngrade, custodyDowngradeAcknowledged, lockState } from '../common/vault';
 
 /**
  * The epoch a fresh envelope's `not_after_epoch` is computed from — the
- * LEDGER's own logical clock (`lib/node.ts`'s polled `networkView.epoch`),
- * never a value invented client-side. Throws rather than falling back to an
- * absolute epoch guess if no view has loaded yet; every write path here
- * runs after the app's first successful poll, so this should not trigger in
- * practice. The window is the widest legal margin (`NOT_AFTER_WINDOW_EPOCHS`),
- * on purpose: a purchase or a rotation signed here may sit in the pending pool
- * a while awaiting counterparties, and the window cannot be widened after the
- * fact (it is baked into the digest every signer already signed) — see
- * `PendingEntryView`'s doc comment in `lib/api/views.ts`.
+ * LEDGER's own logical clock as last read (`lib/node.ts`'s polled
+ * `networkView.epoch`, else the read this device kept, `offline.ts::lastRead`),
+ * never a value invented client-side: with no read of the declared chain at
+ * all, it refuses (`unread`) rather than guess an absolute epoch. The window
+ * is the widest legal margin (`NOT_AFTER_WINDOW_EPOCHS`), on purpose: a
+ * purchase or a rotation signed here may sit in the pending pool a while
+ * awaiting counterparties, or travel by hand while no node answers, and the
+ * window cannot be widened after the fact (it is baked into the digest every
+ * signer already signed) — see `PendingEntryView`'s doc comment in
+ * `lib/api/views.ts`.
+ *
+ * **Offline the last read may be old**, and the window counts from it: a
+ * read so old that fewer than `OFFLINE_MIN_WINDOW_EPOCHS` days of it would be
+ * left by the clock (`offline.ts::offlineWindow`) is refused (`stale`), since
+ * a code signed on it may close before either party finds a node.
  */
-function defaultNotAfterEpoch(): number {
-    const epoch = get(networkView)?.epoch;
-    if (epoch === undefined || epoch === null) {
-        throw new Error('cannot sign a transaction before the node epoch is known');
+function defaultNotAfterEpoch(now = Date.now()): number {
+    const chain = declaredChainId(get(networkId), get(customChainId));
+    const live = get(networkView);
+    const own = live !== null && (chain === null || live.chain_id === chain);
+    const view = own ? live : (lastReadOf(chain)?.view ?? live);
+    if (!view || typeof view.epoch !== 'number') throw new SigningRefused('unread');
+    if (get(offline)) {
+        const window = offlineWindow(view, now);
+        if (window.daysLeft < OFFLINE_MIN_WINDOW_EPOCHS) {
+            const at = get(lastRead)?.at ?? lastReadOf(chain)?.at;
+            throw new SigningRefused('stale', { date: at !== undefined ? formatDate(at) : '—' });
+        }
     }
-    return epoch + NOT_AFTER_WINDOW_EPOCHS;
+    return view.epoch + NOT_AFTER_WINDOW_EPOCHS;
 }
 
 /**
@@ -179,7 +231,10 @@ export function pendingCoverage(entry: api.PendingEntryView): 'covers' | 'contra
  * is not allowed to swallow it.
  */
 class SigningRefused extends Error {
-    constructor(public readonly reason: 'mismatch' | 'chain' | 'undeclared' | 'locked' | 'custody' | 'seller') {
+    constructor(
+        public readonly reason: 'mismatch' | 'chain' | 'undeclared' | 'locked' | 'custody' | 'seller' | 'unread' | 'stale',
+        public readonly values: Record<string, string> = {},
+    ) {
         super(reason);
         this.name = 'SigningRefused';
     }
@@ -251,6 +306,13 @@ function signingRefused(e: SigningRefused): void {
         seller: t('errors.signingSeller', {
             default:
                 'The validators have not named this seller: only the node you read from has. Nothing was signed. Try again in a moment, or scan their code again.',
+        }),
+        unread: t('errors.signingUnread', {
+            default: 'This device has not read this network yet, so it cannot sign while no node answers. Nothing was signed. Connect to a node once, then try again.',
+        }),
+        stale: t('errors.signingStale', {
+            values: e.values,
+            default: `This device last read the ledger on ${e.values.date ?? '—'}, so a purchase signed now would have too little time left to reach it. Nothing was signed. Connect to a node once, then try again.`,
         }),
     }[e.reason];
     errorStore.pushError(message);
@@ -331,6 +393,24 @@ export function envelopeRefusal(
  * ago, so it is on its way and its outcome says where it landed.
  */
 export const INGRESS_DUPLICATE = 'ET-ING-003';
+
+/**
+ * **The ledger's refusal of an envelope whose id it applied before**
+ * (`errors.rs::ET_TX_REPLAY`): the same purchase reached it once already, sent
+ * from the other party's device, and that first arrival is the one that
+ * counted — booked, or refused for its own reason.
+ */
+export const ENVELOPE_REPLAY = 'ET-TX-001';
+
+/** The ledger's refusal of an envelope past its window (`errors.rs::ET_TX_EXPIRED`). */
+export const ENVELOPE_EXPIRED = 'ET-TX-002';
+
+/**
+ * **The ingress refusals that lift by themselves** (`serve/refusal.rs`): the
+ * signer's rate, its share of the mempool, a full mempool. The same envelope
+ * is taken later, so a purchase waiting on this device is sent again.
+ */
+export const INGRESS_LATER: readonly string[] = ['ET-ING-002', 'ET-ING-004', 'ET-ING-005'];
 
 /**
  * **Why the node did not queue an envelope, in words**: the code of the
@@ -1240,13 +1320,25 @@ function samePartyAsLocal(a: api.Party, b: api.Party): boolean {
  * remembered here; the caller records the code with the outcome it got.
  */
 export async function composeOffer(
-    fields: { seller: api.Party; amount: number; maturityEpochs: number; arb: api.ArbTermsView | null; sellerConfirmed: boolean },
+    fields: {
+        seller: api.Party;
+        amount: number;
+        maturityEpochs: number;
+        arb: api.ArbTermsView | null;
+        sellerConfirmed: boolean;
+        /** A member's purchase made with no node answering: the terms it
+         *  signs, the pass shown beside it, and how it is expected to be paid. */
+        offline?: { terms: OfflineTerms; pass: ShownPass | null; expected: ExpectedSplit; window: number | null } | null;
+    },
     secret: Uint8Array,
 ): Promise<{ open: OpenOffer; offer: Offer } | null> {
     try {
         requireConfirmedSeller(true, fields.sellerConfirmed);
         const nonce = randomNonce();
-        const notAfterEpoch = defaultNotAfterEpoch();
+        const terms = fields.offline?.terms ?? null;
+        // A purchase made offline applies no later than its pass's epoch and
+        // the ledger's longest window (`count::OFFLINE_WINDOW_EPOCHS`).
+        const notAfterEpoch = terms ? Math.min(defaultNotAfterEpoch(), terms.passEpoch + OFFLINE_WINDOW_EPOCHS) : defaultNotAfterEpoch();
         const chainId = signingChainId();
         const unsigned: Offer = {
             chainId,
@@ -1258,9 +1350,10 @@ export async function composeOffer(
             nonce,
             notAfterEpoch,
             signature: [],
+            ...(terms ? { offline: terms } : {}),
         };
         const digest = digestFor(offerTx(unsigned), nonce, notAfterEpoch);
-        const offer: Offer = { ...unsigned, signature: signDigest(digest, secret) };
+        const offer: Offer = { ...unsigned, signature: signDigest(digest, secret), ...(fields.offline?.pass ? { pass: fields.offline.pass } : {}) };
         const open: OpenOffer = {
             payload: encodeOffer(offer),
             seller: fields.seller,
@@ -1268,7 +1361,21 @@ export async function composeOffer(
             maturityEpochs: fields.maturityEpochs,
             notAfterEpoch,
             createdSecs: Math.floor(Date.now() / 1000),
+            ...(fields.offline ? { expected: fields.offline.expected } : {}),
         };
+        // **The stretch is promised once it is signed**, shown or not: the
+        // next purchase starts past it (`pass.ts::countPosition`), across
+        // restarts, while its pass's cover window lasts.
+        const filing = filingNow();
+        if (terms && terms.hi > terms.lo && filing !== null) {
+            const view = get(networkView);
+            keepPromise(
+                filing,
+                { digestHex: toHex(digest), passEpoch: terms.passEpoch, lo: terms.lo, hi: terms.hi },
+                view ? estimatedEpoch(view) : terms.passEpoch,
+                fields.offline?.window ?? null,
+            );
+        }
         return { open, offer };
     } catch (e) {
         transportError(e);
@@ -1441,5 +1548,478 @@ export async function settleOpenOffers(nameOf: (seller: api.Party) => string, no
         if (answers.size > 0) refreshSoon();
     } finally {
         settling = false;
+    }
+}
+
+// ------------------------------------------ a purchase signed offline ------
+
+/**
+ * **What a seller's device decides before signing a code with no node to
+ * send it to** (`cosigned.ts::holdRefusal`), read off what it holds: the
+ * account the buyer's key maps to in the record of accounts the validators
+ * named (`named.ts`), the clock against the window, the terms and the
+ * statuses as last read, and the ceiling on one buyer the member wrote
+ * themselves, if they did (`policy.ts::AcceptancePolicy.offlineMax`).
+ * Exported for the card, which says why before the member taps.
+ */
+export function offlineHoldRefusal(v: VerifiedOffer, now = Date.now()): HoldRefusal | null {
+    return offlineReading(v, now).refusal;
+}
+
+/**
+ * **What a seller's device reads off a buyer's code with no node answering**
+ * (`ScannedOfferCard`): the account the buyer is — the one its pass names,
+ * where validators holding more than a third of the power signed it
+ * (`pass.ts::standOnPass`), or else the one the validators named to this
+ * device (`named.ts`); whether this device stands on the pass, and why not;
+ * how much of the purchase it expects covered, minor units — the stretch the
+ * buyer signed from the pass's top and past what this device already signed
+ * under that pass for other purchases, to its ceiling (`pass.ts::claimable`),
+ * nothing without a pass it stands on; the last epoch that holds in; and
+ * whether it signs — never a purchase it signed already (`held`).
+ */
+export interface OfflineReading {
+    buyer: number | null;
+    pass: Pass | null;
+    doubt: PassDoubt | null;
+    room: number;
+    coverUntil: number | null;
+    refusal: HoldRefusal | null;
+    /** The seller holds no pass of its own still good, so nothing on this
+     *  device says its account is not waiting to be retired: it signs all
+     *  the same, and the card says so. */
+    sellerUnchecked: boolean;
+}
+
+export function offlineReading(v: VerifiedOffer, now = Date.now()): OfflineReading {
+    const view = get(networkView);
+    const epochNow = view ? estimatedEpoch(view, now) : null;
+    const chain = signingChainIdOrNull();
+    const terms = v.offer.offline ?? null;
+    const stand = standOnPass(v.offer.pass, {
+        chainId: chain ?? '',
+        buyerKeyHex: v.offer.buyerKeyHex,
+        passEpoch: terms?.passEpoch ?? null,
+        epochNow,
+        set: chain ? (usableSet(chain)?.set ?? null) : null,
+    });
+    // A stranger is placed by a pass this device stands on, and by nothing
+    // less: otherwise only by the record of accounts the validators named.
+    const named = namedByKey(v.offer.buyerKeyHex);
+    const buyer = (stand.ok ? stand.pass.member : null) ?? named?.member ?? null;
+    const me = api.partyMember(v.me) ?? get(currentActorId);
+    const mine = get(myMember);
+    const buyerRow = buyer !== null ? get(membersList).find((m) => m.id === buyer) : undefined;
+    const waiting = get(waitingPurchases);
+    // What this device signed under the pass already, this very purchase
+    // left out: a code read again is not counted against itself.
+    const room =
+        stand.ok && terms && buyer !== null ? claimable(stand.pass, terms, signedUnderPass(waiting, buyer, terms.passEpoch, v.digestHex)) : 0;
+    const refusal = holdRefusal({
+        digestHex: v.digestHex,
+        buyer,
+        seller: me,
+        amount: v.offer.amount,
+        maturityEpochs: v.offer.maturityEpochs,
+        arb: v.offer.arb,
+        notAfterEpoch: v.offer.notAfterEpoch,
+        epochNow: view ? estimatedEpoch(view, now) : null,
+        terms: { dust: view?.dust ?? 0.01, minMaturity: view?.min_maturity_epochs ?? 1 },
+        sellerStatus: mine && mine.id === me ? mine.status : undefined,
+        buyerStatus: buyerRow?.status,
+        waiting,
+        ceiling: get(acceptancePolicy).offlineMax,
+        offline: terms,
+        sellerRetiring: get(keptPass)?.refusal === 'empty',
+    });
+    return {
+        buyer,
+        pass: stand.ok ? stand.pass : null,
+        doubt: stand.ok ? null : stand.doubt,
+        room,
+        coverUntil: stand.ok ? coverUntilOf(stand.pass, coverWindowOf(chain)) : null,
+        refusal,
+        sellerUnchecked: terms !== null && usablePass(get(keptPass), epochNow) === null,
+    };
+}
+
+/** The chain this device signs for, or null where it declares none. */
+function signingChainIdOrNull(): string | null {
+    try {
+        return signingChainId();
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * **How a seller's device expects a code it signs offline to be paid**, major
+ * units: what the seller owes the buyer by IOU nets first, then the buyer's
+ * negative debt, which this device does not see, so the cover is "up to" what
+ * it reads off the pass (`OfflineReading.room`) and the IOU "at most" the
+ * rest.
+ */
+export function sellerExpected(v: VerifiedOffer, reading: OfflineReading): ExpectedSplit {
+    const me = api.partyMember(v.me) ?? get(currentActorId);
+    const view = get(networkView);
+    const owed = me !== null && reading.buyer !== null ? totalOwed(owedTo(get(contractsList), me, reading.buyer)) : 0;
+    const line = paymentLine({
+        amount: v.offer.amount,
+        owedByIou: owed,
+        balance: null,
+        capacity: reading.room / MINOR,
+        rounded: false,
+        maturityEpochs: v.offer.maturityEpochs,
+        coverHorizon: view?.cover_horizon_epochs,
+        dust: view?.dust ?? 0,
+    });
+    return {
+        covered: line.covered ?? 0,
+        iou: line.iou ?? 0,
+        passEpoch: reading.pass?.readEpoch ?? null,
+        coverUntil: reading.coverUntil,
+    };
+}
+
+/** A refusal to sign offline, in words. */
+export function holdRefusalMessage(r: HoldRefusal): string {
+    const t = get(_);
+    switch (r.kind) {
+        case 'held':
+            return t('offers.offlineHeld', {
+                default: 'You signed this purchase already: it waits on this device, under Transactions, until the ledger books it or you dismiss it.',
+            });
+        case 'unnamed':
+            return t('offers.offlineUnnamed', {
+                default:
+                    'No node is answering, and this buyer shows no pass this device can count on and is not an account the validators named to it, so it cannot be signed offline. Sign it once a node answers.',
+            });
+        case 'expired':
+            return t('offers.expired', { default: 'This code has expired. Ask the buyer for a new one.' });
+        case 'ledger':
+            return rejectionMessage(r.code);
+        case 'retiring':
+            return t('offers.offlineRetiring', {
+                default:
+                    'The validators found your account holding nothing, and it waits to be retired: if it is retired before this purchase reaches the ledger, the ledger refuses it. Sign it once a node answers.',
+            });
+        case 'ceiling': {
+            const ceiling = formatNumber(r.ceiling);
+            const total = formatNumber(r.total);
+            return t('offers.offlineCeiling', {
+                values: { ceiling, total },
+                default: `While no node answers you accept at most ${ceiling} from one buyer, the figure you set under Limits in your acceptance rule, from My Wallet, and with this one their purchases waiting on this device come to ${total}. Nothing was signed.`,
+            });
+        }
+    }
+}
+
+/**
+ * **Co-sign a scanned code with no node to send it to**, and keep it. The
+ * same intake and the same card as online; what differs is where the
+ * envelope goes: nowhere yet. It is kept whole on this device
+ * (`cosigned.ts::waitingPurchases`), shown under Transactions until the
+ * ledger books it, and sent by `sendWaiting` once a node answers. The
+ * signed code it returns is for the buyer, who may send it too.
+ *
+ * Refused, said, and nothing signed, on any `offlineHoldRefusal`. The digest
+ * is computed again before the signature, as online.
+ */
+export function holdOffer(v: VerifiedOffer): WaitingPurchase | null {
+    const t = get(_);
+    const secret = heldSecretOfParty(v.me);
+    if (!secret) {
+        errorStore.pushError(t('requests.cannotSign', { default: 'None of the required signatures can be produced on this device.' }));
+        return null;
+    }
+    try {
+        const reading = offlineReading(v);
+        if (reading.refusal) {
+            errorStore.pushError(holdRefusalMessage(reading.refusal));
+            return null;
+        }
+        const buyer = reading.buyer!;
+        const digest = digestFor(v.tx, v.offer.nonce, v.offer.notAfterEpoch);
+        if (toHex(digest) !== v.digestHex) throw new SigningRefused('mismatch');
+        const myKey = derivePublicKey(secret);
+        const signature = signDigest(digest, secret);
+        const w: WaitingPurchase = {
+            digestHex: v.digestHex,
+            role: 'seller',
+            counterparty: api.asMember(buyer),
+            amount: v.offer.amount,
+            maturityEpochs: v.offer.maturityEpochs,
+            notAfterEpoch: v.offer.notAfterEpoch,
+            createdSecs: Math.floor(Date.now() / 1000),
+            envelope: offerEnvelope(v, myKey, signature),
+            code: encodeSigned({ offer: v.offer, sellerKeyHex: bytesToHex(Uint8Array.from(myKey)), sellerSignature: signature }),
+            ...(v.offer.offline ? { offline: v.offer.offline } : {}),
+            ...(v.offer.offline ? { expected: sellerExpected(v, reading) } : {}),
+        };
+        keepWaiting(w);
+        return w;
+    } catch (e) {
+        transportError(e);
+        return null;
+    }
+}
+
+/**
+ * **The buyer takes the seller's signed code back** (`cosigned.ts::takeSignedCode`):
+ * the code this device showed, now with the seller's signature, which this
+ * device can send as well as the seller can. It moves from the codes shown
+ * to the purchases waiting for the ledger, and goes at once if a node
+ * answers. False, after saying why, when it is not that.
+ */
+export function takeSignedOffer(raw: string, nameOf: (p: api.Party) => string): boolean {
+    const t = get(_);
+    const chainId = chainIdOrReport();
+    const filing = keyFilingNow();
+    if (chainId === null || filing === null) return false;
+    const r = takeSignedCode(raw, { chainId, myKeyHex: filing.key, shown: get(myOffers) });
+    if (!r.ok) {
+        errorStore.pushError(
+            {
+                unreadable: t('offers.signedUnreadable', { default: 'That is not a signed code.' }),
+                chain: t('offers.chain', { default: 'This code was signed for a different network.' }),
+                'not-mine': t('offers.signedNotMine', { default: 'This signed code is not for a purchase you made.' }),
+                'unknown-code': t('offers.signedUnknown', {
+                    default: 'This signed code completes none of the codes this device showed, so it is not kept.',
+                }),
+                signature: t('offers.signature', {
+                    default: 'The signature on this code does not match what it says. Nothing was signed.',
+                }),
+            }[r.problem],
+        );
+        return false;
+    }
+    keepWaiting(buyerWaiting(r.signed, r.digestHex, raw, undefined, r.shown.expected));
+    forgetOffer(r.shown.payload);
+    errorStore.pushError(
+        t('offers.signedTaken', {
+            values: { seller: nameOf(r.signed.offer.seller) },
+            default: `${nameOf(r.signed.offer.seller)} signed it. Whichever of you reaches a node first sends it; until the ledger books it, it waits under Transactions with how it is expected to be paid.`,
+        }),
+        'warning',
+    );
+    if (!get(offline)) void sendWaiting(nameOf, Date.now(), true);
+    return true;
+}
+
+/** A window reaching past the node's own epoch and the longest window: a node
+ *  behind the epoch of the buyer's pass, which catches up. */
+const WINDOW_PAST_NODE = 'ET-TX-003';
+
+/**
+ * **Ask the ledger how it books `w` now, and say it**: a dry run of the very
+ * envelope (`CheckResult.booked`), kept on the entry, and told once, with why
+ * less is covered than expected where it is (`sendWaiting`). Nothing where
+ * the node serves no figure; a dry run that does not answer is asked again
+ * at the next send.
+ */
+async function sayHowBooked(w: WaitingPurchase, name: string, epoch: number | undefined): Promise<void> {
+    const base = get(activeBase);
+    let booked: api.BookedView | undefined;
+    try {
+        booked = (await api.checkTx(base, w.envelope)).booked;
+    } catch {
+        return;
+    }
+    if (!booked || ![booked.covered, booked.uncovered].every((x) => typeof x === 'number' && Number.isFinite(x) && x >= 0)) return;
+    markWaiting(w.digestHex, { sentSplit: { covered: booked.covered, iou: booked.uncovered } });
+    const t = get(_);
+    const amount = formatNumber(w.amount);
+    const covered = formatNumber(booked.covered);
+    const iou = formatNumber(booked.uncovered);
+    const lines = [
+        w.role === 'buyer'
+            ? t('cosigned.sentBuy', {
+                  values: { name, amount, covered, iou },
+                  default: `Your purchase of ${amount} from ${name} is on its way to the ledger, which books ${covered} of it covered by the community and ${iou} as an IOU you owe ${name}, as it reads it now.`,
+              })
+            : t('cosigned.sentSell', {
+                  values: { name, amount, covered, iou },
+                  default: `${name}'s purchase of ${amount} is on its way to the ledger, which books ${covered} of it covered by the community and ${iou} as an IOU you hold, as it reads it now.`,
+              }),
+    ];
+    const paid = paidAtOncePhrase(w.role, paidAtOnce(w.amount, booked.covered, booked.uncovered), name, t);
+    if (paid !== null) lines.push(paid);
+    const expected = w.expected;
+    // A difference under a minor unit is the rounding of the figures, not a different booking.
+    if (expected && toMinorOf(booked.covered) < toMinorOf(expected.covered)) {
+        const was = formatNumber(expected.covered);
+        const late = expected.coverUntil !== null && epoch !== undefined && epoch > expected.coverUntil;
+        lines.push(
+            late
+                ? t('cosigned.lessCoveredWindow', {
+                      values: { expected: was, date: get(epochDate)(expected.coverUntil!) },
+                      default: `When it was signed, ${was} was expected to be covered. It reaches the ledger after ${get(epochDate)(expected.coverUntil!)}, when the cover window of the pass it was signed under ended, and past it a purchase made with no node answering is an IOU.`,
+                  })
+                : t('cosigned.lessCoveredFirst', {
+                      values: { expected: was },
+                      default: `When it was signed, ${was} was expected to be covered. Purchases that reached the ledger before it drew on the same cover first, and what they left is the IOU.`,
+                  }),
+        );
+    }
+    errorStore.pushError(lines.join(' '), 'warning');
+}
+
+/**
+ * **The part of a booked purchase paid at once**, said to the side `role`
+ * signed: what the seller owed the buyer, then the buyer's negative debt, in
+ * the order the ledger takes them (`edet_state::sale`). Null where the cover
+ * and the IOU carry all of it.
+ */
+export function paidAtOncePhrase(
+    role: 'buyer' | 'seller',
+    paid: number,
+    name: string,
+    t: (key: string, opts?: { values?: Record<string, any>; default?: string }) => string,
+): string | null {
+    if (paid <= 0) return null;
+    const figure = formatNumber(paid);
+    return role === 'buyer'
+        ? t('cosigned.sentPaidBuy', {
+              values: { paid: figure, name },
+              default: `The other ${figure} is paid at once, by what ${name} owes you first and then by your negative debt.`,
+          })
+        : t('cosigned.sentPaidSell', {
+              values: { paid: figure, name },
+              default: `The other ${figure} is paid at once, by what you owe ${name} first and then by ${name}'s negative debt.`,
+          });
+}
+
+/** A figure in minor units, for a comparison that ignores rounding below one. */
+function toMinorOf(x: number): number {
+    return Math.round(x * MINOR);
+}
+
+let lastSend = 0;
+let sendingWaiting = false;
+/** When each kept purchase may be sent again, by digest. */
+const sendAgainAt = new Map<string, number>();
+
+/** What the nodes this device reads from say of a digest, asked of each until one decides. */
+async function decidedOutcome(digestHex: string): Promise<OfferOutcome | undefined> {
+    const out = get(distrustedNodes).map((d) => d.url);
+    const bases = [get(activeBase), ...get(networkNodes)].filter((b, i, all) => !!b && !out.includes(b) && all.indexOf(b) === i);
+    for (const base of bases) {
+        try {
+            const o = (await api.txOutcome(base, digestHex)) as OfferOutcome;
+            if (o.status === 'ok' || o.status === 'rejected') return o;
+        } catch {
+            // A node that does not answer is not a decision.
+        }
+    }
+    return undefined;
+}
+
+/**
+ * **Send what was signed while no node answered, once one does**, and
+ * retire it when the ledger has decided. Asked after every poll, every ten
+ * seconds at most (`force` for a purchase just taken). For each purchase on
+ * the list, the nodes are asked first what became of its digest: the other
+ * party may have sent it already. Booked: it leaves the list and the member
+ * is told, as a code's trade is (`settleOpenOffers`). Refused: it stays,
+ * marked with the reason, until dismissed. Unknown: it is sent. A node that
+ * holds it already (`INGRESS_DUPLICATE`) is on its way, and the next round
+ * reads its outcome; a refusal that lifts by itself is sent again later; a
+ * window the ledger has closed marks it expired, never dropped.
+ *
+ * **Before it is sent the first time, the ledger is asked how it books it**
+ * (a dry run of the very envelope, `CheckResult.booked`), and the member is
+ * told: the covered part and the IOU as it reads them then, and where less is
+ * covered than this device expected when it signed (`ExpectedSplit`), why,
+ * blaming nobody: the cover window of the pass had passed, or purchases that
+ * reached the ledger first drew on the same cover. A refusal the ledger
+ * lifts by itself for the seller — its bond budget, `BILLED_TO_COSIGNER_CODES`
+ * — is said once and sent again; a node behind the pass's epoch, which reads
+ * the window as reaching too far (`ET-TX-003`), is asked again later.
+ *
+ * It rides the poll and nothing else: a device whose page is asleep — a tab
+ * closed, a handset in Doze between wake-ups (`background.ts`) — sends when
+ * the poll runs again, and the other party's device, awake sooner, may send
+ * first. Nothing here keeps a device awake to send.
+ */
+export async function sendWaiting(nameOf: (p: api.Party) => string, now = Date.now(), force = false): Promise<void> {
+    if (sendingWaiting || (!force && now - lastSend < 10_000) || get(offline)) return;
+    const list = get(waitingPurchases).filter((w) => w.refused === undefined && w.expired !== true);
+    const base = get(activeBase);
+    if (list.length === 0 || !base) return;
+    sendingWaiting = true;
+    lastSend = now;
+    const t = get(_);
+    try {
+        const epoch = get(networkView)?.epoch;
+        for (const w of list) {
+            const outcome = await decidedOutcome(w.digestHex);
+            const name = nameOf(w.counterparty);
+            const amount = formatNumber(w.amount);
+            if (outcome?.status === 'ok') {
+                dropWaiting(w.digestHex);
+                errorStore.pushError(
+                    w.role === 'buyer'
+                        ? t('offers.signed', { values: { seller: name, amount }, default: `${name} signed your purchase of ${amount}: it is in your history now.` })
+                        : t('cosigned.sold', { values: { buyer: name, amount }, default: `${name}'s purchase of ${amount} is on the ledger: it is in your history now.` }),
+                    'warning',
+                );
+                continue;
+            }
+            if (outcome?.status === 'rejected') {
+                const code = outcome.code ?? 'ET-UNKNOWN';
+                markWaiting(w.digestHex, { refused: code });
+                if (code !== ENVELOPE_REPLAY) {
+                    const reason = rejectionMessage(code);
+                    errorStore.pushError(
+                        w.role === 'buyer'
+                            ? t('offers.refused', {
+                                  values: { seller: name, amount, reason },
+                                  default: `${name} signed your purchase of ${amount}, but the ledger refused it: ${reason}`,
+                              })
+                            : t('cosigned.soldRefused', {
+                                  values: { buyer: name, amount, reason },
+                                  default: `The ledger refused ${name}'s purchase of ${amount}: ${reason}`,
+                              }),
+                    );
+                }
+                continue;
+            }
+            if (epoch !== undefined && w.notAfterEpoch < epoch) {
+                markWaiting(w.digestHex, { expired: true });
+                continue;
+            }
+            if (!force && (sendAgainAt.get(w.digestHex) ?? 0) > now) continue;
+            if (w.sentSplit === undefined) await sayHowBooked(w, name, epoch);
+            try {
+                const r = await api.submitTx(base, w.envelope);
+                if (r.queued || r.refused === INGRESS_DUPLICATE) {
+                    sendAgainAt.set(w.digestHex, now + 30_000);
+                } else if (r.refused === ENVELOPE_EXPIRED) {
+                    markWaiting(w.digestHex, { expired: true });
+                } else if (r.refused && BILLED_TO_COSIGNER_CODES.includes(r.refused)) {
+                    sendAgainAt.set(w.digestHex, now + 60_000);
+                    if (w.later !== r.refused) {
+                        markWaiting(w.digestHex, { later: r.refused });
+                        const reason = rejectionMessage(r.refused);
+                        errorStore.pushError(
+                            t('cosigned.later', {
+                                values: { name, amount, reason },
+                                default: `The ledger cannot take the purchase of ${amount} with ${name} yet: ${reason} This device sends it again by itself.`,
+                            }),
+                            'warning',
+                        );
+                    }
+                } else if (r.refused && (INGRESS_LATER.includes(r.refused) || r.refused === WINDOW_PAST_NODE)) {
+                    sendAgainAt.set(w.digestHex, now + 60_000);
+                } else {
+                    markWaiting(w.digestHex, { refused: r.refused ?? 'ET-UNKNOWN' });
+                }
+            } catch {
+                // No answer: the next round sends it again.
+            }
+        }
+        refreshSoon();
+    } finally {
+        sendingWaiting = false;
     }
 }

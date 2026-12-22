@@ -136,7 +136,7 @@ impl State {
             last_redenom_epoch,
         } = params;
         super::s17::State {
-            params: crate::params::Params {
+            params: super::s20::Params {
                 v_base,
                 dust,
                 risk_k,

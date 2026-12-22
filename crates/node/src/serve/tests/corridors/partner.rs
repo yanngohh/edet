@@ -50,17 +50,15 @@ async fn corridor_service_reads_a_partners_sealed_send_as_a_validator_it_records
     let service = service_of(&node, &url, &lines);
 
     service.poll().await;
-    assert!(node.lock().pending.corridor_entries(PARTNER).is_empty(), "an unsigned read is answered nothing");
+    assert!(node.lock().pending().corridor_entries(PARTNER).is_empty(), "an unsigned read is answered nothing");
     let said = lines.lock().unwrap().join("\n");
     assert!(said.contains("holds no consensus key the ledger names"), "and the node says why: {said}");
 
     reads_as_a_validator(&node);
     service.poll().await;
     let core = node.lock();
-    let (_, entry) = core
-        .pending
-        .corridor_entry(PARTNER, 0)
-        .expect("the signed read opens the entry");
+    let pool = core.pending();
+    let (_, entry) = pool.corridor_entry(PARTNER, 0).expect("the signed read opens the entry");
     assert_eq!(entry.required, vec![Party::Key(k_key)]);
 }
 

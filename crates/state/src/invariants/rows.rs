@@ -205,6 +205,109 @@ pub(super) fn stood_row(state: &State, id: MemberId, m: &Member, bought: bool) -
     Ok(())
 }
 
+/// **A member's count is one its offline purchases could have recorded, and
+/// an epoch of suspension stands beside a suspension** (`Member.count`,
+/// `Member.suspended_at`): every recorded stretch claims something, starts at
+/// or above the settled floor and past the end of the one before it, ends at
+/// or below `sale::count::MAX_COUNT`, and names a pass read at or before the
+/// epoch the ledger stands at; a corridor row, which buys nothing offline,
+/// records none. An epoch of suspension is kept only on a suspended member,
+/// and is not from the future. Not the converse: a member suspended before
+/// the ledger kept the epoch has none.
+pub(super) fn count_row(state: &State, id: MemberId, m: &Member) -> Result<(), String> {
+    let count = &m.count;
+    if count.settled > crate::sale::count::MAX_COUNT {
+        return Err(format!("member {id}: a count settled at {}, past the highest a count reaches", count.settled));
+    }
+    if m.corridor.is_some() && (count.settled > 0 || !count.stretches.is_empty()) {
+        return Err(format!("member {id} is a corridor row and records a count"));
+    }
+    let mut floor = count.settled;
+    for (&lo, r) in &count.stretches {
+        if lo < floor || r.hi <= lo || r.hi > crate::sale::count::MAX_COUNT {
+            return Err(format!(
+                "member {id}: a recorded stretch ({lo}, {}] below the floor {floor}, empty, or past the highest a count \
+                 reaches",
+                r.hi
+            ));
+        }
+        if r.pass_epoch > state.epoch {
+            return Err(format!(
+                "member {id}: a stretch recorded under a pass read at epoch {}, past the epoch {} the ledger stands at",
+                r.pass_epoch, state.epoch
+            ));
+        }
+        floor = r.hi;
+    }
+    if let Some(at) = m.suspended_at {
+        if m.status != MemberStatus::Suspended {
+            return Err(format!("member {id}: an epoch of suspension kept on a member that is not suspended"));
+        }
+        if at > state.epoch {
+            return Err(format!(
+                "member {id}: suspended at epoch {at}, past the epoch {} the ledger stands at",
+                state.epoch
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// **A pending exit stands on a row that can leave, and falls due no later
+/// than a request made now would** (`Member.exit_at`, `apply::exit`): never
+/// on a member that has left, whose exit cleared it, nor on a corridor row,
+/// which no `Exit` reaches; and at most `sale::count::EXIT_DELAY_EPOCHS` past
+/// the epoch the ledger stands at, a kernel bound.
+pub(super) fn exit_row(state: &State, id: MemberId, m: &Member) -> Result<(), String> {
+    let Some(at) = m.exit_at else { return Ok(()) };
+    if m.status == MemberStatus::Exited || m.corridor.is_some() {
+        return Err(format!("member {id}: an exit pending on a member that has left or a corridor row"));
+    }
+    if at > state.epoch.saturating_add(crate::sale::count::EXIT_DELAY_EPOCHS) {
+        return Err(format!(
+            "member {id}: an exit due at epoch {at}, later than a request at epoch {} would fall due",
+            state.epoch
+        ));
+    }
+    Ok(())
+}
+
+/// **A row found empty was found so within the wait, and a last rotation
+/// retired keys the row still holds** (`Member.empty_since`,
+/// `Member.last_rotation`): a mark is never from the future, never on a
+/// corridor row, which is never retired, and never older than
+/// `sale::count::EXIT_DELAY_EPOCHS`, since the sweep that finds a marked row
+/// still empty that long after retires it and one that finds it otherwise
+/// clears the mark. A last rotation was asked for no later than the epoch the
+/// ledger stands at, on a row that is not a corridor's, which no rotation
+/// reaches, and every key it names is one the row retired, so the buyer's
+/// side it signs is the account's.
+pub(super) fn wait_row(state: &State, id: MemberId, m: &Member) -> Result<(), String> {
+    if let Some(at) = m.empty_since {
+        if m.corridor.is_some()
+            || at > state.epoch
+            || state.epoch >= at.saturating_add(crate::sale::count::EXIT_DELAY_EPOCHS)
+        {
+            return Err(format!(
+                "member {id}: found empty at epoch {at}, on a corridor row, past the epoch {} the ledger stands at, or \
+                 a whole exit delay before it",
+                state.epoch
+            ));
+        }
+    }
+    if let Some(r) = &m.last_rotation {
+        if m.corridor.is_some() || r.opened_epoch > state.epoch || r.retired.iter().any(|k| !m.retired_keys.contains(k))
+        {
+            return Err(format!(
+                "member {id}: a last rotation asked for at epoch {}, on a corridor row, past the epoch {} the ledger \
+                 stands at, or naming a key the row did not retire",
+                r.opened_epoch, state.epoch
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// **Whether `id` is the debtor of a purchase on the book**, off the book's
 /// index: `None` while the index is stale, and the reader walks the book.
 pub(super) fn bought_by_index(state: &State, id: MemberId) -> Option<bool> {

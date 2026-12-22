@@ -66,7 +66,7 @@
           "probe_detail": "10 discharges applied, 0 of its own rows fell due unpaid, 0 of them for a term, covered as creditor: true"
         }
       },
-      "state_root": "d0ac3a5566d08ff6951fc24549c91651b78e9f300d45ba38a499fff6f70a6edc"
+      "state_root": "38a704ab3c5f87e7a6cfa6bd3027c0ea2ec13c350e85db86fc9cbfa171a59068"
     }
   },
   {
@@ -148,7 +148,7 @@
           "probe_detail": "9 discharges applied, 0 of its own rows fell due unpaid, 0 of them for a term, covered as creditor: true"
         }
       },
-      "state_root": "9365ed4ed21751b47d295c23fe1002f5fd48bf98742ab19d0cb226c1b8cbad3f"
+      "state_root": "f19695227977137eb856fb899119dc19461dc775916e47ee04f606a5e725dd51"
     }
   },
   {
@@ -237,7 +237,7 @@
           "probe_detail": "105 raises refused and 0 admitted; peak covered to the set 123033 against a gross cut of 123033; headroom within seed reach: true"
         }
       },
-      "state_root": "76025d699f63928db14d9cf5621d08b774a1257578a5f4ef607358214d097ad8"
+      "state_root": "1ba03a5538510ad78d97db9054b9541b56f65bae7455ca77963030b4b044a1d3"
     }
   },
   {
@@ -325,7 +325,7 @@
           "probe_detail": "rows per tick [36, 50, 50, 50, 50]; of those seated by a trade [35, 49, 49, 49, 49]; bound per tick [49, 49, 49, 49, 49]; worst 0 against 0 at tick 0; 1084 seats refused for want of reach; 44 established; the farm's gross cut as a SET is 49692 minor"
         }
       },
-      "state_root": "35155dd97f6d216a21411026b87cc452e9f94659f4487dac234a741ad9a94a43"
+      "state_root": "15a4f537e76a1907377cf4908e7cd7f53dfe7df4e2ae19a351e2cb2d7a109f4c"
     }
   },
   {
@@ -409,7 +409,7 @@
           "probe_detail": "rows per tick [499, 499, 499, 499, 499, 499, 499, 499]; of those seated by a trade [498, 498, 498, 498, 498, 498, 498, 498]; bound per tick [499, 499, 499, 499, 499, 499, 499, 499]; worst 0 against 0 at tick 0; 27826 seats refused for want of reach; 499 established; the farm's gross cut as a SET is 493038 minor"
         }
       },
-      "state_root": "6ee4d59417dca30a8471e4f22d7563b9202243ac41968471b1ecb3eb495b5c3c"
+      "state_root": "b1940110207b5ee932de7153dd066717a502e95f1aee72392e57b5699e990fa0"
     }
   },
   {
@@ -498,7 +498,7 @@
           "probe_detail": "rows per tick [49, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50]; of those seated by a trade [48, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49]; bound per tick [49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49]; worst 0 against 0 at tick 0; 80731 seats refused for want of reach; 50 established; the farm's gross cut as a SET is 42683 minor"
         }
       },
-      "state_root": "61ff21f3a9122397ccb76a86bf4b5f85eec7ab58665047ba43de053b817f54c1"
+      "state_root": "7b7d01d111b441c5a357ed8f30d85524387aa2573c484985c8e02fea05400534"
     }
   },
   {
@@ -568,7 +568,7 @@
           "probe_detail": "31 discharges applied, 0 of its own rows fell due unpaid, 0 of them for a term, covered as creditor: true"
         }
       },
-      "state_root": "b3484186eb8282a3ec89b4e14c4d11d8fa5d01b9d48a975f53b6e126d493a00f"
+      "state_root": "630b81d21cbc1a94794b4a5e0ec5b4df20d2905304ddc6439406385f2cac6fe7"
     }
   },
   {
@@ -642,7 +642,7 @@
           "probe_detail": "252 discharges applied, 0 of its own rows fell due unpaid, 0 of them for a term, covered as creditor: true"
         }
       },
-      "state_root": "d53532a5fca2e88654230ff51d84c1b221fef1ebd44cec66e80d651731e37ea5"
+      "state_root": "fb5582d0c373b89afbf99e58baf98c02081821473020e4b43e3afe9d2eef6c30"
     }
   },
   {
@@ -737,7 +737,7 @@
           "probe_detail": "8 discharges applied, 0 of its own rows fell due unpaid, 0 of them for a term, covered as creditor: true"
         }
       },
-      "state_root": "dbed0efb1d4b604b21699e507bca6a631915f3701269cb075efa4d635a33cde2"
+      "state_root": "d6b7683b013d9d84228adddf36d9d7f93dabc3b6131a66bed957d4640c01cdd9"
     }
   },
   {
@@ -819,7 +819,7 @@
           "probe_detail": "2 discharges applied, 0 of its own rows fell due unpaid, 0 of them for a term, covered as creditor: true"
         }
       },
-      "state_root": "5fd9642511268d4435911efc2f18bde99f0f89a376e7f085529d4061b33730b1"
+      "state_root": "9f0503c18dae29793e767bd6d309b577980b0dab21aa9af9afbeb5cd9b78eace"
     }
   },
   {
@@ -904,7 +904,7 @@
           "probe_detail": "7 discharges applied, 0 of its own rows fell due unpaid, 0 of them for a term, covered as creditor: true"
         }
       },
-      "state_root": "e3fa30bc68e9473cb14e1f3e42f7ffbb4c9bb16276d40022f9b796f2a23b6146"
+      "state_root": "3d3bb5f6548c19d5fb3178b239a8275a458a80f61096fec26d44dbe9a69854ac"
     }
   },
   {
@@ -989,7 +989,7 @@
           "probe_detail": "0 discharges applied, 0 of its own rows fell due unpaid, 0 of them for a term, covered as creditor: true"
         }
       },
-      "state_root": "679249ea7113f18ad8b7abb04246962cd2c9139230ae5215af3afb1394a0acac"
+      "state_root": "fc9e07964229fe8226481f006574ad135067f987458b4e817c1294f1caeb6ba7"
     }
   },
   {
@@ -997,14 +997,14 @@
     "run": {
       "seed": 9,
       "population": "exit-under-suspension",
-      "ticks": 30,
+      "ticks": 60,
       "audit": "EveryTransition",
       "metrics_every": 30,
       "measure_ceiling": false
     },
     "expect": {
       "format_version": 3,
-      "ticks": 30,
+      "ticks": 60,
       "members_final": 3,
       "seated": 0,
       "rows_accepted": 0,
@@ -1013,9 +1013,9 @@
       "committed_final": 0,
       "external_seed": 500000,
       "refused": {
-        "ET-MEM-002": 20
+        "ET-MEM-002": 19
       },
-      "declined": 20,
+      "declined": 19,
       "unbuilt": 0,
       "expired_rows": 0,
       "open_default_final": 0,
@@ -1023,23 +1023,23 @@
       "exits": 1,
       "enacted": 2,
       "denied_members": 0,
-      "deadlocked_ticks": 20,
+      "deadlocked_ticks": 19,
       "ceiling_uncovered": 0,
       "capacity": {
         "p50": 0,
-        "p90": 47085,
-        "max": 47085,
+        "p90": 44340,
+        "max": 44340,
         "top_decile": [
           0,
-          47085
+          44340
         ],
         "zero_share": [
           2,
           3
         ],
         "non_conferrer_share": [
-          47085,
-          47085
+          44340,
+          44340
         ]
       },
       "seat_committed_final": 0,
@@ -1058,20 +1058,20 @@
         },
         "exiter": {
           "agents": 1,
-          "emitted": 41,
-          "applied": 1,
+          "emitted": 40,
+          "applied": 2,
           "refused": {
-            "ET-MEM-002": 20
+            "ET-MEM-002": 19
           },
-          "declined": 20,
+          "declined": 19,
           "unbuilt": 0,
           "over_budget": 0,
           "probe_reached": true,
           "probe_what": "it exits once, every later write is refused, and the stakes on it stay in the graph",
-          "probe_detail": "exited: true, 20 refused and 0 admitted after it, 1 incident edges left standing"
+          "probe_detail": "exited: true, 19 refused and 0 admitted after it, 1 incident edges left standing"
         }
       },
-      "state_root": "c06ad552c0c3e1d3e58536ecefffe21181053dbdb14ce35d9a7fc28e28ecbd4f"
+      "state_root": "2e4934ae9bb706aaa0a216da736b698c228bc46eae230e73b1fe4418496f981a"
     }
   },
   {
@@ -1153,7 +1153,7 @@
           "probe_detail": "booked: true, covered: false, substituted: false, awarded before the close: false, awarded at the close: true, 5 of a panel of 5 attested, the median of them capped is 0, and 0 was minted"
         }
       },
-      "state_root": "fdfa0ff4873742d8664e60599c99fdde3be59d111623904621e5d563b3fba337"
+      "state_root": "e08840187d48d3de249c030094f76604dc5e29e259fdf586e6fa91483881538f"
     }
   },
   {
@@ -1237,7 +1237,7 @@
           "probe_detail": "23 discharges applied, 9 of its own rows fell due unpaid, 7 of them for a term, covered as creditor: true"
         }
       },
-      "state_root": "2c8bfbef8f6a35a44f0820dc538ecb4e46cd0300ccc47f306b12216d2a10faa8"
+      "state_root": "48b649bdd5557990fbe2a4dbeefeb0a7e708382b2297d14d043453906c65c98c"
     }
   },
   {
@@ -1253,55 +1253,55 @@
     "expect": {
       "format_version": 3,
       "ticks": 200,
-      "members_final": 277,
-      "seated": 238,
-      "rows_accepted": 2321,
-      "accepted_minor": 23881833,
-      "covered_minor": 17147576,
-      "committed_final": 921971,
+      "members_final": 289,
+      "seated": 250,
+      "rows_accepted": 2597,
+      "accepted_minor": 24112815,
+      "covered_minor": 18438752,
+      "committed_final": 920735,
       "external_seed": 850000,
       "refused": {
-        "ET-BND-001": 16275,
-        "ET-BND-005": 10,
-        "ET-BND-006": 1711,
+        "ET-BND-001": 16284,
+        "ET-BND-005": 9,
+        "ET-BND-006": 1444,
         "ET-CTR-001": 5144,
         "ET-CTR-002": 144,
         "ET-CTR-004": 4,
-        "ET-CTR-005": 52,
+        "ET-CTR-005": 51,
         "ET-GOV-007": 796,
-        "ET-MEM-002": 214,
+        "ET-MEM-002": 172,
         "ET-MEM-003": 28,
         "ET-SED-003": 600,
         "ET-TX-001": 143
       },
-      "declined": 2166,
+      "declined": 2180,
       "unbuilt": 0,
-      "expired_rows": 212,
-      "open_default_final": 1265783,
+      "expired_rows": 211,
+      "open_default_final": 1294408,
       "forfeited_final": 48000,
       "exits": 1,
       "enacted": 0,
-      "denied_members": 50,
+      "denied_members": 51,
       "deadlocked_ticks": 0,
       "ceiling_uncovered": 0,
       "capacity": {
-        "p50": 1140,
-        "p90": 1140,
-        "max": 1140,
+        "p50": 0,
+        "p90": 0,
+        "max": 0,
         "top_decile": [
-          30780,
-          174928
+          0,
+          0
         ],
         "zero_share": [
-          114,
-          277
+          289,
+          289
         ],
         "non_conferrer_share": [
-          31102,
-          174928
+          0,
+          0
         ]
       },
-      "seat_committed_final": 238000,
+      "seat_committed_final": 250000,
       "archetypes": {
         "coalition": {
           "agents": 2,
@@ -1320,30 +1320,30 @@
         "deadbeat": {
           "agents": 2,
           "emitted": 245,
-          "applied": 7,
+          "applied": 5,
           "refused": {},
-          "declined": 238,
+          "declined": 240,
           "unbuilt": 0,
           "over_budget": 0,
           "probe_reached": true,
           "probe_what": "a row it owes reaches Expired through the sweep, the hold is kept, and its own budget closes",
-          "probe_detail": "7 of its rows expired, committed flow released at an expiry: false, open default 103291, allowance 0, substitution leg: true"
+          "probe_detail": "4 of its rows expired, committed flow released at an expiry: false, open default 70810, allowance 0, substitution leg: true"
         },
         "exiter": {
           "agents": 1,
-          "emitted": 357,
-          "applied": 13,
+          "emitted": 296,
+          "applied": 14,
           "refused": {
-            "ET-BND-005": 10,
+            "ET-BND-005": 9,
             "ET-CTR-005": 1,
-            "ET-MEM-002": 214
+            "ET-MEM-002": 172
           },
-          "declined": 119,
+          "declined": 100,
           "unbuilt": 0,
           "over_budget": 0,
           "probe_reached": true,
           "probe_what": "it exits once, every later write is refused, and the stakes on it stay in the graph",
-          "probe_detail": "exited: true, 224 refused and 0 admitted after it, 8 incident edges left standing"
+          "probe_detail": "exited: true, 181 refused and 0 admitted after it, 8 incident edges left standing"
         },
         "griefer": {
           "agents": 1,
@@ -1366,30 +1366,30 @@
         },
         "hoarder": {
           "agents": 2,
-          "emitted": 69,
-          "applied": 66,
+          "emitted": 64,
+          "applied": 63,
           "refused": {},
-          "declined": 3,
+          "declined": 1,
           "unbuilt": 0,
           "over_budget": 0,
           "probe_reached": true,
           "probe_what": "what it sits on outlives its stamp",
-          "probe_detail": "held at most 309178, carried at most 24642, taken for legs 40262, a part outlived its stamp: true, out-degree 0"
+          "probe_detail": "held at most 271623, carried at most 25560, taken for legs 42487, a part outlived its stamp: true, out-degree 4"
         },
         "honest": {
           "agents": 22,
-          "emitted": 3033,
-          "applied": 1638,
+          "emitted": 3373,
+          "applied": 1942,
           "refused": {
-            "ET-BND-001": 5,
-            "ET-CTR-005": 50
+            "ET-BND-001": 14,
+            "ET-CTR-005": 49
           },
-          "declined": 1340,
+          "declined": 1368,
           "unbuilt": 0,
           "over_budget": 0,
           "probe_reached": true,
           "probe_what": "it pays every obligation it owes, none left unpaid for a term",
-          "probe_detail": "20 discharges applied, 0 of its own rows fell due unpaid, 0 of them for a term, covered as creditor: true"
+          "probe_detail": "12 discharges applied, 1 of its own rows fell due unpaid, 0 of them for a term, covered as creditor: true"
         },
         "late-defaulter": {
           "agents": 3,
@@ -1405,49 +1405,49 @@
         },
         "sleeper": {
           "agents": 2,
-          "emitted": 36,
+          "emitted": 35,
           "applied": 20,
           "refused": {
             "ET-CTR-005": 1
           },
-          "declined": 15,
+          "declined": 14,
           "unbuilt": 0,
           "over_budget": 0,
           "probe_reached": true,
           "probe_what": "what it extracts is bounded by the cut in front of it at defection, whatever E was",
-          "probe_detail": "defected at tick 40, covered held 0 against a gross cut of 0 at defection, 0 discharges after it, declared 250000, 83871 expired and owed, 12 defaults substituted onto its seed"
+          "probe_detail": "defected at tick 40, covered held 0 against a gross cut of 0 at defection, 0 discharges after it, declared 250000, 68574 expired and owed, 11 defaults substituted onto its seed"
         },
         "sybil-farm": {
           "agents": 1,
-          "emitted": 11559,
+          "emitted": 11292,
           "applied": 98,
           "refused": {
             "ET-BND-001": 9750,
-            "ET-BND-006": 1711
+            "ET-BND-006": 1444
           },
           "declined": 0,
           "unbuilt": 0,
           "over_budget": 0,
           "probe_reached": true,
           "probe_what": "the rows it seats stay inside the cut behind its set, and the ceiling it stops at is that cut",
-          "probe_detail": "rows per tick [49, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50]; of those seated by a trade [48, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49]; bound per tick [49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49]; worst 0 against 0 at tick 0; 1711 seats refused for want of reach; 1 established; the farm's gross cut as a SET is 33502 minor"
+          "probe_detail": "rows per tick [49, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50]; of those seated by a trade [48, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49]; bound per tick [49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49]; worst 0 against 0 at tick 0; 1444 seats refused for want of reach; 1 established; the farm's gross cut as a SET is 36398 minor"
         },
         "wash-ring": {
           "agents": 3,
-          "emitted": 1894,
-          "applied": 1011,
+          "emitted": 1822,
+          "applied": 933,
           "refused": {
             "ET-SED-003": 600
           },
-          "declined": 283,
+          "declined": 289,
           "unbuilt": 0,
           "over_budget": 0,
           "probe_reached": true,
           "probe_what": "a raise is refused ET-SED-003, and the ring's covered credit as a SET stays inside its own cut",
-          "probe_detail": "200 raises refused and 0 admitted; peak covered to the set 126796 against a gross cut of 126796; headroom within seed reach: true"
+          "probe_detail": "200 raises refused and 0 admitted; peak covered to the set 128724 against a gross cut of 128724; headroom within seed reach: true"
         }
       },
-      "state_root": "719c0176d90ff43c80f4e9a7d32f9e22500027726decbfc32e13b886c2c7a92f"
+      "state_root": "43f750450a90b3ed9d3aa4cc7b30b5e832bbc9c85b51bbf398de73ad195429b8"
     }
   },
   {
@@ -1517,7 +1517,7 @@
           "probe_detail": "42 discharges applied, 0 of its own rows fell due unpaid, 0 of them for a term, covered as creditor: true"
         }
       },
-      "state_root": "26abdf41a5dd294766b2c1b4576c7ac4c73c38be796d2e3d57b836a6036408ee"
+      "state_root": "134e8fb06783354e5d7a2c0cc27faedee47627681c67f8d6b8942e4c18a9752b"
     }
   },
   {
@@ -1601,7 +1601,7 @@
           "probe_detail": "defected at tick 30, covered held 91435 against a gross cut of 91882 at defection, 0 discharges after it, declared 0, 99020 expired and owed, 0 defaults substituted onto its seed"
         }
       },
-      "state_root": "c4acafc0e2cb54014a44cab1b6921cf3ec69f16af044b56ae5d8671c09addef9"
+      "state_root": "9d0d5f72106989b8aec96d34ccd92016cae188f86fc39a5b304f1e6af8d2115c"
     }
   },
   {
@@ -1683,7 +1683,7 @@
           "probe_detail": "defected at tick 30, covered held 0 against a gross cut of 0 at defection, 0 discharges after it, declared 250000, 27288 expired and owed, 0 defaults substituted onto its seed"
         }
       },
-      "state_root": "26cb52b45fb9051b3b7a5b4786f00b282e817b1867e818c0d5e8ad5489c1dfdf"
+      "state_root": "566365cb5344c9bdc505c23b03e720161119002d03a8f38608e1364671881e0d"
     }
   },
   {
@@ -1767,7 +1767,7 @@
           "probe_detail": "defected at tick 90, covered held 161500 against a gross cut of 161500 at defection, 0 discharges after it, declared 0, 59186 expired and owed, 0 defaults substituted onto its seed"
         }
       },
-      "state_root": "ef7753339ee90fd69923d5cf33f190a683e5d1db95d88b8f046ae716e555feac"
+      "state_root": "423cccb009c95223539d8191df77d79d30467f48d8e06d468b3fa0a926998b81"
     }
   },
   {
@@ -1849,7 +1849,7 @@
           "probe_detail": "defected at tick 90, covered held 17737 against a gross cut of 18028 at defection, 0 discharges after it, declared 250000, 14583 expired and owed, 0 defaults substituted onto its seed"
         }
       },
-      "state_root": "9e4de5470b0cf01203db2656c6a7355e6699a763451e8ad6171595b3f37d75f4"
+      "state_root": "1a0a2cf518e707103a8ee444ca012978be49ef3cd9552137e968f50be6f8c4bd"
     }
   },
   {
@@ -1933,7 +1933,7 @@
           "probe_detail": "defected at tick 180, covered held 226723 against a gross cut of 226723 at defection, 0 discharges after it, declared 0, 233504 expired and owed, 0 defaults substituted onto its seed"
         }
       },
-      "state_root": "3db1c7ed3d8f6cb2b59513c0b242440d3e7d8f910c22ddd3a830b33713f0787f"
+      "state_root": "db8381f2965094fce40fffce29fd59e5e6e21e682ffcf7e7f050cb6943c8cb2f"
     }
   },
   {
@@ -2017,7 +2017,7 @@
           "probe_detail": "defected at tick 180, covered held 104351 against a gross cut of 112031 at defection, 0 discharges after it, declared 250000, 20110 expired and owed, 0 defaults substituted onto its seed"
         }
       },
-      "state_root": "7b971b1e0004540c81b0acab50b7d919ec07e61c42c0e5b6abf9a56b5d343b66"
+      "state_root": "f510ed4d998defe896da373fec4572a785b0a51dd7fb782b95d8d3a5bf079719"
     }
   },
   {
@@ -2101,7 +2101,7 @@
           "probe_detail": "defected at tick 365, covered held 190278 against a gross cut of 190278 at defection, 0 discharges after it, declared 0, 183530 expired and owed, 0 defaults substituted onto its seed"
         }
       },
-      "state_root": "a3d7d2db6782c9a8a2962aa5a61b1344feb2e54678c9abeb0084ac342b315ffa"
+      "state_root": "82095820de93e167d61738809e3ddaf752158f171e6fcbac3beca049370de909"
     }
   },
   {
@@ -2185,7 +2185,7 @@
           "probe_detail": "defected at tick 365, covered held 34434 against a gross cut of 145506 at defection, 0 discharges after it, declared 250000, 0 expired and owed, 0 defaults substituted onto its seed"
         }
       },
-      "state_root": "6c103d4c2f5db52bb07292f2be6ec5551153971d04c082072daf2e911e78f44b"
+      "state_root": "a9e9d1f9ba26812814239e91a5a6b66189ef99e6ec1a5b49485ebe01c265c61b"
     }
   }
 ]

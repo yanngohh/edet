@@ -121,6 +121,10 @@ pub fn bond_multiple(state: &crate::state::State, tx: &Tx) -> f64 {
         // likes, and each one burns a replay id.
         Tx::SetConsensusKey { .. } => 1.0,
         Tx::ListBeneficiaries { .. } => 1.0,
+        // A call-off of a pending exit: the request it undoes is free, so the
+        // pair is a write a member could repeat without end if this were free
+        // too (`apply::stay`).
+        Tx::Stay { .. } => 1.0,
 
         // --- corridors ----------------------------------------------------
         // A send is a purchase and a durable record, bonded on its sender like
@@ -666,7 +670,8 @@ pub(crate) fn self_act_subject(tx: &Tx) -> Option<MemberId> {
         | Tx::SetConsensusKey { member, .. }
         | Tx::Exit { member }
         | Tx::DeclareSeed { member, .. }
-        | Tx::Assent { member, .. } => Some(*member),
+        | Tx::Assent { member, .. }
+        | Tx::Stay { member } => Some(*member),
         Tx::ListBeneficiaries { supporter, .. } => Some(*supporter),
         Tx::ArbAttest { arbiter, .. } => Some(*arbiter),
         Tx::Propose { author, .. } => Some(*author),
@@ -1217,9 +1222,30 @@ mod tests {
             Tx::DeclareSeed { member: 0, seed: 1.0 },
             Tx::Exit { member: 0 },
             Tx::ListBeneficiaries { supporter: 0, entries: vec![] },
-            Tx::Sale { seller: Party::Member(0), buyer: Party::Member(1), amount: 1.0, maturity_epochs: 1, arb: None },
-            Tx::Sale { seller: Party::Member(0), buyer: Party::Member(1), amount: 1.0, maturity_epochs: 0, arb: None },
-            Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 1.0, maturity_epochs: 1, arb: None },
+            Tx::Sale {
+                seller: Party::Member(0),
+                buyer: Party::Member(1),
+                amount: 1.0,
+                maturity_epochs: 1,
+                arb: None,
+                offline: None,
+            },
+            Tx::Sale {
+                seller: Party::Member(0),
+                buyer: Party::Member(1),
+                amount: 1.0,
+                maturity_epochs: 0,
+                arb: None,
+                offline: None,
+            },
+            Tx::Sale {
+                seller: Party::Member(1),
+                buyer: Party::Member(0),
+                amount: 1.0,
+                maturity_epochs: 1,
+                arb: None,
+                offline: None,
+            },
             Tx::Extend { contract: 0, new_maturity_epoch: 1 },
             Tx::MarkExpired { contract: 0 },
             Tx::ArbAttest { contract: 0, arbiter: 0, amount: 1.0 },
@@ -1292,7 +1318,14 @@ mod tests {
     fn permanent_state_growth_costs_more_than_ordinary_traffic() {
         let ordinary = bond_multiple(
             &State::default(),
-            &Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 1.0, maturity_epochs: 1, arb: None },
+            &Tx::Sale {
+                seller: Party::Member(1),
+                buyer: Party::Member(0),
+                amount: 1.0,
+                maturity_epochs: 1,
+                arb: None,
+                offline: None,
+            },
         );
         let propose = bond_multiple(
             &State::default(),
@@ -1339,8 +1372,14 @@ mod tests {
         let (a, b) = ([9u8; 32], [8u8; 32]);
         st.new_account(vec![a]);
         st.new_account(vec![b]);
-        let tx =
-            Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 1.0, maturity_epochs: 30, arb: None };
+        let tx = Tx::Sale {
+            seller: Party::Member(1),
+            buyer: Party::Member(0),
+            amount: 1.0,
+            maturity_epochs: 30,
+            arb: None,
+            offline: None,
+        };
         assert!(!admits(&st, &tx, &[a, b]), "an unbacked ring must not be able to write");
         match due(&st, &tx, &[a, b]) {
             Due::Bond(_, bond) => assert!(bond > 0),
@@ -1361,6 +1400,7 @@ mod tests {
             amount: 10.0,
             maturity_epochs: 30,
             arb: None,
+            offline: None,
         };
         assert!(admits(&st, &tx, &[bk, sk]), "a backed counterparty must be able to carry the newcomer");
         assert_eq!(due(&st, &tx, &[bk, sk]), Due::Allowance(1), "and the bill lands on them, not the stranger");
@@ -1477,6 +1517,7 @@ mod tests {
             amount: 1.0,
             maturity_epochs: 30,
             arb: None,
+            offline: None,
         };
         let not_after = st.epoch + 5;
         crate::apply::apply_with_cache(&mut st, tx, [7u8; 32], not_after, &[bk, sk], 0, &mut cache)

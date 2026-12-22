@@ -372,7 +372,7 @@ pub(crate) fn admit(
     }
     #[cfg(test)]
     {
-        node.lock().claims_verified += 1;
+        node.lock().reads.claim_verified();
     }
     let digest = p2p_digest(&chain_id, credential.to.as_ref(), credential.ts, &credential.nonce, method, target, body);
     if !super::pending::ed25519_verify(&credential.key, &digest, &credential.sig) {
@@ -663,16 +663,16 @@ mod tests {
             p.signer = SigningKey::from_bytes(&[0x66; 32]);
             p.headers()
         };
-        let verified_before = node.lock().claims_verified;
+        let verified_before = node.lock().reads.claims_verified();
         let allowance = CLAIM_ALLOWANCE_CAPACITY as u64;
         for i in 0..allowance {
             assert_eq!(arrive(&node, &forged()), Err(Refusal::BadSignature), "claim {i} is checked on the allowance");
         }
-        assert_eq!(node.lock().claims_verified, verified_before + allowance);
+        assert_eq!(node.lock().reads.claims_verified(), verified_before + allowance);
         for _ in 0..100 {
             assert_eq!(arrive(&node, &forged()), Err(Refusal::Unchecked));
         }
-        assert_eq!(node.lock().claims_verified, verified_before + allowance, "and then none is");
+        assert_eq!(node.lock().reads.claims_verified(), verified_before + allowance, "and then none is");
         assert_eq!(arrive(&node, &Post::by(1).headers()), Err(Refusal::Unchecked));
         assert!(node
             .lock()

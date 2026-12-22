@@ -15,6 +15,13 @@
  *
  *   nickname (local, this device only)  >  short address  >  #id fallback
  *
+ * The address is the members list's. Where no list was read since the app
+ * opened — it opened with no node answering, or before the first answer — it
+ * is the one the validators named to this device for that account
+ * (`named.ts::namedAddress`), so an offline cold start names a counterparty
+ * as an online read would; `#id` is left for an account this device was never
+ * told about.
+ *
  * Lives apart from actors.ts/node.ts because it needs both (nicknames +
  * the polled members list) and those two must not import each other both
  * ways.
@@ -24,6 +31,7 @@ import { derived, get } from 'svelte/store';
 import { _ } from 'svelte-i18n';
 
 import { nicknames } from './names';
+import { namedAddress } from './named';
 import { membersList, myMember, paramsView } from './node';
 import { MINOR, toMinor } from './repay';
 import { corridorName } from './corridor';
@@ -34,12 +42,15 @@ export function shortAddress(addr: string | null | undefined): string | null {
     return addr.length > 13 ? `${addr.slice(0, 8)}…${addr.slice(-4)}` : addr;
 }
 
-/** Reactive lookup: `$addressOf(id)` → full 0x address, or null before the
- *  members list has loaded (or for an unknown id). */
-export const addressOf = derived(membersList, ($members) => {
+/** Reactive lookup: `$addressOf(id)` → full 0x address, or null for an id
+ *  the list does not hold. Before any list is read, the address the
+ *  validators named to this device for it (`named.ts::namedAddress`), or
+ *  null where they named none. */
+export const addressOf = derived([membersList, namedAddress], ([$members, $named]) => {
     const map = new Map<number, string | null>($members.map((m) => [m.id, m.address]));
+    const listed = $members.length > 0;
     return (id: number | null | undefined): string | null =>
-        id === null || id === undefined ? null : (map.get(id) ?? null);
+        id === null || id === undefined ? null : listed ? (map.get(id) ?? null) : $named(id);
 });
 
 /**

@@ -359,8 +359,8 @@
         border: 1px solid currentColor;
         text-transform: lowercase;
     }
-    /* A pill is a button now, so a finger can open its sentence; it keeps
-       the look of the label it was. */
+    /* A pill is a button, so a finger can open its sentence; it keeps the
+       look of a `.pill` label. */
     button.pill {
         font: inherit;
         font-size: 0.72rem;

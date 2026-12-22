@@ -313,9 +313,7 @@ fn a_federation_under_load_holds_its_tables_and_memory() {
     );
     let mut watch = Watch::new(&home, &live, Budget::STALL);
     watch
-        .run_until(Duration::from_secs(300), |home, live| {
-            live.iter().all(|&i| read_status(home, i).is_some_and(|s| s.height >= 5))
-        })
+        .run_until(300, |home, live| live.iter().all(|&i| read_status(home, i).is_some_and(|s| s.height >= 5)))
         .unwrap_or_else(|why| panic!("the cluster never reached height 5: {why}"));
     {
         let rt = tokio::runtime::Builder::new_current_thread()
@@ -324,8 +322,8 @@ fn a_federation_under_load_holds_its_tables_and_memory() {
             .expect("a runtime");
         rt.block_on(async {
             let client = common::client();
-            common::await_health(&client, &ports, Duration::from_secs(120)).await;
-            common::await_epoch_settled(&client, ports[0], Duration::from_secs(240)).await;
+            common::await_health(&client, &ports).await;
+            common::await_epoch_settled(&client, ports[0]).await;
         });
     }
 

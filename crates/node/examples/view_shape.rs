@@ -126,6 +126,7 @@ fn main() {
             amount: 10.0,
             maturity_epochs: 30,
             arb: None,
+            offline: None,
         },
         [7u8; 32],
         30,
@@ -148,6 +149,7 @@ fn main() {
                 window_epochs: 30,
                 award_cap: 5.0,
             }),
+            offline: None,
         },
         [9u8; 32],
         30,
@@ -186,6 +188,7 @@ fn main() {
             amount: 20.0,
             maturity_epochs: 30,
             arb: None,
+            offline: None,
         },
         edet_state::Tx::repayment(3, 0, 20.0),
         edet_state::Tx::Sale {
@@ -194,6 +197,7 @@ fn main() {
             amount: 5.0,
             maturity_epochs: 30,
             arb: None,
+            offline: None,
         },
     ]
     .into_iter()
@@ -214,6 +218,7 @@ fn main() {
             amount: 15.0,
             maturity_epochs: 30,
             arb: None,
+            offline: None,
         },
         [24u8; 32],
         30,
@@ -368,7 +373,11 @@ fn main() {
     out.insert("ProposalsView", keys(&views::proposals(&core, me)));
     out.insert("ProposalView", row_keys(&views::proposals(&core, me)["proposals"]));
     out.insert("MemberSummary", row_keys(&views::members(&core, me, views::Page::first())));
-    out.insert("MemberDetail", keys(&views::member(&core, 1, me)));
+    // The detail is read twice, as another member and as the member itself:
+    // its count is served to the member alone (`disclose::member_view`).
+    let mut member = keys(&views::member(&core, 1, me));
+    merge(&mut member, keys(&views::member(&core, 1, Some(1))));
+    out.insert("MemberDetail", member);
     out.insert("ContractView", row_keys(&views::contracts(&core, me, views::Page::first())));
     out.insert("PendingView", keys(&views::pending(&core, 0, me)));
 
@@ -392,13 +401,14 @@ fn main() {
     // is: a party's verdict on a purchase that books (`ok`, `bond`, and
     // `booked`, the cover and the IOU part), merged with a refusal (`code`),
     // a party's draft whose co-signer has not signed.
-    let mut checker = NodeCore::new(0, edet_node::serve::dev_genesis(4));
+    let checker = NodeCore::new(0, edet_node::serve::dev_genesis(4));
     let purchase = edet_state::Tx::Sale {
         seller: edet_state::types::Party::Member(0),
         buyer: edet_state::types::Party::Member(1),
         amount: 10.0,
         maturity_epochs: 30,
         arb: None,
+        offline: None,
     };
     let both = edet_node::block::sign_tx(
         edet_node::block::DEV_CHAIN_ID,
@@ -408,11 +418,11 @@ fn main() {
         &[edet_node::block::dev_secret(0), edet_node::block::dev_secret(1)],
     )
     .expect("sign");
-    let booking = views::check_tx(&mut checker, &both, 60, me);
+    let booking = views::check_tx(&checker, &both, 60, me);
     assert!(booking["booked"].is_object(), "the purchase books: {booking}");
     let alone = edet_node::block::SignedTx { signatures: vec![], ..both };
     let mut check = keys(&booking);
-    merge(&mut check, keys(&views::check_tx(&mut checker, &alone, 60, me)));
+    merge(&mut check, keys(&views::check_tx(&checker, &alone, 60, me)));
     out.insert("CheckResult", check);
     out.insert("BookedView", keys(&booking["booked"]));
 

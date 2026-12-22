@@ -172,6 +172,7 @@ fn a_member_may_exit_while_owed_and_still_settle_afterwards() {
     assert_eq!(c.st.members[&1].pos, 0, "and hold no balance");
     assert_eq!(c.outstanding(owed), 100.0, "and are owed 100");
 
+    c.ask_to_leave(1, &[key(1)]);
     c.ok(Tx::Exit { member: 1 }, &[key(1)]);
     assert_eq!(c.status(1), MemberStatus::Exited);
 
@@ -186,6 +187,7 @@ fn a_member_may_exit_while_owed_and_still_settle_afterwards() {
     c.back(0, 2, SEED);
     c.lend(1, 2, 100.0);
     assert!(c.st.members[&1].pos > 0);
+    c.ask_to_leave(1, &[key(1)]);
     c.err(Tx::Exit { member: 1 }, &[key(1)], ET_LIF_HOLDS_BALANCE);
 }
 
@@ -253,6 +255,7 @@ fn suspension_revokes_origination_and_leaves_the_wind_down_open() {
             amount: 10.0,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[key(2), key(3), pay],
         ET_MEM_NOT_ACTIVE,
@@ -266,6 +269,7 @@ fn suspension_revokes_origination_and_leaves_the_wind_down_open() {
             amount: 10.0,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[key(2), key(5), pay],
         ET_MEM_SUSPENDED_NO_ORIGINATION,
@@ -288,6 +292,7 @@ fn suspension_revokes_origination_and_leaves_the_wind_down_open() {
             amount: 40.0,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[key(2), key(4)],
     );
@@ -312,11 +317,13 @@ fn suspension_revokes_origination_and_leaves_the_wind_down_open() {
             amount: 60.0,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[key(2), key(4)],
     );
     assert_eq!(c.st.members[&2].debt_out, 0);
     assert_eq!(c.st.members[&2].pos, 0, "every unit it was paid went to what it owed");
+    c.ask_to_leave(2, &[key(2)]);
     c.ok(Tx::Exit { member: 2 }, &[key(2)]);
     assert_eq!(c.st.members[&2].status, MemberStatus::Exited);
 }
@@ -355,7 +362,14 @@ fn a_suspended_member_holding_negative_debt_leaves_by_giving_it_to_the_reserve()
     c.back(0, d, 500.0);
     c.back(1, b, 1000.0);
     c.ok(
-        Tx::Sale { seller: Party::Member(h), buyer: Party::Member(b), amount: 600.0, maturity_epochs: 300, arb: None },
+        Tx::Sale {
+            seller: Party::Member(h),
+            buyer: Party::Member(b),
+            amount: 600.0,
+            maturity_epochs: 300,
+            arb: None,
+            offline: None,
+        },
         &[key(h as usize), key(b as usize)],
     );
     let iou = c.lend(h, y, 50.0);
@@ -372,18 +386,27 @@ fn a_suspended_member_holding_negative_debt_leaves_by_giving_it_to_the_reserve()
 
     // Active, H spends first: refused, and nothing moves.
     let reserve = c.st.recovered;
+    c.ask_to_leave(h, &[key(h as usize)]);
     c.err(Tx::Exit { member: h }, &[key(h as usize)], ET_LIF_HOLDS_BALANCE);
     assert_eq!((c.st.members[&h].pos, c.st.recovered), (held, reserve));
 
     suspend(&mut c, h);
     // It may not spend it.
     c.err(
-        Tx::Sale { seller: Party::Member(x), buyer: Party::Member(h), amount: 10.0, maturity_epochs: 0, arb: None },
+        Tx::Sale {
+            seller: Party::Member(x),
+            buyer: Party::Member(h),
+            amount: 10.0,
+            maturity_epochs: 0,
+            arb: None,
+            offline: None,
+        },
         &[key(x as usize), key(h as usize)],
         ET_MEM_NOT_ACTIVE,
     );
     // A suspended member that owes is refused, as any member that owes is.
     suspend(&mut c, d);
+    c.ask_to_leave(d, &[key(d as usize)]);
     c.err(Tx::Exit { member: d }, &[key(d as usize)], ET_LIF_OUTSTANDING_DEBT);
 
     let positive = |c: &Chain| -> u64 { c.st.members.values().map(|m| m.pos).sum::<u64>() + c.st.recovered };
@@ -397,7 +420,14 @@ fn a_suspended_member_holding_negative_debt_leaves_by_giving_it_to_the_reserve()
     // The IOU H held: what Y pays on it goes to the reserve.
     let reserve = c.st.recovered;
     c.ok(
-        Tx::Sale { seller: Party::Member(y), buyer: Party::Member(x), amount: 50.0, maturity_epochs: 0, arb: None },
+        Tx::Sale {
+            seller: Party::Member(y),
+            buyer: Party::Member(x),
+            amount: 50.0,
+            maturity_epochs: 0,
+            arb: None,
+            offline: None,
+        },
         &[key(y as usize), key(x as usize)],
     );
     assert_eq!(c.st.contracts[&iou].outstanding, 0, "Y's receipt paid the IOU");
@@ -434,6 +464,7 @@ fn a_suspended_holders_exit_refused_for_another_reason_moves_nothing() {
             amount: 300.0,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[nk, key(i as usize)],
     );
@@ -442,6 +473,7 @@ fn a_suspended_holders_exit_refused_for_another_reason_moves_nothing() {
     // Past the epoch its bond for the invitation is held.
     c.goto(c.st.epoch + 2);
     suspend(&mut c, i);
+    c.ask_to_leave(i, &[key(i as usize)]);
     c.err(Tx::Exit { member: i }, &[key(i as usize)], ET_SED_GUARANTOR);
     assert_eq!(c.status(i), MemberStatus::Suspended);
     assert_eq!((c.st.members[&i].pos, c.st.recovered), (State::to_minor(300.0), 0), "nothing moved");
@@ -517,6 +549,7 @@ mod final_review_status_and_silence {
         c.err(Tx::DeclareSeed { member: u1, seed: 0.0 }, &[key(u1 as usize)], ET_SED_BELOW_COMMITTED);
         c.repay(cid, 300.0);
         c.ok(Tx::DeclareSeed { member: u1, seed: 0.0 }, &[key(u1 as usize)]);
+        c.ask_to_leave(u1, &[key(u1 as usize)]);
         c.ok(Tx::Exit { member: u1 }, &[key(u1 as usize)]);
         assert_eq!(c.status(u1), MemberStatus::Exited);
     }
@@ -563,6 +596,7 @@ mod final_review_status_and_silence {
                 amount: 600.0,
                 maturity_epochs: MATURITY,
                 arb: None,
+                offline: None,
             },
             &[key(d as usize), key(g as usize)],
         );

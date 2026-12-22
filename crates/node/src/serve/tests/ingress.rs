@@ -19,8 +19,14 @@ use super::{
 async fn forged_and_unsigned_submissions_are_rejected() {
     let (_node, port) = start_solo(dev_genesis(5)).await;
     let client = reqwest::Client::new();
-    let tx =
-        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 30.0, maturity_epochs: 30, arb: None };
+    let tx = Tx::Sale {
+        seller: Party::Member(1),
+        buyer: Party::Member(0),
+        amount: 30.0,
+        maturity_epochs: 30,
+        arb: None,
+        offline: None,
+    };
 
     // A bare claim (correct keys, no signatures) must not queue.
     let claim = SignedTx {
@@ -36,8 +42,14 @@ async fn forged_and_unsigned_submissions_are_rejected() {
     assert_eq!(answer["refused"], ET_SIG_UNVERIFIED, "{answer}");
 
     // Signatures over a DIFFERENT transaction must not queue either.
-    let other =
-        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 999.0, maturity_epochs: 30, arb: None };
+    let other = Tx::Sale {
+        seller: Party::Member(1),
+        buyer: Party::Member(0),
+        amount: 999.0,
+        maturity_epochs: 30,
+        arb: None,
+        offline: None,
+    };
     let mut forged = sign_tx(DEV_CHAIN_ID, other, next_nonce(), TEST_NOT_AFTER_EPOCH, &[dev_secret(0), dev_secret(1)])
         .expect("sign");
     forged.tx = tx.clone();
@@ -64,8 +76,14 @@ async fn forged_and_unsigned_submissions_are_rejected() {
 async fn the_tx_answer_names_which_screen_refused() {
     let (_node, port) = start_solo(dev_genesis(5)).await;
     let client = reqwest::Client::new();
-    let tx =
-        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 30.0, maturity_epochs: 30, arb: None };
+    let tx = Tx::Sale {
+        seller: Party::Member(1),
+        buyer: Party::Member(0),
+        amount: 30.0,
+        maturity_epochs: 30,
+        arb: None,
+        offline: None,
+    };
 
     // Member 0's key signs alone where member 1 must sign too.
     let stale = sign_tx(DEV_CHAIN_ID, tx.clone(), next_nonce(), TEST_NOT_AFTER_EPOCH, &[dev_secret(0)]).expect("sign");
@@ -98,8 +116,14 @@ async fn the_tx_answer_names_which_screen_refused() {
 async fn an_envelope_reordered_is_a_duplicate_at_the_client_door_and_the_peer_door() {
     let (node, port) = start_solo(dev_genesis(5)).await;
     let client = reqwest::Client::new();
-    let tx =
-        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 30.0, maturity_epochs: 30, arb: None };
+    let tx = Tx::Sale {
+        seller: Party::Member(1),
+        buyer: Party::Member(0),
+        amount: 30.0,
+        maturity_epochs: 30,
+        arb: None,
+        offline: None,
+    };
     let good =
         sign_tx(DEV_CHAIN_ID, tx, next_nonce(), TEST_NOT_AFTER_EPOCH, &[dev_secret(0), dev_secret(1)]).expect("sign");
     let mut reversed = good.clone();
@@ -143,6 +167,7 @@ async fn empty_signer_non_crank_txs_and_floods_are_rejected() {
             amount: 30.0,
             maturity_epochs: 30,
             arb: None,
+            offline: None,
         },
         nonce: next_nonce(),
         not_after_epoch: TEST_NOT_AFTER_EPOCH,
@@ -201,6 +226,7 @@ async fn empty_signer_non_crank_txs_and_floods_are_rejected() {
                 amount: 1.0 + i as f64,
                 maturity_epochs: 30,
                 arb: None,
+                offline: None,
             };
             sign_tx(DEV_CHAIN_ID, tx, next_nonce(), TEST_NOT_AFTER_EPOCH, &[dev_secret(2), dev_secret(3)])
                 .expect("sign")

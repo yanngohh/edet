@@ -39,7 +39,14 @@ fn scene() -> (Chain, ContractId) {
 /// `buyer` buys `amount` from `seller` for no term: paid from its balance.
 fn buy(c: &mut Chain, seller: MemberId, buyer: MemberId, amount: f64) {
     c.ok(
-        Tx::Sale { seller: Party::Member(seller), buyer: Party::Member(buyer), amount, maturity_epochs: 0, arb: None },
+        Tx::Sale {
+            seller: Party::Member(seller),
+            buyer: Party::Member(buyer),
+            amount,
+            maturity_epochs: 0,
+            arb: None,
+            offline: None,
+        },
         &[key(seller as usize), key(buyer as usize)],
     );
 }

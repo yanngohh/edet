@@ -327,8 +327,8 @@ pub fn corridor_sends_on(st: &edet_state::State, partner: &str, member: edet_sta
     // The member's rows by the index, or by the book while the index is
     // stale (`Contracts::rows_of`).
     let rows: Vec<&edet_state::types::Contract> = match st.contracts.rows_of(member) {
-        Some(ids) => ids.filter_map(|id| st.contracts.get(&id)).collect(),
-        None => st.contracts.values().filter(|c| c.debtor == member).collect(),
+        Some(ids) => ids.filter_map(|id| st.contracts.get(&id).map(|c| &**c)).collect(),
+        None => st.contracts.values().map(|c| &**c).filter(|c| c.debtor == member).collect(),
     };
     for c in rows {
         if let Some(send) = c.send.as_ref().filter(|s| s.row == corridor.row) {

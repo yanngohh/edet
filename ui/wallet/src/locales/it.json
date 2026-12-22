@@ -47,7 +47,10 @@
         "maxTermDays": "Firmato per te se scade entro (giorni)",
         "maxTermEpochs": "Firmato per te se scade entro (epoche)",
         "maxTermSummary": "Una richiesta che scade più tardi aspetta te, comunque sia coperta.",
-        "maxTermNote": "La scadenza la sceglie l'acquirente, e ciò che la comunità copre ti paga subito qualunque essa sia. Ma una scadenza lontana blocca fino ad allora la copertura della comunità, quindi la regola firma una richiesta che scade entro {terms} periodi della comunità, a meno che tu non scelga altrimenti, da {min} a {max}, e ne lascia a te una più lontana da leggere."
+        "maxTermNote": "La scadenza la sceglie l'acquirente, e ciò che la comunità copre ti paga subito qualunque essa sia. Ma una scadenza lontana blocca fino ad allora la copertura della comunità, quindi la regola firma una richiesta che scade entro {terms} periodi della comunità, a meno che tu non scelga altrimenti, da {min} a {max}, e ne lascia a te una più lontana da leggere.",
+        "offlineMax": "Accetta da un acquirente offline, al massimo",
+        "offlineMaxSummary": "Finché nessun nodo risponde, gli acquisti di un acquirente in attesa su questo dispositivo restano entro questa cifra. Se la lasci vuota, non c'è alcun tetto.",
+        "offlineMaxNote": "Finché nessun nodo risponde, la comunità copre un acquisto che firmi fin dove arriva il lasciapassare dell'acquirente, se arriva al registro entro la finestra di copertura del lasciapassare; il resto è un pagherò che detieni da solo, e la scheda mostra come si prevede che venga pagato prima che tu firmi. Se la lasci vuota, niente qui limita ciò che firmi finché nessun nodo risponde; una cifra che imposti vale per ogni acquirente."
     },
     "background": {
         "serviceTitle": "Regola di accettazione attiva",
@@ -81,14 +84,14 @@
         "recheckUse": "Ricontrolla",
         "unreachable": "Impossibile cercare questo indirizzo: il nodo non ha risposto. Riprova tra un momento.",
         "unconfirmed": "Non è stato possibile cercare questo indirizzo: i validatori non hanno garantito la risposta del nodo. Riprova tra un momento.",
-        "pastList": "Impossibile cercare questo indirizzo: senza un conto, questo dispositivo legge solo i primi membri del registro, e non è tra quelli."
+        "pastList": "Impossibile cercare questo indirizzo: senza un conto, questo dispositivo legge solo i primi membri del registro, e non è tra quelli.",
+        "offline": "Nessun nodo risponde e i validatori non hanno nominato questo indirizzo a questo dispositivo, quindi non puoi scambiare con esso finché un nodo non risponde."
     },
     "app": {
         "browsing": {
             "cta": "Creane una",
             "note": "Stai dando un'occhiata. Per scambiare serve un'identità su questo dispositivo."
         },
-        "connectionLost": "Impossibile raggiungere il nodo. Nuovo tentativo…",
         "name": "edet",
         "navigation": "Navigazione",
         "sections": {
@@ -102,7 +105,8 @@
             "5": "Cerchia di sostegno",
             "8": "Governance",
             "12": "Rete",
-            "13": "Aiuto"
+            "13": "Aiuto",
+            "14": "Nodo"
         },
         "skipToContent": "Salta al contenuto",
         "toggleNav": "Apri/chiudi navigazione",
@@ -115,7 +119,9 @@
         "resetVault": "Ripristina dalla mia frase di recupero",
         "resetConfirm": "Scartalo e ripristina dalla mia frase",
         "resetConfirmBody": "Ricominciare scarta per sempre il vault di questo dispositivo, con ogni identità sigillata al suo interno. La tua frase di recupero riporta indietro un'identità; un'identità di cui non hai né la frase né un file di backup non torna più.",
-        "protocol": "protocollo {n}"
+        "protocol": "protocollo {n}",
+        "offline": "Offline: nessun nodo risponde. Nuovo tentativo…",
+        "offlineAsOf": "Offline: nessun nodo risponde. Ciò che vedi è stato letto il {time}. Nuovo tentativo…"
     },
     "bond": {
         "reserves": "Accantona {amount} della tua posizione o del debito negativo che detieni fino al {date}.",
@@ -232,12 +238,13 @@
         "latest": "Il limite è il {date}.",
         "needsSignature": "Anche {name} lo firma, dal proprio dispositivo. Finché non lo fa, la scadenza resta com'è.",
         "send": "Invia per la firma",
-        "gone": "Questo contratto non può più essere prorogato."
+        "gone": "Questo contratto non può più essere prorogato.",
+        "left": "{name} ha lasciato la comunità: ciò che paghi su questo pagherò ora va alla riserva, e non resta nessuno che, perdendoci con una scadenza più lontana, possa accettarla."
     },
     "errors": {
         "ET-ADM-002": "Una delle chiavi è già registrata a un membro.",
         "ET-ADM-003": "Quell'elenco di chiavi non è utilizzabile: è vuoto, più lungo di quanto un conto possa contenere, oppure nomina una chiave che non è valida.",
-        "ET-ADM-005": "Una chiave che il conto ha ritirato non firma nulla.",
+        "ET-ADM-005": "Una chiave che il conto ha ritirato non firma nulla — tranne la chiave ritirata dalla sua ultima rotazione di chiavi, come acquirente di un acquisto fatto senza che rispondesse alcun nodo con un lasciapassare letto non oltre il giorno in cui quella rotazione è stata chiesta.",
         "ET-ADM-006": "Quella prova non corrisponde alla chiave. Una chiave di validatore si registra con la propria firma su questo registro e sul tuo indirizzo, che solo il server che la possiede può produrre.",
         "ET-ARB-001": "Questo contratto non ha un collegio arbitrale.",
         "ET-ARB-002": "Non fai parte del collegio di questo contratto.",
@@ -253,6 +260,8 @@
         "ET-BND-006": "Hai fatto entrare tanti nuovi arrivati quanti ne regge la tua posizione. Far entrare qualcuno accantona una piccola parte della tua posizione finché il suo conto esiste e, a differenza di una cauzione, non torna il giorno dopo. Una posizione più alta ne apre altri; il debito negativo che detieni non fa entrare nessuno.",
         "ET-CAS-001": "Ogni quota deve essere superiore allo 0% e al massimo il 100%, le quote insieme al massimo il 100%, e non puoi elencare te stesso.",
         "ET-CAS-003": "Troppi beneficiari (massimo 64).",
+        "ET-CNT-001": "Questo indica un tratto del tuo conteggio che nessun acquisto può reclamare: va a ritroso, è più lungo dell'acquisto, o va oltre il conteggio più alto che il registro tiene.",
+        "ET-CNT-004": "Questo acquisto firmato offline non può essere registrato: la lettura del conto con cui è stato firmato è successiva al giorno del registro, o è stato portato più a lungo di quanto possa esserlo un acquisto fatto offline, o non indica una scadenza o ne indica una fuori dai limiti di un debito, o nomina degli arbitri (un acquisto fatto senza un nodo che risponde non nomina un collegio), o una delle parti non ha ancora un conto — un primo acquisto non si fa mai offline.",
         "ET-CTR-001": "Contratto sconosciuto.",
         "ET-CTR-002": "Il contratto non è in uno stato che lo consente.",
         "ET-CTR-004": "Importo non valido.",
@@ -275,8 +284,8 @@
         "ET-MEM-003": "Manca una firma richiesta — quel membro deve firmare da un dispositivo che possiede la sua chiave. Una vendita che riduce un pagherò richiede la firma di chi lo detiene: se ha perso la chiave, prima i suoi custodi spostano il suo conto su una nuova chiave.",
         "ET-MEM-004": "Sei sospeso: puoi vendere e incassare — il che riduce ciò che devi — ma non detenere un pagherò nei confronti del tuo acquirente: questo acquisto ne lascerebbe una parte a tuo credito.",
         "ET-ROT-002": "Firme dei custodi insufficienti per la soglia.",
-        "ET-ROT-003": "Non c'è nessuna rotazione in sospeso.",
-        "ET-ROT-004": "Nessuna rotazione da finalizzare: non ce n'è una in sospeso per questo membro, oppure la sua finestra di veto è ancora aperta.",
+        "ET-ROT-003": "Non c'è nessuna rotazione in attesa.",
+        "ET-ROT-004": "Nessuna rotazione da finalizzare: non ce n'è una in attesa per questo membro, oppure la sua finestra di veto è ancora aperta.",
         "ET-ROT-006": "Quella finestra di veto è troppo breve: è il tempo che avresti per rifiutare una rotazione di chiave che non hai chiesto.",
         "ET-ROT-007": "I custodi di un membro di dotazione sono membri di dotazione: una soglia di custodi può agire per te, e ciò che fa un membro di dotazione porta il peso della comunità.",
         "ET-ROT-008": "La nuova chiave deve firmare la propria rotazione. Una chiave diventa quella del tuo conto solo se chi la possiede acconsente, perciò anche il nuovo dispositivo firma questa richiesta.",
@@ -305,6 +314,8 @@
         "signingSeller": "I validatori non hanno nominato questo venditore: solo il nodo da cui leggi lo ha fatto. Non è stato firmato nulla. Riprova tra un momento o scansiona di nuovo il suo codice.",
         "ET-LIF-003": "Hai ancora un debito negativo. Spendilo prima di uscire.",
         "ET-LIF-004": "Un collegio arbitrale su uno dei tuoi acquisti o delle tue vendite è ancora aperto. Potrai uscire quando la sua finestra si sarà chiusa.",
+        "ET-LIF-005": "Hai chiesto di uscire e l'attesa non è ancora finita: potrai uscire quando sarà trascorsa, così che ogni acquisto firmato sul tuo conto arrivi prima al registro.",
+        "ET-LIF-006": "Non hai chiesto di uscire, quindi non c'è nulla da annullare.",
         "ET-GOV-009": "Solo il membro che l'ha proposta può ritirare una proposta.",
         "ET-GOV-010": "Il decadimento dei sostegni si sposta di un passo alla volta: proponi un rapporto entro un passo da quello in vigore, così ogni valore che attraversa può ancora essere riportato indietro con un voto.",
         "ET-GOV-012": "L'orizzonte di copertura, la frazione della cauzione, la frazione del posto e la frazione del sostegno si spostano al massimo di un fattore due alla volta, e la finestra di un periodo: proponi un valore entro un passo da quello in vigore, così ogni valore che attraversa può ancora essere riportato indietro con un voto.",
@@ -334,7 +345,9 @@
         "ET-COR-014": "Il tasso del corridoio è cambiato dopo la firma di questo pagamento, quindi non è stato registrato: un pagamento paga solo la cifra a cui la firma ha acconsentito. Firmalo di nuovo al tasso in vigore quando ti viene proposto.",
         "ET-COR-015": "Quel pagamento prosegue verso una comunità a cui questa non inoltra: qui non c'è un corridoio aperto verso di essa, oppure l'inoltro verso di essa è spento. Viene rifiutato dopo l'attesa e rimborsato a chi lo ha inviato.",
         "ET-COR-016": "Quel percorso non può valere: nomina più di tre comunità, una di esse due volte, questa comunità o il partner del corridoio, oppure un identificativo di catena che non lo è.",
-        "ET-COR-017": "L'insieme di validatori dell'altra comunità è stato registrato troppo tempo fa per essere ancora attendibile: vale 90 giorni da quando è stato registrato o riletto l'ultima volta, e dopo nulla di ciò che attesta si applica. Si rilegge con un aggiornamento dell'insieme, oppure lo si ripunta con un voto."
+        "ET-COR-017": "L'insieme di validatori dell'altra comunità è stato registrato troppo tempo fa per essere ancora attendibile: vale 90 giorni da quando è stato registrato o riletto l'ultima volta, e dopo nulla di ciò che attesta si applica. Si rilegge con un aggiornamento dell'insieme, oppure lo si ripunta con un voto.",
+        "signingUnread": "Questo dispositivo non ha ancora letto questa rete, quindi non può firmare finché nessun nodo risponde. Non è stato firmato nulla. Collegati a un nodo una volta, poi riprova.",
+        "signingStale": "Questo dispositivo ha letto il registro l'ultima volta il {date}, quindi un acquisto firmato ora avrebbe troppo poco tempo per raggiungerlo. Non è stato firmato nulla. Collegati a un nodo una volta, poi riprova."
     },
     "governance": {
         "assent": "Dai l'assenso",
@@ -469,6 +482,7 @@
         "ruleOnNoCap": "Regola di accettazione: «{cap}» è a 0, quindi nessun acquisto viene firmato per te; uno che ti lascerebbe un pagherò viene rifiutato se l'acquirente ha un rischio dal {reject}% in su, e il resto aspetta te.",
         "unknownMember": "Questo membro non esiste (più) sul registro.",
         "unreadMember": "Il tuo conto non si è potuto leggere da questo nodo per ora; verrà riletto al prossimo aggiornamento.",
+        "notReadOffline": "Il tuo conto non è ancora stato letto su questo dispositivo. Viene letto appena un nodo risponde.",
         "validator": "validatore",
         "openDefaultSummary": "Hai un'insolvenza aperta di {amount}.",
         "bondForfeitSummary": "Hai esaurito le tue azioni gratuite per {epochs} giorni di fila.",
@@ -496,7 +510,7 @@
         "leviedHeading": "Da restituirti"
     },
     "offers": {
-        "intro": "Il loro acquisto arriva qui se hanno scansionato il tuo QR, oppure come codice che ti mostrano. È già firmato; la tua firma crea il loro conto e registra l'acquisto in una volta sola.",
+        "intro": "Il loro acquisto arriva qui se hanno scansionato il tuo QR, oppure come codice che ti mostrano. È già firmato; la tua firma registra l'acquisto, e crea il loro conto se non ne hanno uno. Firmato mentre nessun nodo risponde, resta su questo dispositivo e viene inviato appena uno risponde; non indica alcun collegio arbitrale, e la comunità lo copre fin dove arriva il lasciapassare dell'acquirente solo se arriva al registro entro la finestra di copertura del lasciapassare: oltre, è un pagherò che detieni tu.",
         "openLineSent": "Acquisto di {amount} da {seller} — inviato alla sua app, valido fino al {date}",
         "scan": "Scansiona il codice di un acquirente",
         "pasteLabel": "Codice dell’acquirente",
@@ -515,19 +529,45 @@
         "signed": "{seller} ha firmato il tuo acquisto di {amount}: ora è nella tua cronologia.",
         "refused": "{seller} ha firmato il tuo acquisto di {amount}, ma il registro lo ha rifiutato: {reason}",
         "openTitle": "Codici che hai mostrato",
-        "openIntro": "Uno inviato alla loro app non richiede altro; mostra il codice solo se non riescono a vederlo. Una volta che firmano, lo scambio compare nel tuo storico.",
+        "openIntro": "Uno inviato alla loro app non richiede altro; mostra il codice solo se non riescono a vederlo. Una volta che lo firmano e raggiunge il registro, lo scambio compare nel tuo storico. Se ti mostrano il loro codice firmato, inseriscilo qui sotto.",
         "openLine": "Acquisto di {amount} da {seller} — valido fino al {date}",
         "showCode": "Mostra codice",
         "hideCode": "Nascondi codice",
         "copy": "Copia come testo",
         "forget": "Dimentica",
         "forgetNote": "Un venditore che ha già il codice può completarlo finché non scade.",
-        "introSummary": "Un acquirente che non ha ancora un conto può mostrarti un codice: inseriscilo qui.",
+        "introSummary": "Un acquirente che non ha ancora un conto, o qualunque acquirente finché nessun nodo risponde, può mostrarti un codice: inseriscilo qui.",
         "openSummary": "Acquisti che hai firmato e che aspettano il venditore.",
         "forgetSummary": "Dimenticarlo lo rimuove solo da questo dispositivo.",
         "newAccountSummary": "Questo scambio crea il loro conto. La tua posizione lo copre fin dove arriva; il resto è un pagherò che detieni da solo.",
         "noSeat": "Al momento la tua posizione non può far entrare nessun nuovo arrivato, quindi questo acquisto non può aprire il loro conto. Fattelo pagare in contanti oggi, o riprova quando la tua posizione sarà cresciuta, o quando un cliente che ti deve qualcosa avrà una posizione.",
-        "noSeatHeadroom": "Questo acquisto oggi non può aprire il loro conto: aprirne uno accantona anche una piccola parte della tua posizione, e non ne hai ancora nulla di libero. Vendere riduce ciò che devi e la libera; fino ad allora, fatti pagare in contanti."
+        "noSeatHeadroom": "Questo acquisto oggi non può aprire il loro conto: aprirne uno accantona anche una piccola parte della tua posizione, e non ne hai ancora nulla di libero. Vendere riduce ciò che devi e la libera; fino ad allora, fatti pagare in contanti.",
+        "offlineUnnamed": "Nessun nodo risponde, e questo acquirente non mostra alcun lasciapassare su cui questo dispositivo possa contare né è un conto che i validatori gli hanno nominato, quindi non si può firmare offline. Firmalo quando un nodo risponde.",
+        "offlineCeiling": "Finché nessun nodo risponde accetti al massimo {ceiling} da un acquirente, la cifra che hai impostato in Limiti, nella tua regola di accettazione, dalla sezione Il mio portafoglio, e con questo i suoi acquisti in attesa su questo dispositivo arrivano a {total}. Non è stato firmato nulla.",
+        "offlineSign": "Nessun nodo risponde: firmandolo lo tieni su questo dispositivo, e viene inviato quando un nodo risponde.",
+        "unplacedKey": "una chiave che questo dispositivo non sa associare a un conto ({key})",
+        "signedUnreadable": "Questo non è un codice firmato.",
+        "signedNotMine": "Questo codice firmato non è di un acquisto fatto da te.",
+        "signedUnknown": "Questo codice firmato non completa nessuno dei codici mostrati da questo dispositivo, quindi non viene tenuto.",
+        "signedTaken": "{seller} lo ha firmato. Chi di voi due raggiunge per primo un nodo lo invia; finché il registro non lo registra, resta in Transazioni con come si prevede che venga pagato.",
+        "signedCodeSummary": "Firmato da entrambi: fallo scansionare anche all'acquirente.",
+        "signedCodeBody": "Nessun nodo risponde, quindi questo dispositivo tiene l'acquisto e lo invia appena uno risponde. Anche l'acquirente può inserire questo codice e inviarlo: chi di voi due raggiunge per primo un nodo lo invia, e il registro lo registra una volta sola. Fino ad allora è tenuto in Transazioni.",
+        "signedLabel": "Il suo codice firmato",
+        "scanSigned": "Scansiona il suo codice firmato",
+        "passDoubt": {
+            "none": "{buyer} non ha mostrato alcun lasciapassare con questo codice.",
+            "unreadable": "Il lasciapassare mostrato da {buyer} non si può leggere.",
+            "noSet": "Questo dispositivo non conosce validatori con cui verificare il lasciapassare di {buyer}.",
+            "tooFew": "Il lasciapassare di {buyer} non è firmato da validatori che detengono più di un terzo del potere di voto.",
+            "ended": "Il lasciapassare di {buyer} non vale più.",
+            "otherChain": "Il lasciapassare di {buyer} è di un'altra rete.",
+            "otherEpoch": "Il lasciapassare di {buyer} non è quello con cui è stato firmato questo acquisto.",
+            "otherKey": "Il lasciapassare di {buyer} non indica la chiave con cui è stato firmato questo acquisto."
+        },
+        "offlineNoTerms": "Questo codice è stato fatto mentre un nodo rispondeva: la comunità lo copre fin dove arriva la capacità dell'acquirente quando il registro lo ordina, e il resto è un pagherò che detieni da solo.",
+        "offlineRetiring": "I validatori hanno trovato il tuo conto vuoto, e attende di essere ritirato: se viene ritirato prima che questo acquisto arrivi al registro, il registro lo rifiuta. Firmalo quando un nodo risponde.",
+        "offlineHeld": "Hai già firmato questo acquisto: attende su questo dispositivo, in Transazioni, finché il registro non lo registra o tu non lo ignori.",
+        "offlineUnchecked": "Questo dispositivo non conserva un tuo lasciapassare ancora valido, quindi non può sapere se il tuo conto attende di essere ritirato. Se viene ritirato prima che questo acquisto arrivi al registro, il registro lo rifiuta."
     },
     "network": {
         "agree": "{count} concordano al blocco {height}",
@@ -584,6 +624,82 @@
         "validatorsTitle": "Validatori dello statuto",
         "crosscheckSummary": "{n} nodi di questa rete vengono confrontati tra loro.",
         "crosscheck": "La tua app confronta l'impegno di stato di {n} nodi di questa rete; il riquadro qui sopra mostra se concordano. Le cifre sullo schermo vengono da uno di essi, sulla sua parola, a meno che i validatori non le abbiano confermate — una cifra non confermata è segnalata, e la tua regola agisce solo su cifre confermate."
+    },
+    "node": {
+        "unitSystem": "{unit}, un servizio di sistema",
+        "unitUser": "{unit}, un servizio di questo account",
+        "readFailed": "L'app non è riuscita a leggere il nodo: {why}",
+        "systemctlSaid": "systemctl: {why}",
+        "state": {
+            "committing": "Sta confermando blocchi",
+            "stalled": "Nessun blocco da {seconds} secondi",
+            "halted": "Fermo per errore al blocco {height}",
+            "haltedNoHeight": "Fermo per errore",
+            "starting": "In avvio",
+            "stopped": "Fermo",
+            "restarting": "In riavvio",
+            "stopping": "In arresto",
+            "running": "In esecuzione",
+            "missing": "Servizio inesistente",
+            "unknown": "Non noto"
+        },
+        "saysLabel": "Con le sue parole:",
+        "detail": {
+            "starting": "Non risponde ancora: un nodo risponde dopo aver aperto e controllato il suo registro, e più il registro è grande, più ci vuole.",
+            "answering": "Risponde; se sta confermando blocchi si saprà al suo prossimo blocco.",
+            "odd": "Il suo controllo di salute ha risposto con lo stato {status}: né sano né fermo per errore.",
+            "missing": "systemd non conosce nessun servizio di nome {unit}.",
+            "restarting": "systemd lo riavvia da sé.",
+            "failed": "systemd non lo riavvia da sé."
+        },
+        "ended": {
+            "upgrade": "Si è fermato al blocco {height}, come chiedeva il comando del suo servizio (--halt-at).",
+            "atHaltHeight": "Il suo ultimo blocco è il {height}, il blocco a cui lo ferma il comando del suo servizio (--halt-at).",
+            "itself": "Si è fermato da sé, senza errori.",
+            "status": "È terminato con lo stato di errore {status}.",
+            "stopped": "È stato terminato dall'esterno, come lo termina Ferma.",
+            "signal": "È stato terminato dal segnale {signal}.",
+            "unrecorded": "systemd non conserva traccia di come è terminato l'ultima volta."
+        },
+        "endedAt": "Terminato il {time}",
+        "since": "In esecuzione dal {time}",
+        "pace": "Blocchi al secondo",
+        "paceOver": "negli ultimi {seconds} secondi",
+        "peers": "Peer collegati",
+        "memory": "Memoria",
+        "round": "Turno di consenso",
+        "roundHelp": "Ogni altezza parte dal turno 0; un turno successivo significa che i precedenti sono finiti senza un blocco.",
+        "behind": "{blocks} blocchi indietro rispetto ai nodi che questa app legge, che sono al blocco {top}.",
+        "stranded": "Nessuno di loro conserva più il blocco {next}, il primo che manca a questo nodo, quindi non può mettersi in pari da solo: portagli uno stato da uno di loro, con export-snapshot lì e import-snapshot qui mentre questo nodo è fermo.",
+        "otherChain": "Questo nodo tiene la catena {chain}, e questa app firma per {wallet}: le loro altezze non vengono confrontate.",
+        "noMetrics": "Peer e memoria vengono dalla pagina delle metriche del nodo, che il comando del suo servizio non attiva (--metrics).",
+        "metricsSilent": "La sua pagina delle metriche, su 127.0.0.1:{port}, non risponde.",
+        "start": "Avvia",
+        "stop": "Ferma",
+        "adminNote": "Un servizio di sistema: il computer può chiedere la password di un amministratore.",
+        "startFailed": "Non avviato: {why}",
+        "stopFailed": "Non fermato: {why}",
+        "stopTitle": "Fermare il nodo?",
+        "stopBody": "Finché non viene riavviato non conferma blocchi e non risponde a nulla. Se è un validatore, la rete ordina i blocchi senza il suo voto, finché gli altri hanno abbastanza peso di voto.",
+        "upgrade": {
+            "title": "Aggiornamento coordinato",
+            "protocol": "Il suo registro è scritto per il protocollo {version}.",
+            "haltAt": "Il comando del suo servizio lo ferma una volta confermato il blocco {height} (--halt-at).",
+            "stepsSummary": "Come i validatori attraversano insieme un aggiornamento.",
+            "step1": "Concordano un blocco abbastanza avanti, e ciascuno aggiunge --halt-at con quel blocco al comando del suo servizio e lo riavvia sull'edet-node che usa ora.",
+            "step2": "Ogni nodo conferma quel blocco e si ferma da sé.",
+            "step3": "Con tutti fermi, ciascuno esegue il nuovo edet-node: edet-node malachite upgrade --home {home}. Stampa l'impronta di stato a quel blocco, e la confrontano, un solo valore su ogni validatore, prima che chiunque riparta.",
+            "step4": "Ciascuno toglie --halt-at e avvia il nuovo edet-node: il blocco seguente viene deciso quando è tornato più di due terzi del peso di voto."
+        },
+        "halts": {
+            "title": "Fermate per errore",
+            "none": "Nessuna fermata per errore tra le ultime {lines} voci del suo log."
+        },
+        "logNote": "journalctl: {note}",
+        "logFailed": "Non è stato possibile leggere il suo log: {why}",
+        "log": {
+            "title": "Il suo log, le ultime {lines} voci"
+        }
     },
     "onboarding": {
         "actorChoice": {
@@ -854,12 +970,12 @@
             "description": "Sono membri fidati che nomini in anticipo. Una rotazione attende una finestra di veto durante la quale la tua chiave attuale può bloccare un furto.",
             "edit": "Cambia i custodi",
             "exit": "Lascia la comunità",
-            "exitBody": "Non devi avere debiti né insolvenze aperte, né alcun debito negativo finché sei attivo — spendilo prima; se sei sospeso, quello che hai va alla riserva della comunità — né alcuna cauzione tua ancora accantonata, né alcun collegio arbitrale tuo ancora aperto, né alcun primo acquisto ancora aperto di un nuovo arrivato di cui rispondi, devi aver ritirato ogni dotazione che hai dichiarato, e la comunità deve avere abbastanza validatori anche senza di te. Uscendo, rinunci a tutto ciò che ti deve essere restituito dalle operazioni della comunità. Il tuo storico resta sul registro. Una chiave che ha lasciato la comunità non può rientrare come sé stessa; un conto ritirato perché vuoto sì.",
+            "exitBody": "Lasciare la comunità richiede due passi, a {days} giorni di distanza. Prima chiedi di uscire: non costa nulla, nel frattempo scambi come prima, e Resta lo annulla; ma finché aspetti i validatori non ti danno alcun nuovo lasciapassare, quindi, finito quello che hai, la comunità non copre nulla di ciò che compri mentre nessun nodo risponde. L'attesa permette a ogni acquisto firmato sul tuo conto mentre nessun nodo rispondeva di arrivare prima al registro. Poi esci: non devi avere debiti né insolvenze aperte, né alcun debito negativo finché sei attivo — spendilo prima; se sei sospeso, quello che hai va alla riserva della comunità — né alcuna cauzione tua ancora accantonata, né alcun collegio arbitrale tuo ancora aperto, né alcun primo acquisto ancora aperto di un nuovo arrivato di cui rispondi, devi aver ritirato ogni dotazione che hai dichiarato, e la comunità deve avere abbastanza validatori anche senza di te. Uscendo, rinunci a tutto ciò che ti deve essere restituito dalle operazioni della comunità, e a ogni pagherò che ti è ancora dovuto: ciò che il debitore paga su di esso va alla riserva della comunità. Il tuo storico resta sul registro. Una chiave che ha lasciato la comunità non può rientrare come sé stessa; un conto ritirato perché vuoto sì.",
             "exitBalance": "Sei sospeso e non puoi spendere il debito negativo che hai ({amount}): uscendo vi rinunci, e va alla riserva della comunità.",
             "exitIous": "Rinunci ai pagherò che altri ti devono ancora ({amount}): ciò che pagano su di essi va alla riserva della comunità.",
             "finalize": "Finalizza la rotazione",
             "pendingBody": "Aperta il {date}. Se non l’hai chiesta ai tuoi custodi, mettici il veto adesso.",
-            "pendingTitle": "C'è una rotazione di chiavi in sospeso per il tuo conto",
+            "pendingTitle": "C'è una rotazione di chiavi in attesa per il tuo conto",
             "pick": "Scegli i tuoi custodi:",
             "save": "Salva i custodi",
             "setup": "Nomina i custodi",
@@ -868,7 +984,14 @@
             "veto": "Poni il veto",
             "windowOpen": "La finestra di veto è ancora aperta, fino al {date}; la rotazione si può finalizzare dopo.",
             "vetoWindow": "Finestra di veto (giorni, {min}–{max})",
-            "descriptionSummary": "I custodi, insieme, possono spostare il tuo conto su una nuova chiave se perdi questo dispositivo."
+            "descriptionSummary": "I custodi, insieme, possono spostare il tuo conto su una nuova chiave se perdi questo dispositivo.",
+            "exitDue": "Hai chiesto di uscire, e l'attesa è finita: puoi uscire ora, o restare.",
+            "exitPending": "Hai chiesto di uscire. Puoi uscire dal {date}; fino ad allora, Resta lo annulla.",
+            "exitWaiting": "Su questo dispositivo attendono ancora acquisti firmati mentre nessun nodo rispondeva: se esci prima che arrivino al registro, il registro li rifiuta.",
+            "exitAsk": "Chiedi di uscire",
+            "stay": "Resta",
+            "exitAskTitle": "Chiedere di uscire?",
+            "exitAskBody": "Potrai uscire dal {date}. Fino ad allora scambi come prima, e Resta lo annulla; ma i validatori non ti danno alcun nuovo lasciapassare, quindi, finito quello che hai, la comunità non copre nulla di ciò che compri mentre nessun nodo risponde."
         },
         "theme": "Tema",
         "themeDark": "Scuro",
@@ -895,6 +1018,29 @@
             "setUp": "Imposta un'identità",
             "changeBody": "Cambiare identità rimuove quella che questo dispositivo custodisce e ti permette di crearne o ripristinarne un'altra. Il tuo conto resta sul registro; solo la sua frase di recupero lo riporta su un dispositivo.",
             "changeProof": "{who} viene rimossa da questo dispositivo. Senza la sua frase di recupero non può tornarci."
+        },
+        "node": {
+            "title": "Nodo su questo computer",
+            "summary": "Un nodo che fai girare su questo computer può essere mostrato qui, e avviato e fermato.",
+            "detail": "Indica il servizio systemd che lo fa girare. L'app legge il resto dal comando di quel servizio: la home del nodo e le sue porte. Non cambia nulla nel nodo, e non crea né catene né chiavi.",
+            "unit": "Servizio",
+            "system": "Un servizio di sistema",
+            "user": "Un servizio di questo account",
+            "set": "Mostra questo nodo",
+            "statusLink": "Cosa sta facendo, il suo log, avvio e arresto: in Nodo",
+            "removeTitle": "Togliere questo nodo dall'app?",
+            "removeBody": "L'app smette di mostrarlo, e Nodo esce dal menu. Il nodo e il suo servizio restano come sono: in esecuzione se gira, fermo se è fermo.",
+            "removeFailed": "Non tolto: {why}",
+            "refused": {
+                "unitName": "Il nome di un servizio finisce in .service, come edet-node.service.",
+                "notFound": "systemd non conosce nessun servizio con quel nome qui. Può essere un servizio di sistema o uno di questo account: controlla quale.",
+                "notNode": "Quel servizio non fa girare un nodo: il suo comando non è edet-node malachite con delle opzioni.",
+                "noHome": "Il comando di quel servizio non indica nessun --home.",
+                "badValue": "Il comando di quel servizio ha una porta o un'altezza di blocco che non è un numero.",
+                "noClientPort": "Il comando di quel servizio non indica nessun --client-port: senza, l'app non può chiedere al nodo come sta.",
+                "home": "La home del nodo, {home}, non è una cartella che questo account può vedere.",
+                "other": "Non impostato: {why}"
+            }
         }
     },
     "support": {
@@ -985,6 +1131,7 @@
         "arbiters": "Indirizzi degli arbitri (uno per riga)",
         "badAmount": "Inserisci un importo positivo.",
         "empty": "Ancora nulla — tocca + per registrare il tuo primo acquisto.",
+        "notRead": "La tua cronologia non è ancora stata letta su questo dispositivo. Viene letta appena un nodo risponde.",
         "history": "La tua storia delle transazioni",
         "keyedExplainer": "Questo acquisto raggiunge il venditore grazie al suo invito, che il suo QR porta con sé; senza invito lascia questo dispositivo come un codice da mostrargli. In ogni caso la sua firma crea il tuo conto e registra l'acquisto in una volta sola.",
         "keyedSummary": "Comprare paga subito il venditore — e non hai ancora un conto, quindi la sua firma lo crea. La sua posizione copre questo primo acquisto fin dove arriva, e ciò che non copre è un pagherò che il venditore detiene nei tuoi confronti.",
@@ -1001,6 +1148,7 @@
         "purchase": "Registra un acquisto",
         "purchaseExplainer": "Inserisci l'indirizzo del portafoglio del venditore o scansiona il suo QR. L'acquisto è vincolante quando lo firma dalla sua app.",
         "purchaseSummary": "Comprare paga subito il venditore: dal tuo debito negativo, poi con la copertura della comunità fin dove la tua capacità la porta, poi con un pagherò che detiene il venditore.",
+        "purchaseSummaryOffline": "Comprare mentre nessun nodo risponde paga il venditore solo quando il registro ordina l'acquisto: dal tuo debito negativo, poi con la copertura della comunità, prevista solo fin dove arriva il tuo lasciapassare, poi con un pagherò che detiene il venditore.",
         "record": "Registra acquisto",
         "sellerAddress": "Indirizzo del venditore",
         "sentToSeller": "Inviato a {seller}: la sua app ora gli chiede di firmarlo. Una volta firmato, l'acquisto compare nella tua cronologia; se non riesce a vederlo, mostragli il codice conservato in Transazioni.",
@@ -1027,13 +1175,19 @@
         "historyNote": "Uno pagato per intero con ciò che il venditore deve all'acquirente e con debito negativo è una registrazione chiusa; uno che registra qualcosa è un contratto — un debito verso la comunità, o un pagherò. Una vendita che riduce un pagherò si vede sul pagherò che paga.",
         "arbUnreachable": "Impossibile cercare l'indirizzo dell'arbitro {address}: il nodo non ha risposto. Riprova tra un momento.",
         "arbUnconfirmed": "I validatori non hanno nominato l’indirizzo di arbitro {address}: solo il nodo da cui leggi lo ha fatto. Riprova tra un momento.",
-        "sellerUnconfirmed": "I validatori non hanno nominato questo venditore: solo il nodo da cui leggi lo ha fatto. Scansiona il suo codice o riprova tra un momento."
+        "sellerUnconfirmed": "I validatori non hanno nominato questo venditore: solo il nodo da cui leggi lo ha fatto. Scansiona il suo codice o riprova tra un momento.",
+        "offerBodyOffline": "Il tuo acquisto è firmato su questo dispositivo. Il venditore scansiona il codice, oppure gli invii il testo; lo verifica e firma. Chi di voi due raggiunge per primo un nodo lo invia, e il registro lo registra una volta sola. Fino ad allora il codice resta in Transazioni, e se il venditore ti mostra il suo codice firmato, inseriscilo lì.",
+        "offerOfflineMark": "Fatto senza che rispondesse alcun nodo. Previsto: {covered} coperti dalla comunità e {iou} come pagherò che devi al venditore, se arriva al registro entro il {date}; dopo, anche la parte coperta è un pagherò.",
+        "offerOfflineMarkNone": "Fatto senza che rispondesse alcun nodo. Il tuo lasciapassare non gli lascia margine: la comunità non ne copre nulla, e si prevedono {iou} come pagherò che devi al venditore.",
+        "offlineSummary": "Nessun nodo risponde, quindi questo acquisto parte come codice da mostrare al venditore.",
+        "offlineExplainer": "Così si può pagare solo un venditore che i validatori hanno nominato a questo dispositivo. La sua firma lo completa, e chi di voi due raggiunge per primo un nodo lo invia. Non indica alcun collegio arbitrale. Il tuo lasciapassare mostra al venditore fin dove la comunità copre ciò che compri dal tuo conteggio; come si prevede che venga pagato questo acquisto è qui sotto.",
+        "offerOfflineMarkNoPass": "Fatto senza che rispondesse alcun nodo e senza lasciapassare: la comunità non ne copre nulla, e si prevedono {iou} come pagherò che devi al venditore."
     },
     "txkind": {
         "arbAttest": "{arbiter} attesta {amount} sul contratto #{contract}",
         "assent": "Assenso alla proposta #{proposal}",
         "declareSeed": "Riduci la dotazione a {amount}",
-        "exit": "{member} esce dalla comunità",
+        "exit": "{member} chiede di lasciare la comunità, o la lascia finita l'attesa",
         "extend": "Proroga il contratto #{contract} al {date}",
         "listBeneficiaries": "{supporter} elenca chi riceve una quota delle sue vendite; beneficiari: {count}",
         "markExpired": "Dichiara in insolvenza il contratto #{contract}",
@@ -1045,7 +1199,7 @@
         "registerGuardians": "Registra {count} custodi (soglia {threshold}) per {member}",
         "rotateFinalize": "Finalizza la rotazione di chiavi di {member}",
         "rotateRequest": "Sposta il conto di {member} su una nuova chiave (da parte dei custodi)",
-        "rotateVeto": "Poni il veto alla rotazione di chiavi in sospeso di {member}",
+        "rotateVeto": "Poni il veto alla rotazione di chiavi in attesa di {member}",
         "sale": "{buyer} compra {amount} da {seller}; ciò che {seller} deve all'acquirente e il debito negativo dell'acquirente non pagano resta dovuto, {due}",
         "saleByYou": "Compri {amount} da {seller}; ciò che {seller} ti deve e il tuo debito negativo non pagano lo devi tu, {due}",
         "saleFromYou": "{buyer} compra {amount} da te; ciò che devi all'acquirente e il debito negativo dell'acquirente non pagano resta dovuto, {due}",
@@ -1069,7 +1223,8 @@
         "corridorMirrorForwarded": "{seller} riceve {paid} per un pagamento di {amount} unità di {partner} inoltrato da {partner} da parte di {origin}, al tasso di questa comunità; ciò che il debito negativo e la copertura del corridoio non pagano è un pagherò che gli deve, {due}",
         "corridorMirrorForwardedUnpriced": "Un pagamento di {amount} unità di {partner} inoltrato da {partner} da parte di {origin} attraverso il corridoio, pagato qui al tasso di questa comunità, che questo dispositivo non ha letto",
         "corridorSendRouted": "Invia {amount} a {chain} attraverso {via}",
-        "corridorForward": "Inoltra il pagamento n. {n} da {partner} alla comunità successiva del suo percorso"
+        "corridorForward": "Inoltra il pagamento n. {n} da {partner} alla comunità successiva del suo percorso",
+        "stay": "{member} resta nella comunità, annullando l'uscita"
     },
     "waiting": {
         "requestTitle": "In attesa di te",
@@ -1171,6 +1326,7 @@
         "paysNothingOf": "Questo non paga nulla dei {amount} che devi alla comunità, in scadenza il {date}.",
         "paysNothingOfSeveral": "Questo non paga nulla dei {amount} che devi alla comunità; il primo di questi debiti scade il {date}.",
         "balanceUnknown": "Il resto, {amount}, viene prima dal debito negativo di {buyer}, fin dove arriva; questa schermata non mostra il suo debito negativo.",
+        "balanceUnknownWhole": "{amount} viene prima dal debito negativo di {buyer}, fin dove arriva; questa schermata non mostra il suo debito negativo.",
         "balanceBuy": "{amount} dal tuo debito negativo, a partire dalla parte più recente.",
         "balanceSell": "{amount} dal debito negativo di {buyer}.",
         "noTerm": "Non ha una scadenza, quindi non registra nulla: il registro lo rifiuta a meno che ciò che il venditore deve all'acquirente e il debito negativo dell'acquirente non lo paghino per intero.",
@@ -1202,7 +1358,14 @@
         "firstDefault": "{amount} alla tua insolvenza",
         "firstDebts": "{amount} ai tuoi debiti",
         "firstOtherDebts": "{amount} agli altri tuoi debiti",
-        "firstJoin": ", "
+        "firstJoin": ", ",
+        "titleExpected": "Come si prevede che {amount} venga pagato",
+        "coveredSellExpected": "Se arriva al registro in tempo, si prevede che fino a {amount} siano coperti dalla comunità e pagati a te: da allora {buyer} li deve alla comunità, non a te.",
+        "paidInFullExpected": "Se arriva al registro in tempo, non si prevede che ti resti nulla come pagherò.",
+        "expectedNoPassBuy": "Previsto, non ancora registrato: senza lasciapassare, la comunità non ne copre nulla.",
+        "expectedNoPassSell": "Previsto, non ancora registrato: senza un lasciapassare su cui questo dispositivo possa contare, aspettati che la comunità non ne copra nulla.",
+        "expectedBuy": "Previsto, non ancora registrato. Vale se arriva al registro entro il {date}, la fine della finestra di copertura del tuo lasciapassare; dopo, anche ciò che la comunità coprirebbe è un pagherò. Gli acquisti che arrivano prima al registro, tuoi o di altri membri, possono attingere alla stessa copertura.",
+        "expectedSell": "Previsto, non ancora registrato. Si basa sul lasciapassare di {buyer}, firmato da validatori che detengono più di un terzo del potere di voto, e su ciò che hai già firmato in base a esso. Vale se arriva al registro entro il {date}; dopo, anche ciò che la comunità coprirebbe è un pagherò. Gli acquisti che arrivano prima al registro possono attingere alla stessa copertura."
     },
     "risk": {
         "noHistory": "nessuno storico ancora",
@@ -1233,7 +1396,7 @@
             "forget": "Questo rimuove un'identità da questo dispositivo.",
             "import": "Questo sostituisce una chiave custodita da questo dispositivo con quella del backup.",
             "network": "Questo cambia la rete, e la catena a cui si legano le tue firme.",
-            "exit": "Lasci la comunità: una chiave che l'ha lasciata non può rientrare come sé stessa.",
+            "exit": "Lasci la comunità per sempre: una chiave che l'ha lasciata non può rientrare come sé stessa.",
             "recovery": "Questo mette la tua dotazione dietro la rifondazione del registro sotto un nuovo insieme di validatori, e il codice non si può ritirare.",
             "policy": "Questo cambia ciò che questo dispositivo firma per te, senza chiedere, mentre l’app è aperta."
         },
@@ -1504,6 +1667,60 @@
         "guardians": {
             "term": "Custodi",
             "definition": "Membri che nomini e che insieme possono spostare il tuo conto su una nuova chiave se perdi la tua. La tua vecchia chiave può porre il veto in tempo."
+        },
+        "pass": {
+            "term": "Lasciapassare",
+            "definition": "Ciò che i validatori firmano sul tuo conto mentre un nodo risponde: fin dove può arrivare il tuo conteggio. I venditori lo leggono quando nessun nodo risponde."
+        },
+        "count": {
+            "term": "Conteggio",
+            "definition": "Totale progressivo della copertura richiesta dai tuoi acquisti fatti mentre nessun nodo rispondeva. La comunità ne copre ogni importo una volta sola."
+        },
+        "coverWindow": {
+            "term": "Finestra di copertura",
+            "definition": "Quanto a lungo dopo la lettura del suo lasciapassare un acquisto fatto mentre nessun nodo rispondeva resta coperto. Oltre, è un pagherò. Fissata per voto."
+        }
+    },
+    "cosigned": {
+        "title": "In attesa del registro",
+        "summary": "Firmati da entrambi mentre nessun nodo rispondeva.",
+        "summaryOffline": "Firmati da entrambi mentre nessun nodo rispondeva. Le date sono stime finché un nodo non risponde.",
+        "intro": "Ognuno mostra come si prevedeva che venisse pagato quando è stato firmato: coperto fin dove arriva il lasciapassare dell'acquirente se arriva al registro entro la finestra di copertura del lasciapassare, e un pagherò oltre. Chi di voi due raggiunge per primo un nodo lo invia, e il registro lo registra una volta sola; questo dispositivo lo invia da sé appena un nodo risponde, e dice come il registro lo registra. Una volta registrato, compare nel tuo storico.",
+        "buying": "Acquisto di {amount} da {name}",
+        "selling": "Vendita di {amount} a {name}",
+        "replayed": "Ha già raggiunto il registro, inviato dall'altro dispositivo: il tuo storico mostra se è stato registrato.",
+        "refusedLine": "Il registro lo ha rifiutato: {reason}",
+        "expiredLine": "Non inviato entro il {date}: se non è nel tuo storico, il registro ormai non lo registrerà.",
+        "sendBy": "Da inviare entro il {date}",
+        "dismiss": "Ignora",
+        "sold": "L'acquisto di {amount} da parte di {buyer} è nel registro: ora è nel tuo storico.",
+        "soldRefused": "Il registro ha rifiutato l'acquisto di {amount} da parte di {buyer}: {reason}",
+        "expectedBuy": "Previsto: {covered} coperti dalla comunità e {iou} come pagherò, se arriva al registro entro il {date}.",
+        "expectedBuyNone": "Previsto: nulla coperto dalla comunità, perché il tuo lasciapassare non gli lascia margine; {iou} come pagherò.",
+        "expectedSell": "Previsto: fino a {covered} coperti dalla comunità, il resto dal debito negativo di {name} o come pagherò che detieni tu, se arriva al registro entro il {date}.",
+        "expectedSellNone": "Previsto: nulla coperto dalla comunità; tutto dal debito negativo di {name} o come pagherò che detieni tu.",
+        "expectedNone": "Previsto: nulla coperto dalla comunità, perché è stato firmato senza un lasciapassare su cui contare.",
+        "sentLine": "Come lo leggeva il registro quando è stato inviato: {covered} coperti dalla comunità, {iou} come pagherò.",
+        "laterLine": "Non ancora accettato: {reason} Questo dispositivo lo invia di nuovo da sé.",
+        "sentBuy": "Il tuo acquisto di {amount} da {name} sta arrivando al registro, che, come lo legge ora, ne registra {covered} coperti dalla comunità e {iou} come pagherò che devi a {name}.",
+        "sentSell": "L'acquisto di {amount} di {name} sta arrivando al registro, che, come lo legge ora, ne registra {covered} coperti dalla comunità e {iou} come pagherò che detieni tu.",
+        "sentPaidBuy": "Gli altri {paid} sono pagati subito, prima da ciò che {name} ti deve e poi dal tuo debito negativo.",
+        "sentPaidSell": "Gli altri {paid} sono pagati subito, prima da ciò che devi a {name} e poi dal debito negativo di {name}.",
+        "lessCoveredWindow": "Quando è stato firmato, si prevedeva che {expected} fossero coperti. Arriva al registro dopo il {date}, quando è finita la finestra di copertura del lasciapassare con cui è stato firmato, e oltre quella un acquisto fatto senza che rispondesse alcun nodo è un pagherò.",
+        "lessCoveredFirst": "Quando è stato firmato, si prevedeva che {expected} fossero coperti. Acquisti arrivati prima al registro hanno attinto per primi alla stessa copertura, e ciò che hanno lasciato è il pagherò.",
+        "later": "Il registro non può ancora accettare l'acquisto di {amount} con {name}: {reason} Questo dispositivo lo invia di nuovo da sé."
+    },
+    "pass": {
+        "held": "Il tuo lasciapassare, letto il {read}, vale fino al {end}. Fino a {room} in più di ciò che compri mentre nessun nodo risponde può essere coperto.",
+        "none": {
+            "unread": "Non hai ancora un lasciapassare: questo dispositivo ne legge uno da sé mentre un nodo risponde.",
+            "ended": "Il tuo lasciapassare valeva fino al {date}, e da allora nessun nodo ha risposto per leggerne un altro.",
+            "notActive": "I validatori non danno alcun lasciapassare finché il tuo conto non è attivo.",
+            "leaving": "I validatori non danno alcun lasciapassare mentre stai lasciando la comunità; Resta, nelle Impostazioni, annulla l'uscita.",
+            "empty": "I validatori non danno alcun lasciapassare finché il tuo conto non contiene nulla e attende di essere ritirato; un acquisto o una vendita fatti mentre un nodo risponde lo mantengono.",
+            "rotation": "I validatori non danno alcun lasciapassare finché c'è una rotazione di chiavi in attesa per il tuo conto.",
+            "keys": "I validatori non possono indicare in un lasciapassare le chiavi con cui firma il tuo conto.",
+            "unanswered": "L'ultima volta che questo dispositivo ha chiesto, troppo pochi validatori hanno risposto con lo stesso lasciapassare; chiede di nuovo mentre un nodo risponde."
         }
     }
 }

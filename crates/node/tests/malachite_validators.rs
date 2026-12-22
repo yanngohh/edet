@@ -29,8 +29,8 @@ use edet_state::types::ProposalKind;
 
 mod common;
 use common::{
-    await_epoch_settled, await_health, await_height, heights, node_log, run_cli, run_cli_out, scratch, spawn_with,
-    Budget, Cluster,
+    await_epoch_settled, await_health, await_height, height_at, heights, node_log, run_cli, run_cli_out, scratch,
+    spawn_with, Budget, Cluster, Patience,
 };
 
 const CHAIN_ID: &str = "edet-validators-test";
@@ -185,7 +185,7 @@ async fn commit(client: &reqwest::Client, port: u16, epoch: u64, nonce: u64, tx:
         .await
         .expect("POST /tx returned non-JSON");
     assert_eq!(queued["queued"].as_bool(), Some(true), "the ingress refused {what}: {queued}");
-    let start = std::time::Instant::now();
+    let mut patience = Patience::within(90);
     loop {
         // As founder 0, a validator: an outcome is told to the ones who signed
         // it and to validators (`views::tx_outcome`).
@@ -195,7 +195,9 @@ async fn commit(client: &reqwest::Client, port: u16, epoch: u64, nonce: u64, tx:
             Some("rejected") => panic!("{what} was refused at commit: {v}"),
             _ => {}
         }
-        assert!(start.elapsed() < Duration::from_secs(90), "{what} never committed");
+        if let Some(why) = patience.spent(&[height_at(client, port).await]) {
+            panic!("{what} never committed: {why}");
+        }
         tokio::time::sleep(Duration::from_millis(150)).await;
     }
 }
@@ -276,8 +278,8 @@ async fn a_validator_seated_by_governance_boots_and_its_vote_counts() {
         })
         .collect();
     let client = common::client();
-    await_health(&client, &[CLIENT], Duration::from_secs(90)).await;
-    let epoch = await_epoch_settled(&client, CLIENT, Duration::from_secs(120)).await;
+    await_health(&client, &[CLIENT]).await;
+    let epoch = await_epoch_settled(&client, CLIENT).await;
 
     let newcomer_key = unhex32(&consensus_hex[4]).expect("64 hex");
     commit(
@@ -358,6 +360,10 @@ async fn a_validator_seated_by_governance_boots_and_its_vote_counts() {
 ///
 /// A node signing with the key it booted with has every one of those votes
 /// dropped, and the chain stalls (measured: at height 13, 45 s of nothing).
+///
+/// Mutation that bites: a commit that publishes no key to the ring
+/// (`Running::on_decided`, `KeyRing::publish`), stalled after the rotation;
+/// a start that publishes none, stalled after the restart.
 #[tokio::test]
 async fn a_rotated_consensus_key_keeps_its_validator_voting() {
     const BASE: u16 = 28110;
@@ -380,8 +386,8 @@ async fn a_rotated_consensus_key_keeps_its_validator_voting() {
     };
     let mut nodes: Vec<Option<Cluster>> = (0..4).map(|i| Some(spawn(i))).collect();
     let client = common::client();
-    await_health(&client, &[CLIENT], Duration::from_secs(90)).await;
-    let epoch = await_epoch_settled(&client, CLIENT, Duration::from_secs(120)).await;
+    await_health(&client, &[CLIENT]).await;
+    let epoch = await_epoch_settled(&client, CLIENT).await;
 
     // Staged under the running node, as an operator would: no restart.
     let staged = home.join("3").join("config").join("next_validator_key.json");

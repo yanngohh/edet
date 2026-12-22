@@ -20,7 +20,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 mod common;
-use common::{await_height, bin, node_log, run_cli_env, scratch, spawn_with, Budget};
+use common::{await_height, bin, node_log, run_cli_env, scratch, spawn_with, Budget, HANG};
 
 const CONSENSUS: u16 = 28650;
 const METRICS: u16 = 29950;
@@ -69,7 +69,7 @@ fn listeners(port: u16) -> Vec<String> {
 }
 
 /// `edet-node` with `args`, which must exit non-zero on its own: what it said
-/// on stderr. A node that boots instead is killed after a minute and the test
+/// on stderr. A node that boots instead is killed in the end and the test
 /// fails, rather than waiting on it for ever.
 fn run_cli_refused(args: &[&str]) -> String {
     let mut child = std::process::Command::new(bin())
@@ -78,7 +78,7 @@ fn run_cli_refused(args: &[&str]) -> String {
         .stderr(std::process::Stdio::piped())
         .spawn()
         .expect("spawn edet-node");
-    let until = Instant::now() + Duration::from_secs(60);
+    let until = Instant::now() + HANG;
     loop {
         match child.try_wait().expect("wait") {
             Some(status) => {
@@ -97,12 +97,12 @@ fn run_cli_refused(args: &[&str]) -> String {
     }
 }
 
-fn await_page(port: u16, budget: Duration) -> (String, String) {
-    let until = Instant::now() + budget;
+fn await_page(port: u16) -> (String, String) {
+    let until = Instant::now() + HANG;
     loop {
         match get(port, "/metrics") {
             Ok(page) => return page,
-            Err(e) if Instant::now() > until => panic!("nothing answered on 127.0.0.1:{port} within {budget:?}: {e}"),
+            Err(e) if Instant::now() > until => panic!("nothing answered on 127.0.0.1:{port} within {HANG:?}: {e}"),
             Err(_) => std::thread::sleep(Duration::from_millis(200)),
         }
     }
@@ -127,7 +127,7 @@ fn metrics_answer_on_loopback_when_asked_for() {
     let home = testnet("malachite-metrics", CONSENSUS, METRICS);
     let node = spawn_with(&home, &[0], |_| vec!["--metrics".to_string()]);
     await_height(&home, &[0], 3, Budget::within(120)).unwrap_or_else(|why| panic!("one validator commits: {why}"));
-    let (status, body) = await_page(METRICS, Duration::from_secs(20));
+    let (status, body) = await_page(METRICS);
     assert!(status.contains("200"), "the page answers: {status}\n{}", node_log(&home, 0));
     for gauge in [
         "malachitebft_core_consensus_height",
@@ -302,7 +302,7 @@ fn the_page_names_memory_tables_and_the_bytes_the_store_writes_and_they_rise() {
     );
     await_height(&home, &[0], 3, Budget::within(120)).unwrap_or_else(|why| panic!("one validator commits: {why}"));
     let scrape = |what: &str| -> String {
-        let (status, body) = await_page(METRICS_NEW, Duration::from_secs(20));
+        let (status, body) = await_page(METRICS_NEW);
         assert!(status.contains("200"), "{what}: the page answers: {status}");
         body
     };
@@ -327,12 +327,13 @@ fn the_page_names_memory_tables_and_the_bytes_the_store_writes_and_they_rise() {
             "the page serves the bytes written to {file}:\n{second}"
         );
     }
+    let linux = cfg!(target_os = "linux");
     match family_value(&second, "edet_process_resident_bytes", None) {
         Some(resident) => {
-            assert!(cfg!(target_os = "linux"), "a resident set is served only where /proc/self/statm is read");
+            assert!(linux, "a resident set is served only where /proc/self/statm is read");
             assert!(resident > 0, "a running node has a resident set: {resident}");
         }
-        None => assert!(!cfg!(target_os = "linux"), "Linux serves the resident set:\n{second}"),
+        None => assert!(!linux, "Linux serves the resident set:\n{second}"),
     }
     let glibc = cfg!(all(target_os = "linux", target_env = "gnu"));
     match family_value(&second, "edet_process_malloc_arenas", None) {
@@ -374,9 +375,9 @@ fn the_page_names_memory_tables_and_the_bytes_the_store_writes_and_they_rise() {
     // A compaction has run once the log is past its margin and a quarter of it
     // is dead, and its copies are counted.
     let mut page = second;
-    let until = Instant::now() + Duration::from_secs(90);
+    let until = Instant::now() + HANG;
     while written(&page, "compact") == 0 {
-        assert!(Instant::now() < until, "no compaction was counted in ninety seconds:\n{page}");
+        assert!(Instant::now() < until, "no compaction was counted:\n{page}");
         std::thread::sleep(Duration::from_millis(500));
         page = scrape("waiting for a compaction");
     }
@@ -384,9 +385,9 @@ fn the_page_names_memory_tables_and_the_bytes_the_store_writes_and_they_rise() {
     // absent off glibc.
     let trims = |page: &str| family_value(page, "edet_process_malloc_trims_total", None);
     if glibc {
-        let until = Instant::now() + Duration::from_secs(60);
+        let until = Instant::now() + HANG;
         while trims(&page).unwrap_or(0) < 2 {
-            assert!(Instant::now() < until, "no two malloc trims were counted in sixty seconds:\n{page}");
+            assert!(Instant::now() < until, "no two malloc trims were counted:\n{page}");
             std::thread::sleep(Duration::from_millis(200));
             page = scrape("waiting for a trim");
         }

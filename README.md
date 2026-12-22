@@ -1,4 +1,4 @@
-# edet v0.8.1
+# edet v0.8.3
 
 Mutual credit for communities of mutual producers. A member's debt is one
 signed number: above zero what it owes, below zero a *negative debt*, what the
@@ -37,7 +37,9 @@ admission or creation transition. A row is seated by the first bonded trade that
 names its key, priced like every other row; a key that has done nothing is worth
 zero. An account's address is bound to its ledger and fixed when the row is
 seated: a guardian rotation keeps it, and a key the rotation retires stays the
-account's, signing nothing and never seated again. The same key on another
+account's, never seated again and signing nothing but the buyer's side of a
+purchase a seller took offline on a pass read before the rotation was asked
+for. The same key on another
 ledger is another account there.
 
 **A seed member is a member who has declared a seed**: the credit it stands
@@ -58,14 +60,17 @@ A seed member that leaves levy debt unpaid three terms past its date votes with
 what that debt leaves of its seed, and one that signs nothing for twelve terms
 votes with nothing until it signs again. An act that carries only because such
 votes lapsed waits three terms before it takes effect, and needs the assent of
-a seed member that still votes. A governed constant moves one step an
-enactment inside its safe range.
+a seed member that still votes. A governed constant moves only inside its
+safe range, and the horizon, the window, the decay, the bond, seat and
+stake fractions and the cover window one step an enactment.
 
 **A purchase pays the seller at once.** In one order: the IOUs the seller owes
 the buyer net; then the buyer's negative debt, newest first; then cover, as far
-as the buyer's capacity carries: its debt to the community grows by exactly the
-cover, paid to the seller whole in new negative debt; the rest is
-an IOU the seller holds, its own risk and its own consent. What the seller
+as the buyer's capacity carries (made with no node answering, within the
+stretch of its count the purchase signs): its debt to the community grows by
+exactly the cover, paid to the seller
+whole in new negative debt; the rest is an IOU the seller holds, its own risk
+and its own consent. What the seller
 receives pays the seller's own debts, earliest due first. The negative debts,
 with the reserve, always equal what is owed to the community, audited after
 every transition, so there is no issuer.
@@ -97,7 +102,8 @@ pays it back first, clearing the room the leg held as it pays, and a seed member
 nobody buys from gives nothing back. The
 term is the community's minimum maturity, chosen at its founding (`genesis init
 --term`, 30 if unnamed); how many terms ahead a part is stamped is governed,
-one to four. An active member holding a negative debt cannot exit until it
+one to four. A member leaves in two acts, the second at least 31 epochs after
+the first. An active member holding a negative debt cannot leave until it
 spends it; a suspended one, which may not spend it, leaves by giving it up to
 the reserve.
 
@@ -107,11 +113,11 @@ fraction of what the payer may confer, a peak rather than a sum, so a wash loop 
 earns none of it. A seller seats its newcomers on the reach of the members who
 owe it instead.
 
-**Within capacity a purchase is covered**: it reserves flow along the path it
-used, and on default the seed members whose seed carried it step in and hold
-the defaulter's debt. Beyond capacity a seller may still sell on an IOU, which
-reserves nothing and the seller bears alone; one purchase carries both, and
-payments release the cover first. A newcomer joins most simply by selling to a
+**Within capacity a purchase is covered**: it reserves flow along the path it used, and on default the seed
+members whose seed carried it step in and hold the defaulter's debt. Beyond
+capacity a seller may still sell on an IOU, which reserves nothing and the
+seller bears alone; one purchase carries both, and payments release the cover
+first. A newcomer joins most simply by selling to a
 member, which pays it as any seller is paid, from its negative debt and then its
 cover, so the newcomer holds an IOU only for the rest, and the row takes a seat
 of the member's reach; and that member stands behind the newcomer's first
@@ -122,10 +128,27 @@ unpaid is that member's loss, owed two terms after the default, so a member
 should stand behind no more than two terms of its own sales, which the wallet
 shows beside the guarantee.
 
+**A purchase is still made with no node answering.** A validator signs the
+buyer a pass a seller checks offline, which the ledger never reads; the
+purchase names no panel, and signs a stretch of its buyer's count, the running
+total of the cover it has promised offline. The count orders a member's
+offline promises among themselves: such a purchase draws no more cover than
+its stretch leaves free, nor any the buyer's earlier offline promises not yet
+ordered may still need, so the seller promised first keeps the cover whichever
+purchase reaches the ledger first. It is covered only inside a cover window,
+seven epochs from its pass at genesis and governed; past it, it is booked as an
+IOU with no cover, and what its pass promised is released with no act by
+anyone. A purchase made with a node answering signs no count and draws cover
+first come, as between members: a buyer, or its own other device, may spend
+online the cover an offline seller expected, and that seller holds an IOU.
+Nobody is sanctioned for it, nor for two overlapping stretches, so a wallet
+restored from its phrase needs no wait; suspension is the community's vote
+alone.
+
 **The seed's cover has a term.** A purchase is covered only at a term inside
 the cover horizon, a year at genesis and governed; past it, it is an IOU. A debt
 to the community is never extended, nor a carried one; an IOU is, by both
-parties.
+parties, while neither has left.
 
 **Support is directed proceeds.** A supporter lists beneficiaries with a share
 each of what its sales bring in, paid after its own debts due within a third of
@@ -222,10 +245,10 @@ whole build answers (`just cost`).
 |---|---|
 | `paper/` | **The specification**: model, security argument, genesis and seed-sizing guidance, implementation, verification. LaTeX and the built PDF; constants generated from the kernel, swarm figures from the swarm commands |
 | `crates/kernel` | The deterministic economic kernel: integer max-flow capacity, reservation and release, decay, the advisory risk score, the genesis constants. Pure functions |
-| `crates/state` | The state machine: twenty-three transitions, the medium, the reserve and the levy, six invariants audited after every committed block and a seventh, determinism, held by the state root, named error codes, the Merkle state root with inclusion proofs. Engine-agnostic: `apply(state, tx, signers, time)` |
+| `crates/state` | The state machine: twenty-four transitions, the medium, the reserve and the levy, six invariants audited after every committed block and a seventh, determinism, held by the state root, named error codes, the Merkle state root with inclusion proofs. Engine-agnostic: `apply(state, tx, signers, time)` |
 | `crates/node` | Blocks and their codec, the durable store (WAL + snapshots), the mempool, deterministic replicas; the client HTTP API and sealed per-viewer reads behind `--features serve`; the corridor service (`src/corridor/`) and the route view; the embedded Malachite engine behind `--features malachite` |
-| `ui/wallet` | Svelte + SMUI wallet (purchases, support, governance, requests, the network's status, onboarding, one word per concept in an alphabetical, searchable glossary; i18n ×6; BIP39 phrase and encrypted vault). It computes the digest it signs, believes a figure only when validators holding more than a third of the power signed it, and refuses to sign without a declared chain id. The acceptance rule signs while the app runs, in front or in background mode |
-| `src-tauri/` | Tauri v2 desktop and mobile client: a signing wallet, not a validator. The Rust half holds the vault's device key in the OS keychain (Android Keystore), asks the screen lock before an act that outlives the session, and keeps the WebView alive when the member looks elsewhere (a tray on the desktop, a foreground service and a re-resumed WebView on Android, `edet-background`) |
+| `ui/wallet` | Svelte + SMUI wallet (purchases, support, governance, requests, the network's status, on a Linux desktop the node run on that computer, onboarding, one word per concept in an alphabetical, searchable glossary; i18n ×6; BIP39 phrase and encrypted vault). It computes the digest it signs, believes a figure only when validators holding more than a third of the power signed it, and refuses to sign without a declared chain id. The acceptance rule signs while the app runs, in front or in background mode |
+| `src-tauri/` | Tauri v2 desktop and mobile client: a signing wallet, not a validator. On a Linux desktop it watches a node run there as a systemd service, and starts and stops that service (`node_host.rs`): the node stays a program of its own, and the client links none of it. The Rust half holds the vault's device key in the OS keychain (Android Keystore), asks the screen lock before an act that outlives the session, and keeps the WebView alive when the member looks elsewhere (a tray on the desktop, a foreground service and a re-resumed WebView on Android, `edet-background`) |
 | `crates/swarm` | **The strategy swarm**: archetypes over the real transition function, judged by the real audit after every transition; `corpus.json` pins the scenes. The state suite's fixtures and the node's block replay run through it, and so does the adversarial generator of the commit path, which the state fuzz draws from a seed and `fuzz/` from a fuzzer's bytes |
 | `crates/civitas` | **A community of model-driven people** over the same transition function: one model session per person, seeing only what a wallet sees. A run writes a tape that `replay` re-derives with no model call. Run by hand, never by `ci` |
 | `ui/player` | Svelte reader for an indexed civitas run |
@@ -254,14 +277,15 @@ just android-install            # install it; refuses an APK older than the sour
 just android-run                # build, install, start a node, follow the device log
 just dev                        # N local nodes + wallets on the real engine
 just engine-test                # the engine's integration tests (real processes, real gossip)
-nix develop                     # the reproducible toolchain (Rust 1.90 + python)
+nix develop                     # the reproducible toolchain (Rust 1.100 + python)
 ```
 
 `just ci` runs `fmt-check · paper-constants-check · paper-figures-check · seed-table-check ·
 proof-fixture-check · tx-digest-check · attest-fixture-check · view-shape-check ·
 rulebook-check · vocabulary-check · toolchain-check · clippy · test · fuzz-corpus · engine-check ·
 engine-test · sim · swarm · arm-pins · ui-check · ui-test · e2e · tauri-deps · tauri-check · audit`, and
-GitHub Actions runs `just ci` and nothing else. **Read its exit code** (`set -o
+GitHub Actions runs the same list and nothing else, as four jobs side by side
+(`just ci-checks`, `ci-engine-1`, `ci-engine-2`, `ci-rest`). **Read its exit code** (`set -o
 pipefail`). `audit` queries a live advisory registry and fails on any known
 vulnerability in the node's, the client's or the fuzzer's lockfile, none
 ignored; it exits 2 when a checker could not run.
@@ -320,11 +344,12 @@ and closes one that sends no request in 10 seconds (on HTTP/1 also between
 requests, so a quiet keep-alive connection goes at 10, and the idle bound of 60
 only outlasts that when set above it), and answers 408 to a request not finished
 in 30 or a body that stops for 10.
-Dry runs and cold capacity pages run under a node-wide permit
-(`--dry-run-permits`), and a request past it is answered 429.
+Dry runs, cold capacity pages and a member detail's graph searches run under a
+node-wide permit (`--dry-run-permits`), and a request past it is answered 429.
 
 **A validator that is down and comes back** rejoins from a peer while its WAL
-is inside every peer's prune margin (one day of blocks by default); below it,
+is inside every peer's prune margin (86,400 blocks by default: about a day on
+an idle chain, less on a busy one); below it,
 `export-snapshot` on a healthy node and `import-snapshot` here, verified
 against the validator set named inside the imported state. One that cannot
 take a height the others locked while it was away, and cannot read the polka
@@ -337,7 +362,7 @@ head past the height it was deciding, and takes that height by sync (section
 4).
 
 **Upgrading a federation.** Every home is stamped with the protocol the build
-speaks (this tree speaks protocol 24, served on `/network` as `protocol`), and
+speaks (this tree speaks protocol 26, served on `/network` as `protocol`), and
 a build refuses a home stamped otherwise. The operators agree a height, every
 validator restarts with `--halt-at H`, each runs `edet-node malachite upgrade
 --home DIR` with the new build, and the set starts again at H+1. That is the
@@ -346,12 +371,18 @@ converts the halted home's snapshot: read with the types of the shape that
 wrote it, converted, audited and written over, the one it held kept beside it
 for the build before; the chain keeps its id, its history and its corridors,
 and every validator prints the same commitment at the halt for the operators
-to compare. The shape this tree reads is stamp 20's, a change from 17 (a seat
-records who stands behind its row's first purchase), which was a change from 16
-(the governed constants are hashed in the ledger leaf of the root, and a ninth
-entered them), so a ledger founded under any stamp from 16 to 23 crosses to 24
-by `upgrade` (21 to 24 keep the shape of 20); one founded below 16 is re-founded. A corridor reads only a partner on its own
-stamp, so it is down from one side's move to a stamp until the other's.
+to compare. The shape this tree reads is stamp 25's, a change from 20 (a member
+keeps its count, the epoch it was suspended in and an exit pending, and a tenth
+and an eleventh governed constant, the pass life and the cover window, entered
+them), which was a change from 17 (a
+seat records who stands behind its row's first purchase), itself a change from
+16 (the governed constants are hashed in the ledger leaf of the root, and a
+ninth entered them), so a ledger founded under any stamp from 16 to 24 crosses
+to 25 by `upgrade`; one founded below 16 is re-founded. A purchase
+signed for 24 does not verify under 25, where it carries its offline terms,
+none or some: what waits signed across the halt is refused and signed again.
+A corridor reads only a partner on its own stamp, so it is down from one side's
+move to a stamp until the other's.
 `doc/runbook.md` walks it.
 
 **Re-founding a federation that lost a third of its power for good.**

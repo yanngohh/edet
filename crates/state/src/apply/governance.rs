@@ -174,21 +174,25 @@ fn decay_step_holds(state: &State, value: f64) -> bool {
 }
 
 /// Would a `CoverHorizon`, a `BondFraction`, a `SeatFraction`, a
-/// `StakeFraction` or a `FadeTerms` of `value` stay within one step of the
-/// value in force — a factor of `k::DIAL_STEP_FACTOR` either way for the
-/// first four, at most
+/// `StakeFraction`, a `CoverWindow` or a `FadeTerms` of `value` stay within
+/// one step of the value in force — a factor of `k::DIAL_STEP_FACTOR` either
+/// way for the first five, at most
 /// `k::FADE_TERMS_STEP` terms for the window? `RiskK` moves freely because
 /// it is advisory, read by no consensus rule, and `SeedRate` because it is
 /// itself the bound on compounding, every amendment it admits carried by two
-/// thirds of the seed. `SealAmounts` is a switch, carried at two thirds
-/// instead (`adoption_threshold`). `StakeDecay` steps on its own code
+/// thirds of the seed. `PassLife` moves freely inside its range, one to
+/// `k::MAX_PASS_LIFE_EPOCHS` epochs: a pass states its own end, so a vote
+/// reaches only passes issued after it, and no rule of the ledger reads the
+/// dial. `SealAmounts` is a switch, carried at two thirds instead
+/// (`adoption_threshold`). `StakeDecay` steps on its own code
 /// (`decay_step_holds`).
 ///
 /// **Each of these reaches every member from the block that enacts it**: the
 /// horizon dates every purchase's cover, the bond prices every write, the
-/// seat unit every row a sponsor can bring in, the window every listing's
-/// next part. Moved to the end of its range in one vote, a dial is a freeze
-/// enacted as a parameter — a horizon cut from a year to a month leaves
+/// seat unit every row a sponsor can bring in, the cover window every offline
+/// purchase in flight, the fade window every listing's next part. Moved to
+/// the end of its range in one vote, a dial is a freeze enacted as a
+/// parameter — a horizon cut from a year to a month leaves
 /// every producer's season to the seller's own signature — while the
 /// cooldown keeps the vote moving it back closed for a season. One step an
 /// enactment keeps every value a dial passes through one the next vote can
@@ -213,6 +217,7 @@ fn dial_step_holds(state: &State, key: ParamKey, value: f64) -> bool {
         ParamKey::BondFraction => within_factor(clamp(p.bond_fraction, lo, hi)),
         ParamKey::SeatFraction => within_factor(clamp(p.seat_fraction, lo, hi)),
         ParamKey::StakeFraction => within_factor(clamp(p.stake_fraction, lo, hi)),
+        ParamKey::CoverWindow => within_factor(clamp(p.cover_window, lo, hi)),
         ParamKey::FadeTerms => (value - clamp(p.fade_terms, lo, hi)).abs() <= k::FADE_TERMS_STEP * margin,
         _ => true,
     }
@@ -765,9 +770,15 @@ pub(super) fn enact(state: &mut State, proposal_id: ProposalId) -> Res<()> {
             state.params.last_redenom_epoch = Some(state.epoch);
         }
         ProposalKind::Suspend { member: target } => {
+            let epoch = state.epoch;
             let mm = member_mut(state, target)?;
             if matches!(mm.status, MemberStatus::Active) {
                 mm.status = MemberStatus::Suspended;
+                // The epoch a purchase it signed offline is read against
+                // (`sale::count::suspended_after_pass`): one under a pass
+                // read since is refused, one under an older pass booked as
+                // an IOU with no cover.
+                mm.suspended_at = Some(epoch);
             }
             state.validators.remove(&target);
         }
@@ -778,6 +789,7 @@ pub(super) fn enact(state: &mut State, proposal_id: ProposalId) -> Res<()> {
                 // `Active` is the resting state of every account that has not
                 // been suspended or left. There is no ladder to return to.
                 mm.status = MemberStatus::Active;
+                mm.suspended_at = None;
                 // Its silence clock stood still under the sanction
                 // (`State::vote_lapses_at`) and restarts here, not at the
                 // signature before the suspension.

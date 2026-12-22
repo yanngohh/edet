@@ -47,7 +47,10 @@
         "maxTermDays": "Signed for you when due within (days)",
         "maxTermEpochs": "Signed for you when due within (epochs)",
         "maxTermSummary": "A request due later waits for you, however it is covered.",
-        "maxTermNote": "The buyer chooses the due date, and what the community covers pays you at once whatever it is. But a distant due date locks the community's cover until then, so the rule signs one due within {terms} of the community's terms unless you choose otherwise, from {min} to {max}, and leaves a later one for you to read."
+        "maxTermNote": "The buyer chooses the due date, and what the community covers pays you at once whatever it is. But a distant due date locks the community's cover until then, so the rule signs one due within {terms} of the community's terms unless you choose otherwise, from {min} to {max}, and leaves a later one for you to read.",
+        "offlineMax": "Accept from one buyer while offline, at most",
+        "offlineMaxSummary": "While no node answers, one buyer’s purchases waiting on this device stay within this. Left empty, there is no ceiling.",
+        "offlineMaxNote": "While no node answers, the community covers a purchase you sign as far as the buyer's pass reaches, if it reaches the ledger within the pass's cover window; the rest is an IOU you hold alone, and the card shows how it is expected to be paid before you sign. Left empty, nothing here limits what you sign while no node answers; a figure you set applies to every buyer."
     },
     "background": {
         "serviceTitle": "Acceptance rule on",
@@ -81,14 +84,14 @@
         "recheckUse": "Re-check",
         "unreachable": "This address could not be looked up: the node did not answer. Try again in a moment.",
         "unconfirmed": "This address could not be looked up: the validators have not vouched for the node’s answer. Try again in a moment.",
-        "pastList": "This address could not be looked up: without an account, this device reads only the first members of the ledger, and it is not among them."
+        "pastList": "This address could not be looked up: without an account, this device reads only the first members of the ledger, and it is not among them.",
+        "offline": "No node is answering, and the validators have not named this address to this device, so you cannot trade with it until a node answers."
     },
     "app": {
         "browsing": {
             "cta": "Set one up",
             "note": "You are looking around. Trading needs an identity on this device."
         },
-        "connectionLost": "Cannot reach the node. Retrying…",
         "name": "edet",
         "navigation": "Navigation",
         "sections": {
@@ -102,7 +105,8 @@
             "5": "Support Circle",
             "8": "Governance",
             "12": "Network",
-            "13": "Help"
+            "13": "Help",
+            "14": "Node"
         },
         "skipToContent": "Skip to content",
         "toggleNav": "Toggle navigation",
@@ -115,7 +119,9 @@
         "resetVault": "Restore from my recovery phrase",
         "resetConfirm": "Discard it and restore from my phrase",
         "resetConfirmBody": "Starting over discards the vault on this device for good, with every identity sealed in it. Your recovery phrase brings an identity back; an identity you hold no phrase or backup file for does not come back.",
-        "protocol": "protocol {n}"
+        "protocol": "protocol {n}",
+        "offline": "Offline: no node is answering. Retrying…",
+        "offlineAsOf": "Offline: no node is answering. What you see was read on {time}. Retrying…"
     },
     "bond": {
         "reserves": "Sets aside {amount} of your standing or the negative debt you hold until {date}.",
@@ -232,12 +238,13 @@
         "latest": "The latest is {date}.",
         "needsSignature": "{name} signs it too, from their own device. Until they do, the due date stays as it is.",
         "send": "Send for signature",
-        "gone": "This contract can no longer be extended."
+        "gone": "This contract can no longer be extended.",
+        "left": "{name} has left the community: what you pay on this IOU goes to the reserve now, and nobody who would lose by a later date is left to agree to one."
     },
     "errors": {
         "ET-ADM-002": "One of the keys is already registered to a member.",
         "ET-ADM-003": "That key list is not usable: it is empty, longer than one account may hold, or names a key that is not a valid key.",
-        "ET-ADM-005": "A key the account retired signs nothing.",
+        "ET-ADM-005": "A key the account retired signs nothing — except the key its last key rotation retired, as the buyer of a purchase made with no node answering under a pass read no later than the day that rotation was asked for.",
         "ET-ADM-006": "That proof does not match the key. A validator key is registered with its own signature over this ledger and your address, which only the server that holds the key can make.",
         "ET-ARB-001": "This contract has no arbitration panel.",
         "ET-ARB-002": "You are not on this contract's panel.",
@@ -253,6 +260,8 @@
         "ET-BND-006": "You have brought in as many newcomers as your standing carries. Bringing somebody in sets a small part of your standing aside for as long as their account exists, and unlike a bond it does not come back the next day. More standing opens more; negative debt you hold brings nobody in.",
         "ET-CAS-001": "Each share must be above 0% and at most 100%, the shares together at most 100%, and you cannot list yourself.",
         "ET-CAS-003": "Too many beneficiaries (max 64).",
+        "ET-CNT-001": "This names a span of your count no purchase can claim: it runs backwards, is longer than the purchase, or reaches past the highest count the ledger keeps.",
+        "ET-CNT-004": "This purchase signed offline cannot be booked: the account reading it was signed under is later than the ledger's day, or it was carried longer than a purchase made offline may be, or it names no due date, or one sooner or later than a debt may run to, or it names arbiters (a purchase made with no node answering names no panel), or a party has no account yet — a first purchase is never made offline.",
         "ET-CTR-001": "Unknown contract.",
         "ET-CTR-002": "The contract is not in a state that allows this.",
         "ET-CTR-004": "Invalid amount.",
@@ -305,6 +314,8 @@
         "signingSeller": "The validators have not named this seller: only the node you read from has. Nothing was signed. Try again in a moment, or scan their code again.",
         "ET-LIF-003": "You still hold a negative debt. Spend it before you leave.",
         "ET-LIF-004": "An arbitration panel on one of your purchases or sales is still open. You can leave once its window has closed.",
+        "ET-LIF-005": "You asked to leave, and the wait is not over yet: you can leave once it has run, so that every purchase signed against your account reaches the ledger first.",
+        "ET-LIF-006": "You have not asked to leave, so there is nothing to call off.",
         "ET-GOV-009": "Only the member who proposed it can withdraw a proposal.",
         "ET-GOV-010": "The stake decay moves one step at a time: propose a ratio within a step of the one in force, so each value it passes through can still be voted back.",
         "ET-GOV-012": "The cover horizon, the bond fraction, the seat fraction and the stake fraction move at most a factor of two at a time, and the window one term: propose a value within a step of the one in force, so each value it passes through can still be voted back.",
@@ -334,7 +345,9 @@
         "ET-COR-014": "The corridor's rate moved after this payment was signed, so it was not booked: a payment pays only the figure its signature consented to. Sign it again at the rate in force when it is offered.",
         "ET-COR-015": "That payment goes on to a community this one does not forward to: no corridor to it is open here, or forwarding to it is off. It is refused after its wait and refunded to its sender.",
         "ET-COR-016": "That route cannot stand: it names more than three communities, one of them twice, this community or the corridor's partner, or a chain id that is not one.",
-        "ET-COR-017": "The other community's validator set was recorded too long ago to be trusted: it counts for 90 days from the day it was recorded or last read again, and nothing it attests applies after that. It is read again by an update of the set, or pointed anew by a vote."
+        "ET-COR-017": "The other community's validator set was recorded too long ago to be trusted: it counts for 90 days from the day it was recorded or last read again, and nothing it attests applies after that. It is read again by an update of the set, or pointed anew by a vote.",
+        "signingUnread": "This device has not read this network yet, so it cannot sign while no node answers. Nothing was signed. Connect to a node once, then try again.",
+        "signingStale": "This device last read the ledger on {date}, so a purchase signed now would have too little time left to reach it. Nothing was signed. Connect to a node once, then try again."
     },
     "governance": {
         "assent": "Assent",
@@ -469,6 +482,7 @@
         "ruleOnNoCap": "Acceptance rule: “{cap}” is 0, so no purchase is signed for you; one that would leave you an IOU is declined if the buyer scores at or above {reject}% risk, and the rest waits for you.",
         "unknownMember": "This member does not exist on the ledger (anymore).",
         "unreadMember": "Your account could not be read from this node just now; it is read again at the next poll.",
+        "notReadOffline": "Your account has not been read on this device yet. It is read as soon as a node answers.",
         "validator": "validator",
         "bondSpentSummary": "You have used every free action for today.",
         "bondForfeitSummary": "You have used up your free actions for {epochs} days running.",
@@ -496,7 +510,7 @@
         "leviedHeading": "Owed back to you"
     },
     "offers": {
-        "intro": "Their purchase arrives here when they scanned your QR, or as a code they show you. It is already signed; your signature creates their account and records the purchase at once.",
+        "intro": "Their purchase arrives here when they scanned your QR, or as a code they show you. It is already signed; your signature records the purchase, and creates their account if they have none. Signed while no node answers, it waits on this device and is sent once one does; it names no arbitration panel, and the community covers it as far as the buyer's pass reaches only if it reaches the ledger within the pass's cover window: past that, it is an IOU you hold.",
         "openLineSent": "Buying {amount} from {seller} — sent to their app, valid until {date}",
         "scan": "Scan a buyer’s code",
         "pasteLabel": "Buyer’s code",
@@ -515,7 +529,7 @@
         "signed": "{seller} signed your purchase of {amount}: it is in your history now.",
         "refused": "{seller} signed your purchase of {amount}, but the ledger refused it: {reason}",
         "openTitle": "Codes you have shown",
-        "openIntro": "One sent to their app needs nothing more; show the code only if they cannot see it. Once they sign, the trade appears in your history.",
+        "openIntro": "One sent to their app needs nothing more; show the code only if they cannot see it. Once they sign it and it reaches the ledger, the trade appears in your history. If they show you their signed code back, take it in below.",
         "openLine": "Buying {amount} from {seller} — valid until {date}",
         "showCode": "Show code",
         "hideCode": "Hide code",
@@ -523,11 +537,37 @@
         "forget": "Forget",
         "forgetNote": "A seller who already has the code can complete it until it expires.",
         "forgetSummary": "Forgetting removes it from this device only.",
-        "introSummary": "A buyer with no account yet may show you a code: take it in here.",
+        "introSummary": "A buyer with no account yet, or any buyer while no node answers, may show you a code: take it in here.",
         "newAccountSummary": "This trade creates their account. Your standing covers it as far as it reaches; the rest is an IOU you hold alone.",
         "openSummary": "Purchases you signed that wait for the seller.",
         "noSeat": "Your standing can bring in no newcomer right now, so this purchase cannot open their account. Take cash for it today, or try again once your standing has grown, or once a customer who owes you has standing.",
-        "noSeatHeadroom": "This purchase cannot open their account today: opening one also sets a small part of your standing aside, and none of it is free yet. Selling pays down what you owe and frees it; until then, take cash for it."
+        "noSeatHeadroom": "This purchase cannot open their account today: opening one also sets a small part of your standing aside, and none of it is free yet. Selling pays down what you owe and frees it; until then, take cash for it.",
+        "offlineUnnamed": "No node is answering, and this buyer shows no pass this device can count on and is not an account the validators named to it, so it cannot be signed offline. Sign it once a node answers.",
+        "offlineCeiling": "While no node answers you accept at most {ceiling} from one buyer, the figure you set under Limits in your acceptance rule, from My Wallet, and with this one their purchases waiting on this device come to {total}. Nothing was signed.",
+        "offlineSign": "No node is answering: signing keeps it on this device, and it is sent when a node answers.",
+        "unplacedKey": "a key this device cannot match to an account ({key})",
+        "signedUnreadable": "That is not a signed code.",
+        "signedNotMine": "This signed code is not for a purchase you made.",
+        "signedUnknown": "This signed code completes none of the codes this device showed, so it is not kept.",
+        "signedTaken": "{seller} signed it. Whichever of you reaches a node first sends it; until the ledger books it, it waits under Transactions with how it is expected to be paid.",
+        "signedCodeSummary": "Signed by both of you: let the buyer scan it too.",
+        "signedCodeBody": "No node is answering, so this device keeps the purchase and sends it as soon as one does. The buyer can take this code in and send it too: whichever of you reaches a node first sends it, and the ledger records it once. Until then it is kept under Transactions.",
+        "signedLabel": "Their signed code",
+        "scanSigned": "Scan their signed code",
+        "passDoubt": {
+            "none": "{buyer} showed no pass with this code.",
+            "unreadable": "The pass {buyer} showed cannot be read.",
+            "noSet": "This device knows no validators to check {buyer}'s pass against.",
+            "tooFew": "Validators holding more than a third of the voting power did not sign {buyer}'s pass.",
+            "ended": "{buyer}'s pass has ended.",
+            "otherChain": "{buyer}'s pass is for another network.",
+            "otherEpoch": "{buyer}'s pass is not the one this purchase was signed under.",
+            "otherKey": "{buyer}'s pass does not name the key this purchase was signed with."
+        },
+        "offlineNoTerms": "This code was made while a node answered: the community covers it as far as the buyer's capacity reaches when the ledger orders it, and the rest is an IOU you hold alone.",
+        "offlineRetiring": "The validators found your account holding nothing, and it waits to be retired: if it is retired before this purchase reaches the ledger, the ledger refuses it. Sign it once a node answers.",
+        "offlineHeld": "You signed this purchase already: it waits on this device, under Transactions, until the ledger books it or you dismiss it.",
+        "offlineUnchecked": "This device holds no pass of yours that is still good, so it cannot tell whether your account waits to be retired. If it is retired before this purchase reaches the ledger, the ledger refuses it."
     },
     "network": {
         "agree": "{count} agree at block {height}",
@@ -584,6 +624,82 @@
         "validatorsTitle": "Charter validators",
         "crosscheckSummary": "{n} nodes of this network are compared with each other.",
         "crosscheck": "Your app compares the state commitment of the {n} nodes of this network; the panel above shows whether they agree. The figures on screen come from one of them, on its word, unless the validators confirmed them — a figure they did not confirm is flagged, and your rule acts only on confirmed figures."
+    },
+    "node": {
+        "unitSystem": "{unit}, a system service",
+        "unitUser": "{unit}, a service of this account",
+        "readFailed": "The app could not read the node: {why}",
+        "systemctlSaid": "systemctl: {why}",
+        "state": {
+            "committing": "Committing blocks",
+            "stalled": "No block for {seconds} seconds",
+            "halted": "Halted at block {height}",
+            "haltedNoHeight": "Halted",
+            "starting": "Starting",
+            "stopped": "Stopped",
+            "restarting": "Restarting",
+            "stopping": "Stopping",
+            "running": "Running",
+            "missing": "No such service",
+            "unknown": "Not known"
+        },
+        "saysLabel": "In its own words:",
+        "detail": {
+            "starting": "It does not answer yet: a node answers once it has opened and checked its ledger, which takes longer the larger the ledger is.",
+            "answering": "It answers; whether it commits blocks is known once its next block comes.",
+            "odd": "Its health check answered with status {status}: neither healthy nor halted.",
+            "missing": "systemd knows no service named {unit}.",
+            "restarting": "systemd starts it again by itself.",
+            "failed": "systemd does not start it again by itself."
+        },
+        "ended": {
+            "upgrade": "It stopped at block {height}, as its service's command asked (--halt-at).",
+            "atHaltHeight": "Its last block is {height}, the block its service's command stops it at (--halt-at).",
+            "itself": "It stopped by itself, with no error.",
+            "status": "It ended with error status {status}.",
+            "stopped": "It was ended from outside, as Stop ends it.",
+            "signal": "It was ended by signal {signal}.",
+            "unrecorded": "systemd keeps no record of how it last ended."
+        },
+        "endedAt": "Ended {time}",
+        "since": "Running since {time}",
+        "pace": "Blocks a second",
+        "paceOver": "over the last {seconds} seconds",
+        "peers": "Peers connected",
+        "memory": "Memory",
+        "round": "Consensus round",
+        "roundHelp": "Each height starts at round 0; a later round means the earlier ones ended without a block.",
+        "behind": "{blocks} blocks behind the nodes this app reads, which are at block {top}.",
+        "stranded": "None of them still holds block {next}, the first this node lacks, so it cannot catch up by itself: carry it a state from one of them, with export-snapshot there and import-snapshot here while this node is stopped.",
+        "otherChain": "This node keeps the chain {chain}, and this app signs for {wallet}: their heights are not compared.",
+        "noMetrics": "Peers and memory come from the node's metrics page, which its service's command does not turn on (--metrics).",
+        "metricsSilent": "Its metrics page, at 127.0.0.1:{port}, does not answer.",
+        "start": "Start",
+        "stop": "Stop",
+        "adminNote": "A system service: the computer may ask for an administrator's password.",
+        "startFailed": "Not started: {why}",
+        "stopFailed": "Not stopped: {why}",
+        "stopTitle": "Stop the node?",
+        "stopBody": "Until it is started again it commits no blocks and answers nothing. If it is a validator, the network orders blocks without its vote, for as long as the others hold enough of the voting power.",
+        "upgrade": {
+            "title": "Coordinated upgrade",
+            "protocol": "Its ledger is written for protocol {version}.",
+            "haltAt": "Its service's command stops it once it has committed block {height} (--halt-at).",
+            "stepsSummary": "How the validators cross an upgrade together.",
+            "step1": "They agree a block far enough ahead, and each adds --halt-at with that block to its service's command and restarts it on the edet-node it runs now.",
+            "step2": "Each node commits that block and stops by itself.",
+            "step3": "With all of them stopped, each runs the new edet-node: edet-node malachite upgrade --home {home}. It prints the state's commitment at that block, and they compare it, one value on every validator, before anybody starts.",
+            "step4": "Each takes --halt-at off and starts the new edet-node: the next block is decided once more than two thirds of the voting power is back."
+        },
+        "halts": {
+            "title": "Halts",
+            "none": "No halt among the last {lines} lines of its log."
+        },
+        "logNote": "journalctl: {note}",
+        "logFailed": "Its log could not be read: {why}",
+        "log": {
+            "title": "Its log, the last {lines} lines"
+        }
     },
     "onboarding": {
         "actorChoice": {
@@ -854,7 +970,7 @@
             "description": "They are trusted members you nominate in advance. A rotation waits out a veto window during which your current key can block a theft.",
             "edit": "Change guardians",
             "exit": "Leave the community",
-            "exitBody": "You must carry no debt and no open default, hold no negative debt while you are active — spend it first; if you are suspended, what you hold goes to the community's reserve — have no bond of yours still set aside, have no arbitration panel of yours still open, stand behind no newcomer's first purchase that is still open, you must have withdrawn any seed you declared, and the community must still have enough validators without you. Anything owed back to you from the community's operations is given up when you leave. Your history stays on the ledger. A key that has left cannot rejoin as itself; an account retired for being empty can.",
+            "exitBody": "Leaving takes two steps, {days} days apart. First you ask to leave: it is free, you trade as before meanwhile, and Stay calls it off; but the validators give you no new pass while you wait, so once the one you hold ends, the community covers nothing you buy with no node answering. The wait lets every purchase signed against your account with no node answering reach the ledger first. Then you leave: you must carry no debt and no open default, hold no negative debt while you are active — spend it first; if you are suspended, what you hold goes to the community's reserve — have no bond of yours still set aside, have no arbitration panel of yours still open, stand behind no newcomer's first purchase that is still open, you must have withdrawn any seed you declared, and the community must still have enough validators without you. Anything owed back to you from the community's operations is given up when you leave, and so is any IOU still owed to you: what its debtor pays on it goes to the community's reserve. Your history stays on the ledger. A key that has left cannot rejoin as itself; an account retired for being empty can.",
             "exitBalance": "You are suspended and cannot spend the negative debt you hold ({amount}): leaving gives it up, and it goes to the community's reserve.",
             "exitIous": "IOUs others still owe you ({amount}) are given up: what they pay on them goes to the community's reserve.",
             "finalize": "Finalize rotation",
@@ -868,7 +984,14 @@
             "veto": "Veto this rotation",
             "windowOpen": "The veto window is still open, until {date}; the rotation can be finalized after it.",
             "vetoWindow": "Veto window (days, {min}–{max})",
-            "descriptionSummary": "Guardians together can move your account to a new key if this device is lost."
+            "descriptionSummary": "Guardians together can move your account to a new key if this device is lost.",
+            "exitDue": "You asked to leave, and the wait is over: you can leave now, or stay.",
+            "exitPending": "You asked to leave. You can leave from {date}; until then, Stay calls it off.",
+            "exitWaiting": "Purchases signed with no node answering still wait on this device: if you leave before they reach the ledger, it refuses them.",
+            "exitAsk": "Ask to leave",
+            "stay": "Stay",
+            "exitAskTitle": "Ask to leave?",
+            "exitAskBody": "You can leave from {date}. Until then you trade as before, and Stay calls it off; but the validators give you no new pass, so once the one you hold ends, the community covers nothing you buy with no node answering."
         },
         "theme": "Theme",
         "themeDark": "Dark",
@@ -895,6 +1018,29 @@
             "setUp": "Set up an identity",
             "changeBody": "Changing identity removes the one this device holds and lets you create or restore another. Your account stays on the ledger; only its recovery phrase brings it back to a device.",
             "changeProof": "{who} is removed from this device. Without its recovery phrase it cannot come back here."
+        },
+        "node": {
+            "title": "Node on this computer",
+            "summary": "A node you run on this computer can be shown here, and started and stopped.",
+            "detail": "Name the systemd service that runs it. The app reads the rest off that service's command: the node's home and its ports. It changes nothing in the node, and sets up no chain and no key.",
+            "unit": "Service",
+            "system": "A system service",
+            "user": "A service of this account",
+            "set": "Show this node",
+            "statusLink": "What it is doing, its log, start and stop: under Node",
+            "removeTitle": "Remove this node from the app?",
+            "removeBody": "The app stops showing it, and Node leaves the menu. The node and its service are left as they are: running if it runs, stopped if it is stopped.",
+            "removeFailed": "Not removed: {why}",
+            "refused": {
+                "unitName": "A service's name ends in .service, like edet-node.service.",
+                "notFound": "systemd knows no service of that name here. It may be a system service, or one of this account: check which.",
+                "notNode": "That service does not run a node: its command is not edet-node malachite with options.",
+                "noHome": "That service's command names no --home.",
+                "badValue": "That service's command has a port or a block height that is not a number.",
+                "noClientPort": "That service's command names no --client-port: without one the app cannot ask the node how it is.",
+                "home": "The node's home, {home}, is not a folder this account can see.",
+                "other": "Not set up: {why}"
+            }
         }
     },
     "support": {
@@ -985,6 +1131,7 @@
         "arbiters": "Arbiter addresses (one per line)",
         "badAmount": "Enter a positive amount.",
         "empty": "Nothing yet — tap + to record your first purchase.",
+        "notRead": "Your history has not been read on this device yet. It is read as soon as a node answers.",
         "history": "Your transaction history",
         "keyedExplainer": "This purchase reaches the seller on their invitation, which their QR carries; without one it leaves this device as a code you show them. Either way their signature creates your account and records the purchase at once.",
         "keyedSummary": "Buying pays the seller at once — and you have no account yet, so their signature creates one. Their standing covers this first purchase as far as it reaches, and what it does not cover is an IOU they hold on you.",
@@ -1001,6 +1148,7 @@
         "purchase": "Record a purchase",
         "purchaseExplainer": "Enter the seller's wallet address or scan their QR. The purchase binds once they sign it from their app.",
         "purchaseSummary": "Buying pays the seller at once: from your negative debt, then the community's cover as far as your capacity carries it, then an IOU the seller holds.",
+        "purchaseSummaryOffline": "Buying with no node answering pays the seller only once the ledger orders it: from your negative debt, then the community's cover, expected only as far as your pass reaches, then an IOU the seller holds.",
         "record": "Record purchase",
         "sellerAddress": "Seller's address",
         "sentToSeller": "Sent to {seller}, whose app now asks them to sign it. Once they sign, the purchase shows in your history; if they cannot see it, show them the code kept under Transactions.",
@@ -1027,13 +1175,19 @@
         "historyNote": "One paid in full, from what the seller owes the buyer and negative debt, is a closed record; one that books something is a contract — a debt to the community, or an IOU. A sale that pays down an IOU shows on the IOU it pays.",
         "arbUnreachable": "The arbiter address {address} could not be looked up: the node did not answer. Try again in a moment.",
         "arbUnconfirmed": "The validators have not named the arbiter address {address}: only the node you read from has. Try again in a moment.",
-        "sellerUnconfirmed": "The validators have not named this seller: only the node you read from has. Scan their code, or try again in a moment."
+        "sellerUnconfirmed": "The validators have not named this seller: only the node you read from has. Scan their code, or try again in a moment.",
+        "offerBodyOffline": "Your purchase is signed on this device. They scan the code, or you send them the text; they check it and sign. Whichever of you reaches a node first sends it, and the ledger records it once. The code stays under Transactions until then, and if they show you their signed code back, take it in there.",
+        "offerOfflineMark": "Made with no node answering. Expected: {covered} covered by the community and {iou} as an IOU you owe the seller, if it reaches the ledger by {date}; after that, the covered part is an IOU too.",
+        "offerOfflineMarkNone": "Made with no node answering. Your pass leaves no room for it: the community covers none of it, and {iou} is expected as an IOU you owe the seller.",
+        "offlineSummary": "No node is answering, so this purchase leaves as a code you show the seller.",
+        "offlineExplainer": "Only a seller the validators named to this device can be paid this way. Their signature completes it, and whichever of you reaches a node first sends it. It names no arbitration panel. Your pass shows the seller how far the community covers what you buy from your count; how this purchase is expected to be paid is below.",
+        "offerOfflineMarkNoPass": "Made with no node answering and with no pass: the community covers none of it, and {iou} is expected as an IOU you owe the seller."
     },
     "txkind": {
         "arbAttest": "{arbiter} attests {amount} on contract #{contract}",
         "assent": "Assent to proposal #{proposal}",
         "declareSeed": "Lower seed to {amount}",
-        "exit": "{member} exits the community",
+        "exit": "{member} asks to leave the community, or leaves once the wait is over",
         "extend": "Extend contract #{contract} to {date}",
         "listBeneficiaries": "{supporter} lists who takes a share of its sales; beneficiaries: {count}",
         "markExpired": "Mark contract #{contract} as defaulted",
@@ -1069,7 +1223,8 @@
         "corridorMirrorForwarded": "{seller} is paid {paid} for a payment of {amount} {partner} units forwarded by {partner} from {origin}, at this community's rate; what the corridor's negative debt and cover do not pay is an IOU it owes them, {due}",
         "corridorMirrorForwardedUnpriced": "A payment of {amount} {partner} units forwarded by {partner} from {origin} through the corridor, paid here at this community's rate, which this device has not read",
         "corridorSendRouted": "Send {amount} to {chain} through {via}",
-        "corridorForward": "Forward payment #{n} from {partner} on to the next community of its route"
+        "corridorForward": "Forward payment #{n} from {partner} on to the next community of its route",
+        "stay": "{member} stays in the community, calling off leaving"
     },
     "waiting": {
         "requestTitle": "Waiting for you",
@@ -1171,6 +1326,7 @@
         "paysNothingOf": "That pays nothing of the {amount} you owe the community, due {date}.",
         "paysNothingOfSeveral": "That pays nothing of the {amount} you owe the community, the first of it due {date}.",
         "balanceUnknown": "The rest, {amount}, comes first from {buyer}'s negative debt, as far as it reaches; this screen does not show their negative debt.",
+        "balanceUnknownWhole": "{amount} comes first from {buyer}'s negative debt, as far as it reaches; this screen does not show their negative debt.",
         "balanceBuy": "{amount} from your negative debt, its newest part first.",
         "balanceSell": "{amount} from {buyer}'s negative debt.",
         "noTerm": "It has no due date, so it books nothing: the ledger refuses it unless what the seller owes the buyer and the buyer's negative debt pay it in full.",
@@ -1202,7 +1358,14 @@
         "firstDefault": "{amount} to your default",
         "firstDebts": "{amount} to your debts",
         "firstOtherDebts": "{amount} to your other debts",
-        "firstJoin": ", "
+        "firstJoin": ", ",
+        "titleExpected": "How {amount} is expected to be paid",
+        "coveredSellExpected": "If it reaches the ledger in time, up to {amount} is expected to be covered by the community and paid to you: {buyer} then owes it to the community, not to you.",
+        "paidInFullExpected": "If it reaches the ledger in time, nothing is expected to be left to you as an IOU.",
+        "expectedNoPassBuy": "Expected, not yet booked: with no pass, the community covers none of it.",
+        "expectedNoPassSell": "Expected, not yet booked: with no pass this device can count on, expect the community to cover none of it.",
+        "expectedBuy": "Expected, not yet booked. It holds if it reaches the ledger by {date}, the end of your pass's cover window; after that, what the community would cover is an IOU too. Purchases that reach the ledger first, yours or other members', may draw on the same cover.",
+        "expectedSell": "Expected, not yet booked. It rests on {buyer}'s pass, which validators holding more than a third of the voting power signed, and on what you signed under it already. It holds if it reaches the ledger by {date}; after that, what the community would cover is an IOU too. Purchases that reach the ledger first may draw on the same cover."
     },
     "risk": {
         "noHistory": "no history yet",
@@ -1233,7 +1396,7 @@
             "forget": "This removes an identity from this device.",
             "import": "This replaces a key this device holds with the one in the backup.",
             "network": "This changes the network, and the chain your signatures bind to.",
-            "exit": "You leave the community: a key that has left cannot rejoin as itself.",
+            "exit": "You leave the community for good: a key that has left cannot rejoin as itself.",
             "recovery": "This puts your seed behind re-founding the ledger under a new validator set, and the code cannot be taken back.",
             "policy": "This changes what this device signs for you, without asking, while the app is open."
         },
@@ -1504,6 +1667,60 @@
         "guardians": {
             "term": "Guardians",
             "definition": "Members you name who together can move your account to a new key if you lose yours. Your old key can veto in time."
+        },
+        "pass": {
+            "term": "Pass",
+            "definition": "What validators sign about your account while a node answers: how far your count may reach. Sellers read it when no node answers."
+        },
+        "count": {
+            "term": "Count",
+            "definition": "Running total of the cover your purchases made with no node answering have claimed. The community covers each amount of it once."
+        },
+        "coverWindow": {
+            "term": "Cover window",
+            "definition": "How long after its pass was read a purchase made with no node answering is still covered. Past it, it is an IOU. Set by vote."
+        }
+    },
+    "cosigned": {
+        "title": "Waiting for the ledger",
+        "summary": "Signed by both of you while no node answered.",
+        "summaryOffline": "Signed by both of you while no node answered. The dates are estimates until a node answers.",
+        "intro": "Each shows how it was expected to be paid when it was signed: covered as far as the buyer's pass reaches if it reaches the ledger within the pass's cover window, and an IOU past that. Whichever of you reaches a node first sends it, and the ledger records it once; this device sends it by itself as soon as a node answers, and says how the ledger books it. Once it is booked it shows in your history.",
+        "buying": "Buying {amount} from {name}",
+        "selling": "Selling {amount} to {name}",
+        "replayed": "It reached the ledger before, sent from the other device: your history shows whether it was booked.",
+        "refusedLine": "The ledger refused it: {reason}",
+        "expiredLine": "Not sent by {date}: if it is not in your history, the ledger will not record it now.",
+        "sendBy": "To be sent by {date}",
+        "dismiss": "Dismiss",
+        "sold": "{buyer}'s purchase of {amount} is on the ledger: it is in your history now.",
+        "soldRefused": "The ledger refused {buyer}'s purchase of {amount}: {reason}",
+        "expectedBuy": "Expected: {covered} covered by the community and {iou} as an IOU, if it reaches the ledger by {date}.",
+        "expectedBuyNone": "Expected: none of it covered by the community, since your pass leaves no room for it; {iou} as an IOU.",
+        "expectedSell": "Expected: up to {covered} covered by the community, the rest from {name}'s negative debt or as an IOU you hold, if it reaches the ledger by {date}.",
+        "expectedSellNone": "Expected: none of it covered by the community; all of it from {name}'s negative debt or as an IOU you hold.",
+        "expectedNone": "Expected: none of it covered by the community, since it was signed with no pass to count on.",
+        "sentLine": "As the ledger read it when it was sent: {covered} covered by the community, {iou} as an IOU.",
+        "laterLine": "Not taken yet: {reason} This device sends it again by itself.",
+        "sentBuy": "Your purchase of {amount} from {name} is on its way to the ledger, which books {covered} of it covered by the community and {iou} as an IOU you owe {name}, as it reads it now.",
+        "sentSell": "{name}'s purchase of {amount} is on its way to the ledger, which books {covered} of it covered by the community and {iou} as an IOU you hold, as it reads it now.",
+        "sentPaidBuy": "The other {paid} is paid at once, by what {name} owes you first and then by your negative debt.",
+        "sentPaidSell": "The other {paid} is paid at once, by what you owe {name} first and then by {name}'s negative debt.",
+        "lessCoveredWindow": "When it was signed, {expected} was expected to be covered. It reaches the ledger after {date}, when the cover window of the pass it was signed under ended, and past it a purchase made with no node answering is an IOU.",
+        "lessCoveredFirst": "When it was signed, {expected} was expected to be covered. Purchases that reached the ledger before it drew on the same cover first, and what they left is the IOU.",
+        "later": "The ledger cannot take the purchase of {amount} with {name} yet: {reason} This device sends it again by itself."
+    },
+    "pass": {
+        "held": "Your pass, read on {read}, is good until {end}. Up to {room} more of what you buy with no node answering can be covered.",
+        "none": {
+            "unread": "You hold no pass yet: this device reads one by itself while a node answers.",
+            "ended": "Your pass was good until {date}, and no node has answered since to read another.",
+            "notActive": "The validators give no pass while your account is not active.",
+            "leaving": "The validators give no pass while you are leaving the community; Stay, in Settings, calls leaving off.",
+            "empty": "The validators give no pass while your account holds nothing and waits to be retired; a purchase or a sale made while a node answers keeps it.",
+            "rotation": "The validators give no pass while a key rotation is pending for your account.",
+            "keys": "The validators cannot name in a pass the keys your account signs with.",
+            "unanswered": "Too few validators answered with the same pass the last time this device asked; it asks again while a node answers."
         }
     }
 }

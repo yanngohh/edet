@@ -47,7 +47,10 @@
         "maxTermDays": "Für Sie unterschrieben, wenn fällig innerhalb von (Tagen)",
         "maxTermEpochs": "Für Sie unterschrieben, wenn fällig innerhalb von (Epochen)",
         "maxTermSummary": "Eine später fällige Anfrage wartet auf Sie, wie auch immer sie gedeckt ist.",
-        "maxTermNote": "Die Fälligkeit wählt der Käufer, und was die Gemeinschaft deckt, bezahlt Sie sofort, wann immer sie liegt. Aber eine ferne Fälligkeit bindet die Deckung der Gemeinschaft bis dahin; deshalb unterschreibt die Regel eine, die innerhalb von {terms} Perioden der Gemeinschaft fällig wird, sofern Sie nichts anderes wählen, von {min} bis {max}, und überlässt Ihnen eine spätere zum Lesen."
+        "maxTermNote": "Die Fälligkeit wählt der Käufer, und was die Gemeinschaft deckt, bezahlt Sie sofort, wann immer sie liegt. Aber eine ferne Fälligkeit bindet die Deckung der Gemeinschaft bis dahin; deshalb unterschreibt die Regel eine, die innerhalb von {terms} Perioden der Gemeinschaft fällig wird, sofern Sie nichts anderes wählen, von {min} bis {max}, und überlässt Ihnen eine spätere zum Lesen.",
+        "offlineMax": "Offline von einem Käufer höchstens annehmen",
+        "offlineMaxSummary": "Solange kein Knoten antwortet, bleiben die auf diesem Gerät wartenden Käufe eines Käufers innerhalb dieses Betrags. Leer gelassen, gibt es keine Obergrenze.",
+        "offlineMaxNote": "Solange kein Knoten antwortet, deckt die Gemeinschaft einen Kauf, den Sie signieren, so weit der Pass des Käufers reicht, wenn er das Hauptbuch innerhalb des Deckungsfensters des Passes erreicht; der Rest ist ein Schuldschein, den Sie allein halten, und die Karte zeigt vor dem Signieren, wie er voraussichtlich bezahlt wird. Leer gelassen, begrenzt hier nichts, was Sie signieren, solange kein Knoten antwortet; ein Betrag, den Sie festlegen, gilt für jeden Käufer."
     },
     "background": {
         "serviceTitle": "Annahmeregel aktiv",
@@ -81,14 +84,14 @@
         "recheckUse": "Erneut prüfen",
         "unreachable": "Diese Adresse konnte nicht nachgeschlagen werden: Der Knoten hat nicht geantwortet. Versuchen Sie es gleich noch einmal.",
         "unconfirmed": "Diese Adresse konnte nicht nachgeschlagen werden: Die Validatoren haben die Antwort des Knotens nicht bestätigt. Versuchen Sie es gleich noch einmal.",
-        "pastList": "Diese Adresse konnte nicht nachgeschlagen werden: Ohne Konto liest dieses Gerät nur die ersten Mitglieder des Hauptbuchs, und sie ist nicht darunter."
+        "pastList": "Diese Adresse konnte nicht nachgeschlagen werden: Ohne Konto liest dieses Gerät nur die ersten Mitglieder des Hauptbuchs, und sie ist nicht darunter.",
+        "offline": "Kein Knoten antwortet, und die Validatoren haben diese Adresse diesem Gerät nicht benannt; Sie können erst mit ihr handeln, wenn ein Knoten antwortet."
     },
     "app": {
         "browsing": {
             "cta": "Eine einrichten",
             "note": "Sie sehen sich um. Zum Handeln braucht es eine Identität auf diesem Gerät."
         },
-        "connectionLost": "Keine Verbindung zum Knoten. Neuer Versuch…",
         "name": "edet",
         "navigation": "Navigation",
         "sections": {
@@ -102,7 +105,8 @@
             "5": "Unterstützungskreis",
             "8": "Governance",
             "12": "Netzwerk",
-            "13": "Hilfe"
+            "13": "Hilfe",
+            "14": "Knoten"
         },
         "skipToContent": "Zum Inhalt springen",
         "toggleNav": "Navigation umschalten",
@@ -115,7 +119,9 @@
         "resetVault": "Aus meiner Wiederherstellungsphrase wiederherstellen",
         "resetConfirm": "Verwerfen und aus meiner Phrase wiederherstellen",
         "resetConfirmBody": "Ein Neuanfang verwirft den Tresor auf diesem Gerät endgültig, mit jeder darin versiegelten Identität. Ihre Wiederherstellungsphrase bringt eine Identität zurück; eine Identität, für die Sie weder Phrase noch Backup-Datei haben, kommt nicht zurück.",
-        "protocol": "Protokoll {n}"
+        "protocol": "Protokoll {n}",
+        "offline": "Offline: Kein Knoten antwortet. Neuer Versuch…",
+        "offlineAsOf": "Offline: Kein Knoten antwortet. Was Sie sehen, wurde am {time} gelesen. Neuer Versuch…"
     },
     "bond": {
         "reserves": "Legt {amount} Ihrer Stellung oder der negativen Schuld, die Sie halten, bis {date} beiseite.",
@@ -232,12 +238,13 @@
         "latest": "Spätestens am {date}.",
         "needsSignature": "{name} unterschreibt ebenfalls, auf dem eigenen Gerät. Bis dahin bleibt die Fälligkeit, wie sie ist.",
         "send": "Zur Unterschrift senden",
-        "gone": "Dieser Vertrag kann nicht mehr verlängert werden."
+        "gone": "Dieser Vertrag kann nicht mehr verlängert werden.",
+        "left": "{name} hat die Gemeinschaft verlassen: Was Sie auf diesen Schuldschein zahlen, geht jetzt an die Reserve, und niemand, der durch eine spätere Fälligkeit verlöre, ist mehr da, um ihr zuzustimmen."
     },
     "errors": {
         "ET-ADM-002": "Einer der Schlüssel ist bereits für ein Mitglied registriert.",
         "ET-ADM-003": "Diese Schlüsselliste ist unbrauchbar: sie ist leer, länger, als ein Konto halten darf, oder nennt einen Schlüssel, der nicht gültig ist.",
-        "ET-ADM-005": "Ein Schlüssel, den das Konto ausgemustert hat, unterschreibt nichts.",
+        "ET-ADM-005": "Ein Schlüssel, den das Konto ausgemustert hat, unterschreibt nichts — außer dem Schlüssel, den seine letzte Schlüsselrotation ausgemustert hat, als Käufer eines Kaufs, der ohne antwortenden Knoten unter einem Pass erstellt wurde, der spätestens an dem Tag gelesen wurde, an dem diese Rotation beantragt wurde.",
         "ET-ADM-006": "Dieser Nachweis passt nicht zum Schlüssel. Ein Validator-Schlüssel wird mit seiner eigenen Signatur über dieses Hauptbuch und Ihre Adresse registriert, die nur der Server erzeugen kann, der ihn hält.",
         "ET-ARB-001": "Dieser Vertrag hat kein Schlichtungsgremium.",
         "ET-ARB-002": "Sie gehören nicht zum Gremium dieses Vertrags.",
@@ -253,6 +260,8 @@
         "ET-BND-006": "Sie haben so viele Neuzugänge hereingeholt, wie Ihre Stellung trägt. Jemanden hereinzuholen legt einen kleinen Teil Ihrer Stellung beiseite, solange dessen Konto besteht, und anders als eine Kaution kommt er am nächsten Tag nicht zurück. Mehr Stellung öffnet mehr; negative Schuld, die Sie halten, holt niemanden herein.",
         "ET-CAS-001": "Jeder Anteil muss über 0 % liegen und höchstens 100 % betragen, die Anteile zusammen höchstens 100 %, und Sie können sich nicht selbst aufführen.",
         "ET-CAS-003": "Zu viele Begünstigte (max. 64).",
+        "ET-CNT-001": "Dies nennt einen Abschnitt Ihres Zählers, den kein Kauf beanspruchen kann: Er läuft rückwärts, ist länger als der Kauf oder reicht über den höchsten Zählerstand hinaus, den das Register führt.",
+        "ET-CNT-004": "Dieser offline unterschriebene Kauf kann nicht verbucht werden: Die Kontoablesung, unter der er unterschrieben wurde, ist später als der Tag des Registers, oder er wurde länger mitgeführt, als ein offline getätigter Kauf es darf, oder er nennt keine Fälligkeit oder eine außerhalb der Grenzen, die eine Schuld haben darf, oder er nennt Schlichter (ein Kauf, bei dem kein Knoten antwortet, nennt kein Gremium), oder eine Partei hat noch kein Konto — ein erster Kauf wird nie offline getätigt.",
         "ET-CTR-001": "Unbekannter Vertrag.",
         "ET-CTR-002": "Der Vertrag ist nicht in einem Zustand, der dies erlaubt.",
         "ET-CTR-004": "Ungültiger Betrag.",
@@ -273,7 +282,7 @@
         "ET-MEM-001": "Unbekanntes Mitglied.",
         "ET-MEM-002": "Dieses Mitglied ist nicht aktiv.",
         "ET-MEM-003": "Eine erforderliche Unterschrift fehlt — dieses Mitglied muss von einem Gerät unterschreiben, das seinen Schlüssel hält. Ein Verkauf, der einen Schuldschein tilgt, braucht die Unterschrift seines Inhabers: Hat dieser seinen Schlüssel verloren, übertragen zuerst seine Wächter sein Konto auf einen neuen Schlüssel.",
-        "ET-MEM-004": "Sie sind gesperrt: Sie dürfen verkaufen und bezahlt werden — das tilgt, was Sie schulden —, aber keinen Schuldschein gegen Ihren Käufer halten: Dieser Kauf würde einen Teil davon als Ihren eigenen Kredit stehen lassen.",
+        "ET-MEM-004": "Sie sind suspendiert: Sie dürfen verkaufen und bezahlt werden — das tilgt, was Sie schulden —, aber keinen Schuldschein gegen Ihren Käufer halten: Dieser Kauf würde einen Teil davon als Ihren eigenen Kredit stehen lassen.",
         "ET-ROT-002": "Nicht genug Wächter-Unterschriften für die Schwelle.",
         "ET-ROT-003": "Es steht keine Rotation aus.",
         "ET-ROT-004": "Es ist keine Rotation abzuschließen: Für dieses Mitglied steht keine aus, oder ihr Vetofenster ist noch offen.",
@@ -305,6 +314,8 @@
         "signingSeller": "Die Validatoren haben diesen Verkäufer nicht benannt, nur der Knoten, von dem Sie lesen. Es wurde nichts signiert. Versuchen Sie es gleich noch einmal oder scannen Sie den Code erneut.",
         "ET-LIF-003": "Sie halten noch eine negative Schuld. Geben Sie sie aus, bevor Sie austreten.",
         "ET-LIF-004": "Ein Schiedsgremium zu einem Ihrer Käufe oder Verkäufe ist noch offen. Sie können austreten, sobald sein Fenster geschlossen ist.",
+        "ET-LIF-005": "Sie haben den Austritt beantragt, und die Wartezeit ist noch nicht um: Sie können austreten, sobald sie verstrichen ist, damit jeder auf Ihr Konto unterschriebene Kauf zuerst das Hauptbuch erreicht.",
+        "ET-LIF-006": "Sie haben keinen Austritt beantragt, es gibt also nichts zurückzunehmen.",
         "ET-GOV-009": "Nur das Mitglied, das einen Vorschlag gemacht hat, kann ihn zurückziehen.",
         "ET-GOV-010": "Der Verfall der Einsätze bewegt sich nur schrittweise: Schlagen Sie ein Verhältnis vor, das höchstens einen Schritt vom geltenden entfernt ist, damit jeder durchlaufene Wert per Abstimmung zurückgenommen werden kann.",
         "ET-GOV-012": "Der Deckungshorizont, der Kautionsanteil, der Platzanteil und der Einsatzanteil bewegen sich höchstens um den Faktor zwei auf einmal, die Frist um eine Periode: Schlagen Sie einen Wert vor, der höchstens einen Schritt vom geltenden entfernt ist, damit jeder durchlaufene Wert per Abstimmung zurückgenommen werden kann.",
@@ -334,7 +345,9 @@
         "ET-COR-014": "Der Kurs des Korridors hat sich geändert, nachdem diese Zahlung unterschrieben wurde, deshalb wurde sie nicht gebucht: Eine Zahlung zahlt nur den Betrag, dem ihre Unterschrift zugestimmt hat. Unterschreiben Sie sie erneut zum geltenden Kurs, wenn sie Ihnen angeboten wird.",
         "ET-COR-015": "Diese Zahlung geht weiter an eine Gemeinschaft, an die diese hier nicht weiterleitet: Hier ist kein Korridor zu ihr offen, oder die Weiterleitung zu ihr ist aus. Sie wird nach ihrer Wartezeit abgelehnt und dem Absender erstattet.",
         "ET-COR-016": "Diese Route ist ungültig: Sie nennt mehr als drei Gemeinschaften, eine davon zweimal, diese Gemeinschaft oder den Partner des Korridors, oder eine Ketten-ID, die keine ist.",
-        "ET-COR-017": "Die Validatorenmenge der anderen Gemeinschaft wurde vor zu langer Zeit verzeichnet, um ihr noch zu vertrauen: Sie gilt 90 Tage ab dem Tag, an dem sie verzeichnet oder zuletzt erneut gelesen wurde, und danach gilt nichts, was sie bestätigt. Sie wird durch eine Aktualisierung der Menge erneut gelesen oder durch eine Abstimmung neu gesetzt."
+        "ET-COR-017": "Die Validatorenmenge der anderen Gemeinschaft wurde vor zu langer Zeit verzeichnet, um ihr noch zu vertrauen: Sie gilt 90 Tage ab dem Tag, an dem sie verzeichnet oder zuletzt erneut gelesen wurde, und danach gilt nichts, was sie bestätigt. Sie wird durch eine Aktualisierung der Menge erneut gelesen oder durch eine Abstimmung neu gesetzt.",
+        "signingUnread": "Dieses Gerät hat dieses Netzwerk noch nicht gelesen und kann daher nicht signieren, solange kein Knoten antwortet. Es wurde nichts signiert. Verbinden Sie sich einmal mit einem Knoten und versuchen Sie es dann erneut.",
+        "signingStale": "Dieses Gerät hat das Hauptbuch zuletzt am {date} gelesen; ein jetzt signierter Kauf hätte zu wenig Zeit, es noch zu erreichen. Es wurde nichts signiert. Verbinden Sie sich einmal mit einem Knoten und versuchen Sie es dann erneut."
     },
     "governance": {
         "assent": "Zustimmen",
@@ -348,8 +361,8 @@
             "paramChange": "{key} auf {value} ändern",
             "redenominate": "Jeden Betrag um {num}/{den} neu denominieren",
             "seedAmendment": "{member} als Einlagemitglied mit einer Einlage von {amount} von außen aufnehmen",
-            "suspend": "{member} sperren",
-            "unsuspend": "{member} entsperren",
+            "suspend": "{member} suspendieren",
+            "unsuspend": "Suspendierung von {member} aufheben",
             "validatorPower": "Validator-Stimmgewicht von {member} auf {power} setzen",
             "openCorridor": "Korridor zu {chain} öffnen",
             "closeCorridor": "Korridor zu {chain} schließen",
@@ -363,8 +376,8 @@
             "paramChange": "Eine verwaltete Konstante ändern",
             "redenominate": "Die Einheit neu denominieren",
             "seedAmendment": "Eine Einlage von außen einbringen",
-            "suspend": "Ein Mitglied sperren",
-            "unsuspend": "Ein Mitglied entsperren",
+            "suspend": "Ein Mitglied suspendieren",
+            "unsuspend": "Die Suspendierung eines Mitglieds aufheben",
             "validatorPower": "Validator-Stimmgewicht festlegen",
             "openCorridor": "Korridor zu einer anderen Gemeinschaft öffnen",
             "closeCorridor": "Einen Korridor schließen",
@@ -423,7 +436,7 @@
         "status": {
             "active": "aktiv",
             "exited": "ausgetreten",
-            "suspended": "gesperrt"
+            "suspended": "suspendiert"
         }
     },
     "myContracts": {
@@ -469,6 +482,7 @@
         "ruleOnNoCap": "Annahmeregel: „{cap}“ steht auf 0, also wird kein Kauf für Sie unterschrieben; einer, der Ihnen einen Schuldschein ließe, wird abgelehnt, wenn der Käufer ab {reject}% Risiko bewertet wird, und der Rest wartet auf Sie.",
         "unknownMember": "Dieses Mitglied existiert auf dem Register nicht (mehr).",
         "unreadMember": "Ihr Konto ließ sich von diesem Knoten gerade nicht lesen; beim nächsten Abruf wird es erneut gelesen.",
+        "notReadOffline": "Ihr Konto wurde auf diesem Gerät noch nicht gelesen. Es wird gelesen, sobald ein Knoten antwortet.",
         "validator": "Validator",
         "openDefaultSummary": "Sie haben einen offenen Ausfall von {amount}.",
         "bondForfeitSummary": "Sie haben Ihre freien Aktionen seit {epochs} Tagen in Folge aufgebraucht.",
@@ -496,7 +510,7 @@
         "leviedHeading": "Ihnen zurückzuzahlen"
     },
     "offers": {
-        "intro": "Der Kauf der Käuferseite kommt hier an, wenn sie Ihren QR-Code gescannt hat, oder als Code, den sie Ihnen zeigt. Er ist bereits signiert; Ihre Signatur legt ihr Konto an und erfasst den Kauf in einem Zug.",
+        "intro": "Der Kauf der Käuferseite kommt hier an, wenn sie Ihren QR-Code gescannt hat, oder als Code, den sie Ihnen zeigt. Er ist bereits signiert; Ihre Signatur erfasst den Kauf und legt ihr Konto an, falls sie keines hat. Signiert, während kein Knoten antwortet, wartet er auf diesem Gerät und wird gesendet, sobald einer antwortet; er nennt kein Schlichtungsgremium, und die Gemeinschaft deckt ihn, so weit der Pass des Käufers reicht, nur wenn er das Hauptbuch innerhalb des Deckungsfensters des Passes erreicht: danach ist er ein Schuldschein, den Sie halten.",
         "openLineSent": "Kauf von {amount} bei {seller} — an deren App gesendet, gültig bis zum {date}",
         "scan": "Code eines Käufers scannen",
         "pasteLabel": "Code des Käufers",
@@ -515,19 +529,45 @@
         "signed": "{seller} hat Ihren Kauf über {amount} unterschrieben: Er steht jetzt in Ihrem Verlauf.",
         "refused": "{seller} hat Ihren Kauf über {amount} unterschrieben, aber das Register hat ihn abgelehnt: {reason}",
         "openTitle": "Codes, die Sie gezeigt haben",
-        "openIntro": "Einer, der an ihre App gesendet wurde, braucht nichts weiter; zeigen Sie den Code nur, wenn sie ihn nicht sehen können. Sobald sie signieren, erscheint der Handel in Ihrer Historie.",
+        "openIntro": "Einer, der an ihre App gesendet wurde, braucht nichts weiter; zeigen Sie den Code nur, wenn sie ihn nicht sehen können. Sobald sie ihn signieren und er das Hauptbuch erreicht, erscheint der Handel in Ihrer Historie. Zeigen sie Ihnen ihren signierten Code, geben Sie ihn unten ein.",
         "openLine": "Kauf von {amount} bei {seller} — gültig bis zum {date}",
         "showCode": "Code anzeigen",
         "hideCode": "Code ausblenden",
         "copy": "Als Text kopieren",
         "forget": "Vergessen",
         "forgetNote": "Ein Verkäufer, der den Code bereits hat, kann ihn bis zum Ablauf abschließen.",
-        "introSummary": "Wer noch kein Konto hat, kann Ihnen beim Kauf einen Code zeigen: Geben Sie ihn hier ein.",
+        "introSummary": "Wer noch kein Konto hat – oder jeder Käufer, solange kein Knoten antwortet –, kann Ihnen beim Kauf einen Code zeigen: Geben Sie ihn hier ein.",
         "openSummary": "Von Ihnen signierte Käufe, die auf den Verkäufer warten.",
         "forgetSummary": "Vergessen entfernt es nur von diesem Gerät.",
         "newAccountSummary": "Dieser Handel legt ihr Konto an. Ihre Stellung deckt ihn, so weit sie reicht; der Rest ist ein Schuldschein, den Sie allein halten.",
         "noSeat": "Ihre Stellung kann gerade keinen Neuzugang hereinholen, daher kann dieser Kauf kein Konto für diese Person eröffnen. Nehmen Sie heute Bargeld dafür an, oder versuchen Sie es erneut, sobald Ihre Stellung gewachsen ist oder ein Kunde, der Ihnen etwas schuldet, Stellung hat.",
-        "noSeatHeadroom": "Dieser Kauf kann ihr Konto heute nicht eröffnen: Eine Eröffnung legt auch einen kleinen Teil Ihrer Stellung beiseite, und davon ist noch nichts frei. Verkaufen tilgt, was Sie schulden, und gibt sie frei; bis dahin lassen Sie sich dies bar bezahlen."
+        "noSeatHeadroom": "Dieser Kauf kann ihr Konto heute nicht eröffnen: Eine Eröffnung legt auch einen kleinen Teil Ihrer Stellung beiseite, und davon ist noch nichts frei. Verkaufen tilgt, was Sie schulden, und gibt sie frei; bis dahin lassen Sie sich dies bar bezahlen.",
+        "offlineUnnamed": "Kein Knoten antwortet, und dieser Käufer zeigt keinen Pass, auf den sich dieses Gerät stützen kann, und ist kein Konto, das die Validatoren ihm benannt haben; offline lässt sich der Kauf daher nicht signieren. Signieren Sie ihn, sobald ein Knoten antwortet.",
+        "offlineCeiling": "Solange kein Knoten antwortet, nehmen Sie von einem Käufer höchstens {ceiling} an, den Betrag, den Sie unter Grenzen in Ihrer Annahmeregel festgelegt haben (über Mein Wallet), und mit diesem Kauf kommen seine auf diesem Gerät wartenden Käufe auf {total}. Es wurde nichts signiert.",
+        "offlineSign": "Kein Knoten antwortet: Mit Ihrer Signatur bleibt der Kauf auf diesem Gerät, und er wird gesendet, sobald ein Knoten antwortet.",
+        "unplacedKey": "ein Schlüssel, den dieses Gerät keinem Konto zuordnen kann ({key})",
+        "signedUnreadable": "Das ist kein signierter Code.",
+        "signedNotMine": "Dieser signierte Code gehört zu keinem Kauf von Ihnen.",
+        "signedUnknown": "Dieser signierte Code vervollständigt keinen der Codes, die dieses Gerät gezeigt hat, und wird daher nicht behalten.",
+        "signedTaken": "{seller} hat ihn signiert. Wer von Ihnen beiden zuerst einen Knoten erreicht, sendet ihn; bis das Hauptbuch ihn bucht, wartet er unter Transaktionen, mit der Angabe, wie er voraussichtlich bezahlt wird.",
+        "signedCodeSummary": "Von Ihnen beiden signiert: Lassen Sie ihn auch den Käufer scannen.",
+        "signedCodeBody": "Kein Knoten antwortet, daher behält dieses Gerät den Kauf und sendet ihn, sobald einer antwortet. Auch der Käufer kann diesen Code eingeben und senden: Wer von Ihnen beiden zuerst einen Knoten erreicht, sendet ihn, und das Hauptbuch erfasst ihn einmal. Bis dahin wird er unter Transaktionen aufbewahrt.",
+        "signedLabel": "Sein signierter Code",
+        "scanSigned": "Seinen signierten Code scannen",
+        "passDoubt": {
+            "none": "{buyer} hat mit diesem Code keinen Pass gezeigt.",
+            "unreadable": "Der Pass, den {buyer} gezeigt hat, lässt sich nicht lesen.",
+            "noSet": "Dieses Gerät kennt keine Validatoren, an denen es den Pass von {buyer} prüfen könnte.",
+            "tooFew": "Der Pass von {buyer} ist nicht von Validatoren mit mehr als einem Drittel der Stimmkraft signiert.",
+            "ended": "Der Pass von {buyer} gilt nicht mehr.",
+            "otherChain": "Der Pass von {buyer} gilt für ein anderes Netzwerk.",
+            "otherEpoch": "Der Pass von {buyer} ist nicht der, unter dem dieser Kauf signiert wurde.",
+            "otherKey": "Der Pass von {buyer} nennt nicht den Schlüssel, mit dem dieser Kauf signiert wurde."
+        },
+        "offlineNoTerms": "Dieser Code wurde erstellt, während ein Knoten antwortete: Die Gemeinschaft deckt ihn, so weit die Kapazität des Käufers reicht, wenn das Hauptbuch ihn ordnet, und der Rest ist ein Schuldschein, den Sie allein halten.",
+        "offlineRetiring": "Die Validatoren haben Ihr Konto leer vorgefunden, und es wartet darauf, stillgelegt zu werden: Wird es stillgelegt, bevor dieser Kauf das Hauptbuch erreicht, lehnt das Hauptbuch ihn ab. Signieren Sie ihn, sobald ein Knoten antwortet.",
+        "offlineHeld": "Sie haben diesen Kauf bereits signiert: Er wartet auf diesem Gerät unter Transaktionen, bis das Hauptbuch ihn bucht oder Sie ihn verwerfen.",
+        "offlineUnchecked": "Dieses Gerät hält keinen noch gültigen Pass von Ihnen und kann daher nicht erkennen, ob Ihr Konto darauf wartet, stillgelegt zu werden. Wird es stillgelegt, bevor dieser Kauf das Hauptbuch erreicht, lehnt das Hauptbuch ihn ab."
     },
     "network": {
         "agree": "{count} stimmen bei Block {height} überein",
@@ -584,6 +624,82 @@
         "validatorsTitle": "Charta-Validatoren",
         "crosscheckSummary": "{n} Knoten dieses Netzes werden miteinander verglichen.",
         "crosscheck": "Ihre App vergleicht die Zustandsverpflichtung von {n} Knoten dieses Netzwerks; der Kasten darüber zeigt, ob sie übereinstimmen. Die Zahlen auf dem Bildschirm stammen von einem von ihnen, auf sein Wort hin, es sei denn, die Validatoren haben sie bestätigt — eine nicht bestätigte Zahl wird gekennzeichnet, und Ihre Regel handelt nur auf bestätigte Zahlen."
+    },
+    "node": {
+        "unitSystem": "{unit}, ein Systemdienst",
+        "unitUser": "{unit}, ein Dienst dieses Kontos",
+        "readFailed": "Die App konnte den Knoten nicht lesen: {why}",
+        "systemctlSaid": "systemctl: {why}",
+        "state": {
+            "committing": "Committet Blöcke",
+            "stalled": "Seit {seconds} Sekunden kein Block",
+            "halted": "Bei Block {height} wegen eines Fehlers angehalten",
+            "haltedNoHeight": "Wegen eines Fehlers angehalten",
+            "starting": "Startet",
+            "stopped": "Gestoppt",
+            "restarting": "Startet neu",
+            "stopping": "Stoppt",
+            "running": "Läuft",
+            "missing": "Kein solcher Dienst",
+            "unknown": "Nicht bekannt"
+        },
+        "saysLabel": "In seinen eigenen Worten:",
+        "detail": {
+            "starting": "Er antwortet noch nicht: Ein Knoten antwortet, sobald er sein Hauptbuch geöffnet und geprüft hat, was umso länger dauert, je größer das Hauptbuch ist.",
+            "answering": "Er antwortet; ob er Blöcke committet, zeigt sich mit seinem nächsten Block.",
+            "odd": "Seine Zustandsprüfung antwortete mit Status {status}: weder gesund noch wegen eines Fehlers angehalten.",
+            "missing": "systemd kennt keinen Dienst namens {unit}.",
+            "restarting": "systemd startet ihn von selbst neu.",
+            "failed": "systemd startet ihn nicht von selbst neu."
+        },
+        "ended": {
+            "upgrade": "Er hat bei Block {height} angehalten, wie es der Befehl seines Dienstes verlangte (--halt-at).",
+            "atHaltHeight": "Sein letzter Block ist {height}, der Block, bei dem der Befehl seines Dienstes ihn anhält (--halt-at).",
+            "itself": "Er hat von selbst angehalten, ohne Fehler.",
+            "status": "Er endete mit dem Fehlerstatus {status}.",
+            "stopped": "Er wurde von außen beendet, so wie Stoppen ihn beendet.",
+            "signal": "Er wurde durch das Signal {signal} beendet.",
+            "unrecorded": "systemd hat keine Aufzeichnung darüber, wie er zuletzt endete."
+        },
+        "endedAt": "Beendet am {time}",
+        "since": "Läuft seit {time}",
+        "pace": "Blöcke pro Sekunde",
+        "paceOver": "in den letzten {seconds} Sekunden",
+        "peers": "Verbundene Peers",
+        "memory": "Arbeitsspeicher",
+        "round": "Konsensrunde",
+        "roundHelp": "Jede Höhe beginnt mit Runde 0; eine spätere Runde heißt, dass die früheren ohne Block endeten.",
+        "behind": "{blocks} Blöcke hinter den Knoten, die diese App liest; sie sind bei Block {top}.",
+        "stranded": "Keiner von ihnen hält noch Block {next}, den ersten, der diesem Knoten fehlt, also holt er nicht von selbst auf: Bring ihm einen Stand von einem von ihnen, mit export-snapshot dort und import-snapshot hier, während dieser Knoten gestoppt ist.",
+        "otherChain": "Dieser Knoten führt die Kette {chain}, und diese App signiert für {wallet}: Ihre Höhen werden nicht verglichen.",
+        "noMetrics": "Peers und Arbeitsspeicher kommen von der Metrikseite des Knotens, die der Befehl seines Dienstes nicht einschaltet (--metrics).",
+        "metricsSilent": "Seine Metrikseite unter 127.0.0.1:{port} antwortet nicht.",
+        "start": "Starten",
+        "stop": "Stoppen",
+        "adminNote": "Ein Systemdienst: Der Computer kann nach dem Passwort eines Administrators fragen.",
+        "startFailed": "Nicht gestartet: {why}",
+        "stopFailed": "Nicht gestoppt: {why}",
+        "stopTitle": "Den Knoten stoppen?",
+        "stopBody": "Bis er wieder gestartet wird, committet er keine Blöcke und beantwortet nichts. Ist er ein Validator, ordnet das Netzwerk Blöcke ohne seine Stimme, solange die anderen genug Stimmgewicht haben.",
+        "upgrade": {
+            "title": "Koordiniertes Upgrade",
+            "protocol": "Sein Hauptbuch ist für Protokoll {version} geschrieben.",
+            "haltAt": "Der Befehl seines Dienstes hält ihn an, sobald er Block {height} committet hat (--halt-at).",
+            "stepsSummary": "Wie die Validatoren gemeinsam ein Upgrade überqueren.",
+            "step1": "Sie vereinbaren einen Block weit genug voraus, und jeder fügt dem Befehl seines Dienstes --halt-at mit diesem Block hinzu und startet ihn auf dem edet-node neu, den er jetzt nutzt.",
+            "step2": "Jeder Knoten committet diesen Block und hält von selbst an.",
+            "step3": "Wenn alle angehalten sind, führt jeder den neuen edet-node aus: edet-node malachite upgrade --home {home}. Er gibt das Zustands-Commitment bei diesem Block aus, und sie vergleichen es, ein Wert auf jedem Validator, bevor irgendjemand startet.",
+            "step4": "Jeder nimmt --halt-at heraus und startet den neuen edet-node: Der nächste Block wird entschieden, sobald mehr als zwei Drittel des Stimmgewichts zurück sind."
+        },
+        "halts": {
+            "title": "Fehlerhalte",
+            "none": "Kein Fehlerhalt unter den letzten {lines} Einträgen seines Protokolls."
+        },
+        "logNote": "journalctl: {note}",
+        "logFailed": "Sein Protokoll konnte nicht gelesen werden: {why}",
+        "log": {
+            "title": "Sein Protokoll, die letzten {lines} Einträge"
+        }
     },
     "onboarding": {
         "actorChoice": {
@@ -854,8 +970,8 @@
             "description": "Es sind vertrauenswürdige Mitglieder, die Sie im Voraus benennen. Eine Rotation wartet ein Vetofenster ab, in dem Ihr aktueller Schlüssel einen Diebstahl blockieren kann.",
             "edit": "Wächter ändern",
             "exit": "Die Gemeinschaft verlassen",
-            "exitBody": "Sie dürfen keine Schuld und keinen offenen Ausfall haben, keine negative Schuld halten, solange Sie aktiv sind — geben Sie sie vorher aus; sind Sie gesperrt, geht die, die Sie halten, an die Reserve der Gemeinschaft —, keine Kaution von Ihnen darf noch beiseitegelegt sein, kein Schlichtungsgremium von Ihnen darf noch offen sein, Sie dürfen hinter keinem noch offenen ersten Kauf eines Neuzugangs stehen, Sie müssen jede Einlage, die Sie erklärt haben, zurückgezogen haben, und die Gemeinschaft muss auch ohne Sie genug Validatoren haben. Mit dem Austritt verzichten Sie auf alles, was Ihnen aus dem Betrieb der Gemeinschaft zurückzuzahlen ist. Ihre Historie bleibt im Hauptbuch. Ein ausgetretener Schlüssel kann nicht als er selbst zurückkehren; ein Konto, das stillgelegt wurde, weil es leer war, schon.",
-            "exitBalance": "Sie sind gesperrt und können die negative Schuld, die Sie halten ({amount}), nicht ausgeben: Mit dem Austritt geben Sie sie auf, und sie geht an die Reserve der Gemeinschaft.",
+            "exitBody": "Der Austritt erfolgt in zwei Schritten, {days} Tage auseinander. Zuerst bitten Sie um den Austritt: Das kostet nichts, Sie handeln in der Zwischenzeit wie bisher, und Bleiben sagt ihn ab; solange Sie warten, stellen Ihnen die Validatoren aber keinen neuen Pass aus, sodass die Gemeinschaft, sobald Ihr jetziger nicht mehr gilt, nichts deckt, was Sie kaufen, während kein Knoten antwortet. Die Wartezeit lässt jeden Kauf, der ohne antwortenden Knoten zulasten Ihres Kontos signiert wurde, zuerst das Hauptbuch erreichen. Dann treten Sie aus: Sie dürfen keine Schuld und keinen offenen Ausfall haben, keine negative Schuld halten, solange Sie aktiv sind — geben Sie sie vorher aus; sind Sie suspendiert, geht die, die Sie halten, an die Reserve der Gemeinschaft —, keine Kaution von Ihnen darf noch beiseitegelegt sein, kein Schlichtungsgremium von Ihnen darf noch offen sein, Sie dürfen hinter keinem noch offenen ersten Kauf eines Neuzugangs stehen, Sie müssen jede Einlage, die Sie erklärt haben, zurückgezogen haben, und die Gemeinschaft muss auch ohne Sie genug Validatoren haben. Mit dem Austritt verzichten Sie auf alles, was Ihnen aus dem Betrieb der Gemeinschaft zurückzuzahlen ist, und auf jeden Schuldschein, der Ihnen noch geschuldet wird: Was sein Schuldner darauf zahlt, geht an die Reserve der Gemeinschaft. Ihre Historie bleibt im Hauptbuch. Ein ausgetretener Schlüssel kann nicht als er selbst zurückkehren; ein Konto, das stillgelegt wurde, weil es leer war, schon.",
+            "exitBalance": "Sie sind suspendiert und können die negative Schuld, die Sie halten ({amount}), nicht ausgeben: Mit dem Austritt geben Sie sie auf, und sie geht an die Reserve der Gemeinschaft.",
             "exitIous": "Schuldscheine, die andere Ihnen noch schulden ({amount}), geben Sie auf: Was sie darauf zahlen, geht an die Reserve der Gemeinschaft.",
             "finalize": "Rotation abschließen",
             "pendingBody": "Eröffnet am {date}. Wenn Sie Ihre Wächter nicht darum gebeten haben, legen Sie jetzt Veto ein.",
@@ -868,7 +984,14 @@
             "veto": "Veto gegen diese Rotation",
             "windowOpen": "Das Vetofenster ist noch bis {date} offen; danach kann die Rotation abgeschlossen werden.",
             "vetoWindow": "Vetofenster (Tage, {min}–{max})",
-            "descriptionSummary": "Wächter können Ihr Konto gemeinsam auf einen neuen Schlüssel übertragen, wenn dieses Gerät verloren geht."
+            "descriptionSummary": "Wächter können Ihr Konto gemeinsam auf einen neuen Schlüssel übertragen, wenn dieses Gerät verloren geht.",
+            "exitDue": "Sie haben um den Austritt gebeten, und die Wartezeit ist vorbei: Sie können jetzt austreten oder bleiben.",
+            "exitPending": "Sie haben um den Austritt gebeten. Sie können ab dem {date} austreten; bis dahin sagt Bleiben ihn ab.",
+            "exitWaiting": "Auf diesem Gerät warten noch Käufe, die ohne antwortenden Knoten signiert wurden: Treten Sie aus, bevor sie das Hauptbuch erreichen, lehnt es sie ab.",
+            "exitAsk": "Austritt beantragen",
+            "stay": "Bleiben",
+            "exitAskTitle": "Austritt beantragen?",
+            "exitAskBody": "Sie können ab dem {date} austreten. Bis dahin handeln Sie wie bisher, und Bleiben sagt den Austritt ab; die Validatoren stellen Ihnen aber keinen neuen Pass aus, sodass die Gemeinschaft, sobald Ihr jetziger nicht mehr gilt, nichts deckt, was Sie kaufen, während kein Knoten antwortet."
         },
         "theme": "Design",
         "themeDark": "Dunkel",
@@ -895,6 +1018,29 @@
             "setUp": "Identität einrichten",
             "changeBody": "Ein Identitätswechsel entfernt die Identität, die dieses Gerät hält, und lässt Sie eine andere erstellen oder wiederherstellen. Ihr Konto bleibt im Hauptbuch; nur seine Wiederherstellungsphrase bringt es auf ein Gerät zurück.",
             "changeProof": "{who} wird von diesem Gerät entfernt. Ohne ihre Wiederherstellungsphrase kann sie nicht hierher zurückkehren."
+        },
+        "node": {
+            "title": "Knoten auf diesem Computer",
+            "summary": "Ein Knoten, den Sie auf diesem Computer betreiben, kann hier angezeigt, gestartet und gestoppt werden.",
+            "detail": "Nennen Sie den systemd-Dienst, der ihn ausführt. Den Rest liest die App aus dem Befehl dieses Dienstes: das Home-Verzeichnis des Knotens und seine Ports. Sie ändert nichts am Knoten und richtet weder eine Kette noch einen Schlüssel ein.",
+            "unit": "Dienst",
+            "system": "Ein Systemdienst",
+            "user": "Ein Dienst dieses Kontos",
+            "set": "Diesen Knoten anzeigen",
+            "statusLink": "Was er tut, sein Protokoll, Starten und Stoppen: unter Knoten",
+            "removeTitle": "Diesen Knoten aus der App entfernen?",
+            "removeBody": "Die App zeigt ihn nicht mehr an, und Knoten verschwindet aus dem Menü. Der Knoten und sein Dienst bleiben, wie sie sind: laufend, wenn er läuft, gestoppt, wenn er gestoppt ist.",
+            "removeFailed": "Nicht entfernt: {why}",
+            "refused": {
+                "unitName": "Der Name eines Dienstes endet auf .service, etwa edet-node.service.",
+                "notFound": "systemd kennt hier keinen Dienst dieses Namens. Es kann ein Systemdienst sein oder einer dieses Kontos: Prüfen Sie, welcher.",
+                "notNode": "Dieser Dienst führt keinen Knoten aus: Sein Befehl ist nicht edet-node malachite mit Optionen.",
+                "noHome": "Der Befehl dieses Dienstes nennt kein --home.",
+                "badValue": "Der Befehl dieses Dienstes enthält einen Port oder eine Blockhöhe, die keine Zahl ist.",
+                "noClientPort": "Der Befehl dieses Dienstes nennt keinen --client-port: Ohne ihn kann die App den Knoten nicht fragen, wie es ihm geht.",
+                "home": "Das Home-Verzeichnis des Knotens, {home}, ist kein Ordner, den dieses Konto sehen kann.",
+                "other": "Nicht eingerichtet: {why}"
+            }
         }
     },
     "support": {
@@ -985,6 +1131,7 @@
         "arbiters": "Adressen der Schiedsleute (eine pro Zeile)",
         "badAmount": "Geben Sie einen positiven Betrag ein.",
         "empty": "Noch nichts — tippen Sie auf +, um Ihren ersten Kauf zu erfassen.",
+        "notRead": "Ihr Verlauf wurde auf diesem Gerät noch nicht gelesen. Er wird gelesen, sobald ein Knoten antwortet.",
         "history": "Ihre Transaktionshistorie",
         "keyedExplainer": "Dieser Kauf erreicht den Verkäufer über seine Einladung, die sein QR-Code mitführt; ohne sie verlässt er dieses Gerät als Code, den Sie ihm zeigen. So oder so legt seine Signatur Ihr Konto an und erfasst den Kauf in einem Zug.",
         "keyedSummary": "Kaufen bezahlt den Verkäufer sofort — und Sie haben noch kein Konto, seine Signatur legt es an. Seine Stellung deckt diesen ersten Kauf, so weit sie reicht, und was sie nicht deckt, ist ein Schuldschein, den er gegen Sie hält.",
@@ -1001,6 +1148,7 @@
         "purchase": "Kauf erfassen",
         "purchaseExplainer": "Geben Sie die Wallet-Adresse des Verkäufers ein oder scannen Sie seinen QR-Code. Der Kauf wird verbindlich, sobald er ihn in seiner App signiert.",
         "purchaseSummary": "Kaufen bezahlt den Verkäufer sofort: aus Ihrer negativen Schuld, dann mit der Deckung der Gemeinschaft, soweit Ihre Kapazität sie trägt, dann mit einem Schuldschein, den der Verkäufer hält.",
+        "purchaseSummaryOffline": "Kaufen, während kein Knoten antwortet, bezahlt den Verkäufer erst, wenn das Hauptbuch den Kauf ordnet: aus Ihrer negativen Schuld, dann mit der Deckung der Gemeinschaft, voraussichtlich nur so weit Ihr Pass reicht, dann mit einem Schuldschein, den der Verkäufer hält.",
         "record": "Kauf erfassen",
         "sellerAddress": "Adresse des Verkäufers",
         "sentToSeller": "An {seller} gesendet: Die App dort bittet jetzt um die Unterschrift. Sobald unterschrieben ist, erscheint der Kauf in Ihrem Verlauf; falls {seller} ihn nicht sieht, zeigen Sie den unter Transaktionen aufbewahrten Code.",
@@ -1027,13 +1175,19 @@
         "historyNote": "Einer, der vollständig aus dem, was der Verkäufer dem Käufer schuldet, und aus negativer Schuld bezahlt wurde, ist ein abgeschlossener Eintrag; einer, der etwas verbucht, ist ein Vertrag — eine Schuld gegenüber der Gemeinschaft oder ein Schuldschein. Ein Verkauf, der einen Schuldschein tilgt, erscheint bei dem Schuldschein, den er bezahlt.",
         "arbUnreachable": "Die Schiedsrichteradresse {address} konnte nicht nachgeschlagen werden: Der Knoten hat nicht geantwortet. Versuchen Sie es gleich noch einmal.",
         "arbUnconfirmed": "Die Validatoren haben die Schiedsrichteradresse {address} nicht benannt, nur der Knoten, von dem Sie lesen. Versuchen Sie es gleich noch einmal.",
-        "sellerUnconfirmed": "Die Validatoren haben diesen Verkäufer nicht benannt, nur der Knoten, von dem Sie lesen. Scannen Sie den Code oder versuchen Sie es gleich noch einmal."
+        "sellerUnconfirmed": "Die Validatoren haben diesen Verkäufer nicht benannt, nur der Knoten, von dem Sie lesen. Scannen Sie den Code oder versuchen Sie es gleich noch einmal.",
+        "offerBodyOffline": "Ihr Kauf ist auf diesem Gerät signiert. Er scannt den Code, oder Sie schicken ihm den Text; er prüft und signiert. Wer von Ihnen beiden zuerst einen Knoten erreicht, sendet ihn, und das Hauptbuch erfasst ihn einmal. Bis dahin bleibt der Code unter Transaktionen; zeigt er Ihnen seinen signierten Code, geben Sie ihn dort ein.",
+        "offerOfflineMark": "Ohne antwortenden Knoten erstellt. Voraussichtlich: {covered} von der Gemeinschaft gedeckt und {iou} als Schuldschein, den Sie dem Verkäufer schulden, wenn er das Hauptbuch bis zum {date} erreicht; danach ist auch der gedeckte Teil ein Schuldschein.",
+        "offerOfflineMarkNone": "Ohne antwortenden Knoten erstellt. Ihr Pass lässt dafür keinen Raum: Die Gemeinschaft deckt nichts davon, und voraussichtlich sind {iou} ein Schuldschein, den Sie dem Verkäufer schulden.",
+        "offlineSummary": "Kein Knoten antwortet, daher geht dieser Kauf als Code hinaus, den Sie dem Verkäufer zeigen.",
+        "offlineExplainer": "So lässt sich nur ein Verkäufer bezahlen, den die Validatoren diesem Gerät benannt haben. Seine Signatur schließt den Kauf ab, und wer von Ihnen beiden zuerst einen Knoten erreicht, sendet ihn. Er nennt kein Schlichtungsgremium. Ihr Pass zeigt dem Verkäufer, wie weit die Gemeinschaft deckt, was Sie ab Ihrem Zählstand kaufen; wie dieser Kauf voraussichtlich bezahlt wird, steht unten.",
+        "offerOfflineMarkNoPass": "Ohne antwortenden Knoten und ohne Pass erstellt: Die Gemeinschaft deckt nichts davon, und voraussichtlich sind {iou} ein Schuldschein, den Sie dem Verkäufer schulden."
     },
     "txkind": {
         "arbAttest": "{arbiter} attestiert {amount} auf Vertrag #{contract}",
         "assent": "Zustimmung zu Vorschlag #{proposal}",
         "declareSeed": "Einlage auf {amount} senken",
-        "exit": "{member} verlässt die Gemeinschaft",
+        "exit": "{member} bittet darum, die Gemeinschaft zu verlassen, oder verlässt sie nach Ablauf der Wartezeit",
         "extend": "Vertrag #{contract} bis zum {date} verlängern",
         "listBeneficiaries": "{supporter} legt fest, wer an seinen Verkäufen beteiligt ist; Begünstigte: {count}",
         "markExpired": "Vertrag #{contract} als ausgefallen markieren",
@@ -1069,7 +1223,8 @@
         "corridorMirrorForwarded": "{seller} erhält {paid} für eine Zahlung von {amount} Einheiten von {partner}, von {partner} aus {origin} weitergeleitet, zum Kurs dieser Gemeinschaft; was die negative Schuld und die Deckung des Korridors nicht zahlen, ist ein Schuldschein, den er ihm schuldet, {due}",
         "corridorMirrorForwardedUnpriced": "Eine Zahlung von {amount} Einheiten von {partner}, von {partner} aus {origin} über den Korridor weitergeleitet, hier zum Kurs dieser Gemeinschaft bezahlt, den dieses Gerät nicht gelesen hat",
         "corridorSendRouted": "{amount} über {via} an {chain} senden",
-        "corridorForward": "Zahlung Nr. {n} von {partner} an die nächste Gemeinschaft ihrer Route weiterleiten"
+        "corridorForward": "Zahlung Nr. {n} von {partner} an die nächste Gemeinschaft ihrer Route weiterleiten",
+        "stay": "{member} bleibt in der Gemeinschaft und sagt den Austritt ab"
     },
     "waiting": {
         "requestTitle": "Wartet auf Sie",
@@ -1171,6 +1326,7 @@
         "paysNothingOf": "Das zahlt nichts von den {amount}, die Sie der Gemeinschaft schulden, fällig am {date}.",
         "paysNothingOfSeveral": "Das zahlt nichts von den {amount}, die Sie der Gemeinschaft schulden; die erste dieser Schulden ist am {date} fällig.",
         "balanceUnknown": "Der Rest, {amount}, kommt zuerst aus der negativen Schuld von {buyer}, soweit sie reicht; dieser Bildschirm zeigt diese negative Schuld nicht.",
+        "balanceUnknownWhole": "{amount} kommt zuerst aus der negativen Schuld von {buyer}, soweit sie reicht; dieser Bildschirm zeigt diese negative Schuld nicht.",
         "balanceBuy": "{amount} aus Ihrer negativen Schuld, den neuesten Teil zuerst.",
         "balanceSell": "{amount} aus der negativen Schuld von {buyer}.",
         "noTerm": "Er hat keine Fälligkeit und verbucht daher nichts: Das Hauptbuch lehnt ihn ab, sofern nicht das, was der Verkäufer dem Käufer schuldet, und die negative Schuld des Käufers ihn vollständig bezahlen.",
@@ -1202,7 +1358,14 @@
         "firstDefault": "{amount} auf Ihren Ausfall",
         "firstDebts": "{amount} auf Ihre Schulden",
         "firstOtherDebts": "{amount} auf Ihre übrigen Schulden",
-        "firstJoin": ", "
+        "firstJoin": ", ",
+        "titleExpected": "Wie {amount} voraussichtlich bezahlt wird",
+        "coveredSellExpected": "Erreicht er das Hauptbuch rechtzeitig, werden voraussichtlich bis zu {amount} von der Gemeinschaft gedeckt und an Sie gezahlt: {buyer} schuldet es dann der Gemeinschaft, nicht Ihnen.",
+        "paidInFullExpected": "Erreicht er das Hauptbuch rechtzeitig, bleibt Ihnen voraussichtlich nichts als Schuldschein.",
+        "expectedNoPassBuy": "Voraussichtlich, noch nicht gebucht: Ohne Pass deckt die Gemeinschaft nichts davon.",
+        "expectedNoPassSell": "Voraussichtlich, noch nicht gebucht: Ohne einen Pass, auf den sich dieses Gerät stützen kann, rechnen Sie damit, dass die Gemeinschaft nichts davon deckt.",
+        "expectedBuy": "Voraussichtlich, noch nicht gebucht. Das gilt, wenn er das Hauptbuch bis zum {date} erreicht, dem Ende des Deckungsfensters Ihres Passes; danach ist auch, was die Gemeinschaft decken würde, ein Schuldschein. Käufe, die das Hauptbuch zuerst erreichen, Ihre oder die anderer Mitglieder, können dieselbe Deckung beanspruchen.",
+        "expectedSell": "Voraussichtlich, noch nicht gebucht. Das stützt sich auf den Pass von {buyer}, den Validatoren mit mehr als einem Drittel der Stimmkraft signiert haben, und auf das, was Sie darauf bereits signiert haben. Es gilt, wenn er das Hauptbuch bis zum {date} erreicht; danach ist auch, was die Gemeinschaft decken würde, ein Schuldschein. Käufe, die das Hauptbuch zuerst erreichen, können dieselbe Deckung beanspruchen."
     },
     "risk": {
         "noHistory": "noch keine Historie",
@@ -1233,7 +1396,7 @@
             "forget": "Damit wird eine Identität von diesem Gerät entfernt.",
             "import": "Damit wird ein Schlüssel, den dieses Gerät hält, durch den aus der Sicherung ersetzt.",
             "network": "Damit ändern sich das Netzwerk und die Chain, an die Ihre Signaturen gebunden sind.",
-            "exit": "Sie verlassen die Gemeinschaft: Ein ausgetretener Schlüssel kann nicht als er selbst zurückkehren.",
+            "exit": "Sie verlassen die Gemeinschaft endgültig: Ein ausgetretener Schlüssel kann nicht als er selbst zurückkehren.",
             "recovery": "Damit stellen Sie Ihre Einlage hinter die Neugründung des Hauptbuchs unter einer neuen Validatorenmenge, und der Code lässt sich nicht zurücknehmen.",
             "policy": "Damit ändern Sie, was dieses Gerät in Ihrem Namen ohne Nachfrage unterschreibt, solange die App geöffnet ist."
         },
@@ -1486,8 +1649,8 @@
             "definition": "Ihr Platz im Hauptbuch, eröffnet durch den ersten Handel, der Ihren Schlüssel nennt. Eine Person, ein Konto."
         },
         "suspended": {
-            "term": "Gesperrt",
-            "definition": "Per Abstimmung der Einlagemitglieder vom Kaufen ausgeschlossen, bis es entsperrt wird. Seine Verkäufe tilgen seine Schulden; beim Austritt geht seine negative Schuld an die Reserve."
+            "term": "Suspendiert",
+            "definition": "Per Abstimmung der Einlagemitglieder vom Kaufen ausgeschlossen, bis die Suspendierung aufgehoben wird. Seine Verkäufe tilgen seine Schulden; beim Austritt geht seine negative Schuld an die Reserve."
         },
         "contract": {
             "term": "Vertrag",
@@ -1504,6 +1667,60 @@
         "guardians": {
             "term": "Wächter",
             "definition": "Von Ihnen benannte Mitglieder, die Ihr Konto bei Schlüsselverlust gemeinsam auf einen neuen übertragen. Ihr alter Schlüssel kann rechtzeitig widersprechen."
+        },
+        "pass": {
+            "term": "Pass",
+            "definition": "Was Validatoren über Ihr Konto signieren, während ein Knoten antwortet: wie weit Ihr Zählstand reichen darf. Verkäufer lesen ihn, wenn kein Knoten antwortet."
+        },
+        "count": {
+            "term": "Zählstand",
+            "definition": "Laufende Summe der Deckung, die Ihre ohne antwortenden Knoten getätigten Käufe beansprucht haben. Die Gemeinschaft deckt jeden Betrag davon einmal."
+        },
+        "coverWindow": {
+            "term": "Deckungsfenster",
+            "definition": "Wie lange nach dem Lesen seines Passes ein ohne antwortenden Knoten getätigter Kauf gedeckt bleibt. Danach ist er ein Schuldschein. Per Abstimmung festgelegt."
+        }
+    },
+    "cosigned": {
+        "title": "Wartet auf das Hauptbuch",
+        "summary": "Von Ihnen beiden signiert, während kein Knoten antwortete.",
+        "summaryOffline": "Von Ihnen beiden signiert, während kein Knoten antwortete. Die Datumsangaben sind Schätzungen, bis ein Knoten antwortet.",
+        "intro": "Jeder zeigt, wie er beim Signieren voraussichtlich bezahlt werden sollte: gedeckt, so weit der Pass des Käufers reicht, wenn er das Hauptbuch innerhalb des Deckungsfensters des Passes erreicht, und danach ein Schuldschein. Wer von Ihnen beiden zuerst einen Knoten erreicht, sendet ihn, und das Hauptbuch erfasst ihn einmal; dieses Gerät sendet ihn von selbst, sobald ein Knoten antwortet, und sagt, wie das Hauptbuch ihn bucht. Sobald er gebucht ist, erscheint er in Ihrer Historie.",
+        "buying": "Kauf von {amount} bei {name}",
+        "selling": "Verkauf von {amount} an {name}",
+        "replayed": "Er hat das Hauptbuch schon erreicht, vom anderen Gerät gesendet: Ihre Historie zeigt, ob er gebucht wurde.",
+        "refusedLine": "Das Hauptbuch hat ihn abgelehnt: {reason}",
+        "expiredLine": "Nicht bis zum {date} gesendet: Steht er nicht in Ihrer Historie, erfasst das Hauptbuch ihn jetzt nicht mehr.",
+        "sendBy": "Zu senden bis zum {date}",
+        "dismiss": "Verwerfen",
+        "sold": "Der Kauf von {buyer} über {amount} steht im Hauptbuch: Er ist jetzt in Ihrer Historie.",
+        "soldRefused": "Das Hauptbuch hat den Kauf von {buyer} über {amount} abgelehnt: {reason}",
+        "expectedBuy": "Voraussichtlich: {covered} von der Gemeinschaft gedeckt und {iou} als Schuldschein, wenn er das Hauptbuch bis zum {date} erreicht.",
+        "expectedBuyNone": "Voraussichtlich: nichts von der Gemeinschaft gedeckt, da Ihr Pass dafür keinen Raum lässt; {iou} als Schuldschein.",
+        "expectedSell": "Voraussichtlich: bis zu {covered} von der Gemeinschaft gedeckt, der Rest aus der negativen Schuld von {name} oder als Schuldschein, den Sie halten, wenn er das Hauptbuch bis zum {date} erreicht.",
+        "expectedSellNone": "Voraussichtlich: nichts von der Gemeinschaft gedeckt; alles aus der negativen Schuld von {name} oder als Schuldschein, den Sie halten.",
+        "expectedNone": "Voraussichtlich: nichts von der Gemeinschaft gedeckt, da er ohne einen Pass signiert wurde, auf den man sich stützen kann.",
+        "sentLine": "Wie das Hauptbuch ihn beim Senden las: {covered} von der Gemeinschaft gedeckt, {iou} als Schuldschein.",
+        "laterLine": "Noch nicht angenommen: {reason} Dieses Gerät sendet ihn von selbst erneut.",
+        "sentBuy": "Ihr Kauf von {amount} bei {name} ist auf dem Weg ins Hauptbuch, das davon, wie es ihn jetzt liest, {covered} als von der Gemeinschaft gedeckt bucht und {iou} als Schuldschein, den Sie {name} schulden.",
+        "sentSell": "Der Kauf von {amount} durch {name} ist auf dem Weg ins Hauptbuch, das davon, wie es ihn jetzt liest, {covered} als von der Gemeinschaft gedeckt bucht und {iou} als Schuldschein, den Sie halten.",
+        "sentPaidBuy": "Die übrigen {paid} sind sofort bezahlt, zuerst durch das, was {name} Ihnen schuldet, dann durch Ihre negative Schuld.",
+        "sentPaidSell": "Die übrigen {paid} sind sofort bezahlt, zuerst durch das, was Sie {name} schulden, dann durch die negative Schuld von {name}.",
+        "lessCoveredWindow": "Beim Signieren sollten voraussichtlich {expected} gedeckt sein. Er erreicht das Hauptbuch nach dem {date}, als das Deckungsfenster des Passes endete, unter dem er signiert wurde, und danach ist ein ohne antwortenden Knoten erstellter Kauf ein Schuldschein.",
+        "lessCoveredFirst": "Beim Signieren sollten voraussichtlich {expected} gedeckt sein. Käufe, die das Hauptbuch vorher erreichten, haben dieselbe Deckung zuerst beansprucht, und was sie übrig ließen, ist der Schuldschein.",
+        "later": "Das Hauptbuch kann den Kauf von {amount} mit {name} noch nicht annehmen: {reason} Dieses Gerät sendet ihn von selbst erneut."
+    },
+    "pass": {
+        "held": "Ihr Pass, gelesen am {read}, gilt bis zum {end}. Bis zu {room} mehr von dem, was Sie kaufen, während kein Knoten antwortet, kann gedeckt werden.",
+        "none": {
+            "unread": "Sie haben noch keinen Pass: Dieses Gerät liest von selbst einen, während ein Knoten antwortet.",
+            "ended": "Ihr Pass galt bis zum {date}, und seither hat kein Knoten geantwortet, um einen neuen zu lesen.",
+            "notActive": "Die Validatoren stellen keinen Pass aus, solange Ihr Konto nicht aktiv ist.",
+            "leaving": "Die Validatoren stellen keinen Pass aus, während Sie die Gemeinschaft verlassen; Bleiben, in den Einstellungen, sagt den Austritt ab.",
+            "empty": "Die Validatoren stellen keinen Pass aus, solange Ihr Konto nichts hält und darauf wartet, stillgelegt zu werden; ein Kauf oder Verkauf, während ein Knoten antwortet, erhält es.",
+            "rotation": "Die Validatoren stellen keinen Pass aus, solange für Ihr Konto eine Schlüsselrotation aussteht.",
+            "keys": "Die Validatoren können die Schlüssel, mit denen Ihr Konto unterschreibt, in keinem Pass nennen.",
+            "unanswered": "Als dieses Gerät zuletzt fragte, antworteten zu wenige Validatoren mit demselben Pass; es fragt erneut, während ein Knoten antwortet."
         }
     }
 }

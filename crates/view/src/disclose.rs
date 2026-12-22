@@ -497,15 +497,167 @@ pub fn fill_detail(
 }
 
 /// One member, as `viewer` may see them: the node's `/member/:id`, with its
-/// one cut computed in place. A caller holding a lock it must not hold across
-/// a max-flow builds the detail with `member_view` and fills it with
-/// `fill_detail` once the cut is known.
+/// one cut and its operation-bond figures computed in place. A caller holding
+/// a lock it must not hold across a max-flow builds the detail with
+/// `member_view` and fills it with `fill_detail` and `operation_bond` once
+/// they are known.
 pub fn member(st: &edet_state::State, id: u64, viewer: Option<u64>) -> Value {
-    let (mut value, owed) = member_view(st, id, viewer, &|_| None);
-    if let (Some(p), Value::Object(entry)) = (owed, &mut value) {
-        fill_detail(entry, &p, st.capacity_raw(id), &|x, party| visible_amount(st, x, party));
+    let (mut value, owed, bond) = member_view(st, id, viewer, &|_| None, &|_| None);
+    if let Value::Object(entry) = &mut value {
+        if let Some(p) = owed {
+            fill_detail(entry, &p, st.capacity_raw(id), &|x, party| visible_amount(st, x, party));
+        }
+        if let Some(id) = bond {
+            entry.insert("operation_bond".into(), operation_bond(st, id));
+        }
     }
     value
+}
+
+/// **A member's own operation-bond and seat figures**, exact: the
+/// `operation_bond` block of its detail, served only to whoever reads its
+/// financial family (the member and a validator). Every figure but the counts
+/// reads the graph — the seed's reach for the headroom and the floors, the
+/// seat reach, one search per buyer for the drawable seats — so a node
+/// computes it off the request's worker, under the permit a cut takes, and
+/// keeps it with the generation (`Generation::operation_bond`). On the
+/// request's worker it cost a 500,000-account node 6 ms of every member's own
+/// read.
+pub fn operation_bond(st: &edet_state::State, id: u64) -> Value {
+    let Some(m) = st.members.get(&id) else {
+        return Value::Null;
+    };
+    json!({
+        "encumbered": visible_minor(st, m.bond_enc(), true),
+        // The seed's reach and the member's own negative debt, net of
+        // debt, encumbrance and forfeit, floored at zero.
+        "headroom": visible_amount(st, st.bond_headroom(id), true),
+        // The BOND unit (`ParamKey::BondFraction`), what one unit of
+        // a transition class reserves.
+        "unit": visible_amount(st, st.params.bond_unit(), true),
+        // The SEAT unit (`ParamKey::SeatFraction`), what one row holds
+        // of its sponsor's reach for the life of the row: a dial apart
+        // from the bond, so `seat_reach` is divided by this one.
+        "seat_unit": visible_amount(st, st.params.seat_unit(), true),
+        // `bond::free_remaining`, never `allowance - used`: the gate
+        // grants no allowance at all to a member with nothing to lose
+        // (a per-key allowance is the free-signature bound's own defect
+        // one layer down), and this line did not know it. Measured
+        // measured on the wrong reading: a seed member withdraws, the member's
+        // `conferrable` and `bond_headroom` both fall to 0, every write
+        // comes back `ET-BND-001`, and their own wallet reported **32 of
+        // 32 free actions** in the "good" tone. The gate and the view
+        // answer with one function now.
+        "free_remaining": edet_state::bond::free_remaining(st, id),
+        // **The qualification itself, because the client was
+        // re-deriving it.** `allowanceState` compared the `conferrable`
+        // above against dust, which is what the gate did when that line
+        // was written — and the gate now reads the same quantity GROSS
+        // of live credit, so the comparison would have gone quietly
+        // wrong in the one direction that matters: a member whose
+        // backers were merely busy would be told nobody had backed
+        // them. The ledger answers its own question here.
+        "established": edet_state::bond::established(st, id),
+        // **Whether a proposal of this member's clears the floor**
+        // (`bond::has_something_to_lose`, what `apply::propose`
+        // reads): `established` without the status, which is
+        // `may_govern`'s question, so a suspended seed member may
+        // still put its own reinstatement on the record. A seed
+        // amendment is exempt from the floor at the ledger.
+        "may_propose": edet_state::bond::has_something_to_lose(st, id),
+        // **What a row costs, beside what the work costs.** A bond is a
+        // rate — it refills every epoch — and a row is a stock, so
+        // seating one holds a seat unit of this reach for as long as the
+        // row exists and nothing gives it back. Divided by `seat_unit`
+        // it is how many more newcomers this member's standing carries,
+        // which is a promise the ledger keeps rather than a figure
+        // beside it. The seed's reach alone: a balance raises the
+        // headroom and seats nobody (`State::can_seat_minor`).
+        "seat_reach": visible_amount(st, st.seat_reach(id), true),
+        // **Rows this member can seat on the reach of members who owe
+        // it**, beside the ones its own reach carries: a seller who
+        // only sells has no reach, and a trade seating a newcomer
+        // beside them is held on a buyer (`State::drawn_sponsor`).
+        // A count of rows, each buyer asked alone as the state
+        // stands; the first is exactly the one the gate would take.
+        "seats_drawable": st.drawable_seats(id),
+        // And the other side of it: rows sellers seated on this
+        // member's reach, which it carries for as long as they stand.
+        "seats_drawn_on_you": m.drawn.len(),
+        // The one self-act the seat paid for, while it is unspent: a
+        // newcomer registers guardians once without a co-signer.
+        "seat_slot": m.seat_slot,
+        "saturated_epochs": m.bond_saturated_epochs,
+    })
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Reads that walked the whole book or every stake because the index
+    /// they would have read was stale: what a probe reads to say a member's
+    /// detail took the index.
+    static WALKS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// One read that walked: counted for a probe, and nothing outside a test.
+fn walked() {
+    #[cfg(test)]
+    WALKS.with(|w| w.set(w.get() + 1));
+}
+
+/// **The rows `debtor` owes, in ascending id**: off the contract book's index
+/// where it is fresh (`Book::rows_of`), else a walk of the whole book, which
+/// answers the same. A member's detail read walked the book on every call.
+fn rows_owed_by(st: &edet_state::State, debtor: u64) -> Vec<&edet_state::types::Contract> {
+    let walk = || {
+        st.contracts
+            .values()
+            .map(|c| &**c)
+            .filter(|c| c.debtor == debtor)
+            .collect::<Vec<_>>()
+    };
+    match st.contracts.rows_of(debtor) {
+        Some(ids) => {
+            let rows: Vec<_> = ids.filter_map(|cid| st.contracts.get(&cid).map(|c| &**c)).collect();
+            debug_assert!(
+                rows.iter().map(|c| c.id).eq(walk().iter().map(|c| c.id)),
+                "the book's index answers other rows than its walk for member {debtor}"
+            );
+            rows
+        }
+        None => {
+            walked();
+            walk()
+        }
+    }
+}
+
+/// **The stakes into `debtor` and their readings, in ascending backer**: off
+/// the stakes' reverse index where it is fresh (`Stakes::backers_of`, which
+/// may still name a backer whose stake is gone, and twice), else a walk of
+/// every stake, which answers the same. A member's detail read walked all of
+/// them on every call: 28 ms a read at four million stakes.
+fn stakes_into(st: &edet_state::State, debtor: usize) -> Vec<(usize, u64)> {
+    let walk = || {
+        st.edges
+            .iter()
+            .filter(|((_, d), _)| *d == debtor)
+            .map(|(&(c, _), &w)| (c, w))
+            .collect::<Vec<_>>()
+    };
+    if !st.edges.is_indexed() {
+        walked();
+        return walk();
+    }
+    let mut backers = st.edges.backers_of(debtor).to_vec();
+    backers.sort_unstable();
+    backers.dedup();
+    let stakes: Vec<(usize, u64)> = backers
+        .into_iter()
+        .filter_map(|c| st.edges.get(&(c, debtor)).map(|&w| (c, w)))
+        .collect();
+    debug_assert_eq!(stakes, walk(), "the stakes' index answers other stakes than their walk into {debtor}");
+    stakes
 }
 
 /// One member, as `viewer` may see them, with the figures a cut decides left
@@ -519,15 +671,22 @@ pub fn member(st: &edet_state::State, id: u64, viewer: Option<u64>) -> Value {
 /// caller still owes it (`fill_detail`). An ANONYMOUS caller is owed nothing
 /// and served none of them: capacity is a risk signal, gated exactly as it is
 /// on the list, and an unauthenticated flood then costs no query at all.
+///
+/// **The operation-bond block reads the graph too** (`operation_bond`), for
+/// whoever reads the member's financial family: `bond` answers it when its
+/// caller already holds it; otherwise the detail comes back without it and
+/// with the member the caller still owes it for.
 pub fn member_view(
     st: &edet_state::State,
     id: u64,
     viewer: Option<u64>,
     cached: &dyn Fn(u64) -> Option<f64>,
-) -> (Value, Option<PendingCapacity>) {
+    bond: &dyn Fn(u64) -> Option<Value>,
+) -> (Value, Option<PendingCapacity>, Option<u64>) {
     let Some(m) = st.members.get(&id) else {
-        return (json!({ "error": "unknown member" }), None);
+        return (json!({ "error": "unknown member" }), None, None);
     };
+    let mut bond_owed = None;
     let full_access = full_access(st, m, viewer);
     // Who the row's relationship fields and its edges are for: the member
     // themself and a validator, never the corridor exception, which widens
@@ -562,9 +721,8 @@ pub fn member_view(
     // not.
     let edge_visible =
         |c: &edet_state::types::Contract| own_access || viewer.is_some_and(|v| v == c.debtor || v == c.creditor);
-    let owes: Vec<Value> = st
-        .contracts
-        .values()
+    let owes: Vec<Value> = rows_owed_by(st, id)
+        .into_iter()
         .filter(|c| c.debtor == id && !matches!(c.status, ContractStatus::Settled))
         .filter(|c| edge_visible(c))
         .map(|c| contract_view(c, st, viewer))
@@ -676,6 +834,23 @@ pub fn member_view(
     // (a rotation takes effect at the height the ledger names it).
     out.insert("consensus_key".into(), json!(m.consensus_key.map(|k| hex32(&k))));
     out.insert("joined_epoch".into(), json!(m.joined_epoch));
+    // **A pending exit** (`Member.exit_at`): the epoch it falls due, or null,
+    // to the member themself and a validator. Leaving is the member's own
+    // business until it has left, which `status` tells everybody.
+    if own_access {
+        out.insert("exit_at".into(), json!(m.exit_at));
+    }
+    // **The member's own count** (`edet_state::count::Figures`): the floor it
+    // settles to, the highest point recorded and what between the two its own
+    // offline promises not yet ordered hold, positions in minor units as a
+    // stretch names them. To the member alone: a seller learns the top and
+    // the ceiling from the pass the member shows it, and nobody learns more.
+    // The ceiling needs the cut, so the node adds it beside these where it
+    // has one (`serve::views::MemberDetail::finish`).
+    if viewer == Some(id) && m.corridor.is_none() {
+        let f = edet_state::count::Figures::of(st, &m.count);
+        out.insert("count".into(), json!({ "floor": f.floor, "top": f.top, "held": f.held }));
+    }
     out.insert("owes".into(), Value::Array(owes));
     out.insert("owed".into(), Value::Array(owed));
 
@@ -733,13 +908,11 @@ pub fn member_view(
     // what a sender's payment paid down, sealed as the purchase is
     // (`counterparty_access`).
     if viewer.is_some() {
-        let backers: Vec<Value> = st
-            .edges
-            .iter()
-            .filter(|((_, d), _)| *d == id as usize)
-            .map(|((c, _), &w)| {
+        let backers: Vec<Value> = stakes_into(st, id as usize)
+            .into_iter()
+            .map(|(c, w)| {
                 json!({
-                    "member": *c as u64,
+                    "member": c as u64,
                     "amount": visible_amount(st, edet_state::state::State::from_minor(w), own_access),
                 })
             })
@@ -792,71 +965,15 @@ pub fn member_view(
         // its debt. The client needs it to warn BEFORE a member hits the
         // ceiling, which is the difference between a wallet that explains a
         // refusal and one that merely reports it.
-        out.insert(
-            "operation_bond".into(),
-            json!({
-                "encumbered": visible_minor(st, m.bond_enc(), full_access),
-                // The seed's reach and the member's own negative debt, net of
-                // debt, encumbrance and forfeit, floored at zero.
-                "headroom": visible_amount(st, st.bond_headroom(id), full_access),
-                // The BOND unit (`ParamKey::BondFraction`), what one unit of
-                // a transition class reserves.
-                "unit": visible_amount(st, st.params.bond_unit(), full_access),
-                // The SEAT unit (`ParamKey::SeatFraction`), what one row holds
-                // of its sponsor's reach for the life of the row: a dial apart
-                // from the bond, so `seat_reach` is divided by this one.
-                "seat_unit": visible_amount(st, st.params.seat_unit(), full_access),
-                // `bond::free_remaining`, never `allowance - used`: the gate
-                // grants no allowance at all to a member with nothing to lose
-                // (a per-key allowance is the free-signature bound's own defect
-                // one layer down), and this line did not know it. Measured
-                // measured on the wrong reading: a seed member withdraws, the member's
-                // `conferrable` and `bond_headroom` both fall to 0, every write
-                // comes back `ET-BND-001`, and their own wallet reported **32 of
-                // 32 free actions** in the "good" tone. The gate and the view
-                // answer with one function now.
-                "free_remaining": edet_state::bond::free_remaining(st, id),
-                // **The qualification itself, because the client was
-                // re-deriving it.** `allowanceState` compared the `conferrable`
-                // above against dust, which is what the gate did when that line
-                // was written — and the gate now reads the same quantity GROSS
-                // of live credit, so the comparison would have gone quietly
-                // wrong in the one direction that matters: a member whose
-                // backers were merely busy would be told nobody had backed
-                // them. The ledger answers its own question here.
-                "established": edet_state::bond::established(st, id),
-                // **Whether a proposal of this member's clears the floor**
-                // (`bond::has_something_to_lose`, what `apply::propose`
-                // reads): `established` without the status, which is
-                // `may_govern`'s question, so a suspended seed member may
-                // still put its own reinstatement on the record. A seed
-                // amendment is exempt from the floor at the ledger.
-                "may_propose": edet_state::bond::has_something_to_lose(st, id),
-                // **What a row costs, beside what the work costs.** A bond is a
-                // rate — it refills every epoch — and a row is a stock, so
-                // seating one holds a seat unit of this reach for as long as the
-                // row exists and nothing gives it back. Divided by `seat_unit`
-                // it is how many more newcomers this member's standing carries,
-                // which is a promise the ledger keeps rather than a figure
-                // beside it. The seed's reach alone: a balance raises the
-                // headroom and seats nobody (`State::can_seat_minor`).
-                "seat_reach": visible_amount(st, st.seat_reach(id), full_access),
-                // **Rows this member can seat on the reach of members who owe
-                // it**, beside the ones its own reach carries: a seller who
-                // only sells has no reach, and a trade seating a newcomer
-                // beside them is held on a buyer (`State::drawn_sponsor`).
-                // A count of rows, each buyer asked alone as the state
-                // stands; the first is exactly the one the gate would take.
-                "seats_drawable": st.drawable_seats(id),
-                // And the other side of it: rows sellers seated on this
-                // member's reach, which it carries for as long as they stand.
-                "seats_drawn_on_you": m.drawn.len(),
-                // The one self-act the seat paid for, while it is unspent: a
-                // newcomer registers guardians once without a co-signer.
-                "seat_slot": m.seat_slot,
-                "saturated_epochs": m.bond_saturated_epochs,
-            }),
-        );
+        // The block's figures read the graph — a seed's reach, a seat's, a
+        // search per buyer it may seat on — so a caller off the request's
+        // worker computes them (`bond`, `operation_bond`), once a generation.
+        match bond(id) {
+            Some(figures) => {
+                out.insert("operation_bond".into(), figures);
+            }
+            None => bond_owed = Some(id),
+        }
         // **Directed proceeds**: the share of every receipt this member sends
         // to each beneficiary once its own debts due within
         // `direct_after_own_epochs` are paid, and who sends shares to it. A
@@ -881,7 +998,7 @@ pub fn member_view(
         out.insert("supporters".into(), Value::Array(supporters));
     }
 
-    (Value::Object(out), pending)
+    (Value::Object(out), pending, bond_owed)
 }
 
 pub fn param_key_str(k: ParamKey) -> &'static str {
@@ -895,13 +1012,15 @@ pub fn param_key_str(k: ParamKey) -> &'static str {
         ParamKey::FadeTerms => "FadeTerms",
         ParamKey::SeatFraction => "SeatFraction",
         ParamKey::StakeFraction => "StakeFraction",
+        ParamKey::PassLife => "PassLife",
+        ParamKey::CoverWindow => "CoverWindow",
     }
 }
 
 /// Every governed parameter, in the order `/params` serves them — the list a
 /// wallet offers a `ParamChange` from, so a key missing here is a door the
 /// ledger has and no member can reach.
-pub const GOVERNED: [ParamKey; 9] = [
+pub const GOVERNED: [ParamKey; 11] = [
     ParamKey::RiskK,
     ParamKey::SealAmounts,
     ParamKey::BondFraction,
@@ -911,6 +1030,8 @@ pub const GOVERNED: [ParamKey; 9] = [
     ParamKey::FadeTerms,
     ParamKey::SeatFraction,
     ParamKey::StakeFraction,
+    ParamKey::PassLife,
+    ParamKey::CoverWindow,
 ];
 
 /// Where `k` sits in `GOVERNED`. The match is exhaustive, so a key added to
@@ -927,6 +1048,8 @@ pub const fn governed_position(k: ParamKey) -> usize {
         ParamKey::FadeTerms => 6,
         ParamKey::SeatFraction => 7,
         ParamKey::StakeFraction => 8,
+        ParamKey::PassLife => 9,
+        ParamKey::CoverWindow => 10,
     }
 }
 
@@ -1401,6 +1524,7 @@ mod tests {
                     window_epochs: 30,
                     award_cap: 700.0,
                 }),
+                offline: None,
             },
             [5; 32],
             30,
@@ -1473,6 +1597,7 @@ mod tests {
                 amount: 700.0,
                 maturity_epochs: 30,
                 arb: None,
+                offline: None,
             },
             [6; 32],
             30,
@@ -1527,6 +1652,7 @@ mod tests {
                 amount: 700.0,
                 maturity_epochs: 30,
                 arb: None,
+                offline: None,
             },
             [7; 32],
             30,
@@ -1543,6 +1669,7 @@ mod tests {
                 amount: 300.0,
                 maturity_epochs: 30,
                 arb: None,
+                offline: None,
             },
             [8; 32],
             30,
@@ -1589,6 +1716,7 @@ mod tests {
                 amount: 1_000.0,
                 maturity_epochs: 30,
                 arb: None,
+                offline: None,
             },
             [7; 32],
             30,
@@ -1616,7 +1744,7 @@ mod tests {
         assert_eq!(bystander["capacity"].as_f64(), Some(edet_kernel::bucket::pow2_bucket(st.capacity_of(newcomer))));
 
         // Anonymous callers are owed no cut, and are served none of it.
-        let (anon, owed) = member_view(&st, newcomer, None, &|_| None);
+        let (anon, owed, _) = member_view(&st, newcomer, None, &|_| None, &|_| None);
         assert!(owed.is_none(), "nothing to compute for an anonymous caller");
         for field in ["capacity", "backing", "conferrable"] {
             assert!(anon.get(field).is_none(), "{field} served anonymously: {anon}");
@@ -1650,6 +1778,7 @@ mod tests {
                 amount: 600.0,
                 maturity_epochs: 30,
                 arb: None,
+                offline: None,
             },
             [7; 32],
             30,
@@ -1671,6 +1800,63 @@ mod tests {
         assert!(st.members[&buyer].rep.open_default > 0, "the buyer defaulted");
         assert_eq!(st.backing(buyer), 0.0, "the seed stands behind none of it");
         assert_eq!(served(&st), (Some(0.0), Some(0.0), 0), "and none of it is served");
+    }
+
+    /// **A member's detail reads its stakes and its rows off the indexes**,
+    /// and answers the same as the walk a stale index leaves it: a decoded
+    /// state carries neither index until a block rebuilds them. The walk read
+    /// every stake on the ledger for each detail, 28 ms a read at four
+    /// million.
+    ///
+    /// Mutation that bites: walk the stakes or the book whatever the index
+    /// says, and the indexed read counts a walk.
+    #[test]
+    fn a_members_detail_reads_its_stakes_and_rows_off_the_indexes() {
+        let mut st = State::default();
+        st.params.stake_fraction = 1.0;
+        let founder = st.add_seed_member(vec![[1; 32]], 1_000.0).expect("seed member");
+        let other = st.add_seed_member(vec![[4; 32]], 1_000.0).expect("seed member");
+        let buyer = st.new_account(vec![[3; 32]]);
+        st.place_stake(other, buyer, 200.0);
+        st.place_stake(founder, buyer, 600.0);
+        st.begin_block(60);
+        apply(
+            &mut st,
+            Tx::Sale {
+                seller: Party::Member(founder),
+                buyer: Party::Member(buyer),
+                amount: 300.0,
+                maturity_epochs: 30,
+                arb: None,
+                offline: None,
+            },
+            [7; 32],
+            30,
+            &[[1; 32], [3; 32]],
+            60,
+        )
+        .expect("a covered purchase");
+        assert!(st.edges.is_indexed() && st.contracts.is_indexed(), "both indexes kept by every write");
+
+        WALKS.with(|w| w.set(0));
+        let indexed = member(&st, buyer as u64, Some(buyer as u64));
+        assert_eq!(WALKS.with(|w| w.get()), 0, "the indexed read walked nothing");
+        let backers: Vec<u64> = indexed["backers"]
+            .as_array()
+            .expect("backers")
+            .iter()
+            .map(|b| b["member"].as_u64().expect("a member"))
+            .collect();
+        assert_eq!(backers, vec![founder as u64, other as u64], "every stake into it, in ascending backer");
+        assert_eq!(indexed["owes"].as_array().map(Vec::len), Some(1), "the row it owes");
+
+        let decoded: State =
+            edet_state::codec::decode(&edet_state::codec::encode(&st).expect("encodes")).expect("decodes");
+        assert!(!decoded.edges.is_indexed() && !decoded.contracts.is_indexed(), "a decoded state holds no index");
+        let walked = member(&decoded, buyer as u64, Some(buyer as u64));
+        assert_eq!(WALKS.with(|w| w.get()), 2, "a stale index walks the stakes and the book");
+        assert_eq!(walked["backers"], indexed["backers"]);
+        assert_eq!(walked["owes"], indexed["owes"]);
     }
 
     /// **A corridor row's own figures are exact to everybody, and the
@@ -1712,14 +1898,15 @@ mod tests {
             amount: 700.0,
             maturity_epochs: 30,
             arb: None,
+            offline: None,
         };
         apply(&mut st, sale, [9; 32], 30, &[key0, key1], 0).expect("a purchase");
         let mut c = st
             .contracts
             .values()
             .find(|c| c.debtor == 0 && c.creditor == 1)
-            .expect("the row")
-            .clone();
+            .map(|c| (**c).clone())
+            .expect("the row");
         let figure = State::to_minor(700.0);
         assert_eq!(c.outstanding, figure, "the fixture owes the whole purchase");
         c.debtor = row;
@@ -1732,7 +1919,7 @@ mod tests {
         assert_ne!(bucket, 700.0, "the fixture must be an amount the seal moves");
 
         for viewer in [None, Some(0u64)] {
-            let (v, _) = member_view(&st, row, viewer, &|_| None);
+            let (v, _, _) = member_view(&st, row, viewer, &|_| None, &|_| None);
             assert_eq!(v["balance"].as_f64(), Some(700.0), "the row's own figures exact to {viewer:?}: {v}");
             assert_eq!(v["debt"].as_f64(), Some(700.0), "{v}");
             assert_eq!(v["corridor"], "edet-peer");
@@ -1753,12 +1940,12 @@ mod tests {
         assert_eq!(sealed["outstanding"].as_f64(), Some(bucket), "the contract row as any purchase's: {sealed}");
         assert!(sealed.get("debtor").is_none() && sealed.get("creditor").is_none(), "{sealed}");
         for viewer in [1u64, 2] {
-            let (v, _) = member_view(&st, row, Some(viewer), &|_| None);
+            let (v, _, _) = member_view(&st, row, Some(viewer), &|_| None, &|_| None);
             let owes = v["owes"].as_array().expect("a list");
             assert_eq!(owes.len(), 1, "listed to the other party and a validator, {viewer}: {v}");
             assert_eq!(owes[0]["outstanding"].as_f64(), Some(700.0), "{v}");
         }
-        let (v, _) = member_view(&st, row, Some(2), &|_| None);
+        let (v, _, _) = member_view(&st, row, Some(2), &|_| None, &|_| None);
         assert_eq!(v["backers"][0]["amount"].as_f64(), Some(700.0), "a validator reads the stake exact: {v}");
 
         let listed = corridors(&st);

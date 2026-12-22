@@ -369,6 +369,7 @@ fn a_ring_of_free_keys_cannot_write() {
                 amount: 10.0,
                 maturity_epochs: MATURITY,
                 arb: None,
+                offline: None,
             },
             &[key(1), key(2)],
         ),
@@ -676,14 +677,28 @@ fn a_ledger_with_every_row_kind() -> Chain {
     c.ok(Tx::ListBeneficiaries { supporter: 2, entries: vec![(3, 0.5)] }, &[key(2)]);
     let k = common::stranger_key(1);
     c.ok(
-        Tx::Sale { seller: Party::Member(2), buyer: Party::Key(k), amount: 1.0, maturity_epochs: MATURITY, arb: None },
+        Tx::Sale {
+            seller: Party::Member(2),
+            buyer: Party::Key(k),
+            amount: 1.0,
+            maturity_epochs: MATURITY,
+            arb: None,
+            offline: None,
+        },
         &[k, key(2)],
     );
     assert!(!c.st.seat_reserved.is_empty(), "the scene must seat a row through a stake");
     // A seat drawn on a buyer: 5 only sells, and 3 owes it.
     let k = common::stranger_key(2);
     c.ok(
-        Tx::Sale { seller: Party::Member(5), buyer: Party::Key(k), amount: 1.0, maturity_epochs: MATURITY, arb: None },
+        Tx::Sale {
+            seller: Party::Member(5),
+            buyer: Party::Key(k),
+            amount: 1.0,
+            maturity_epochs: MATURITY,
+            arb: None,
+            offline: None,
+        },
         &[k, key(5)],
     );
     assert_eq!(c.st.members[&3].drawn.len(), 1, "the scene must draw a seat on a buyer");
@@ -765,6 +780,7 @@ fn an_ordinary_block_is_audited_by_the_rows_it_wrote() {
                 amount: 1.0,
                 maturity_epochs: MATURITY,
                 arb: None,
+                offline: None,
             },
             [7u8; 32],
             not_after,
@@ -1675,6 +1691,7 @@ fn backing_leaves_out_what_a_paid_leg_lifted() {
         amount,
         maturity_epochs: MATURITY,
         arb: None,
+        offline: None,
     };
 
     // The share paid at once.
@@ -1769,6 +1786,7 @@ fn a_ledger_with_two_defaults_and_a_guarantee() -> (Chain, [ContractId; 2]) {
             amount: 100.0,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[k, key(5)],
     );
@@ -2069,6 +2087,7 @@ fn a_payment_that_cannot_raise_an_edge_names_no_backer_and_joins_no_regions() {
                 amount: 0.02,
                 maturity_epochs: 0,
                 arb: None,
+                offline: None,
             },
             &[key(shop as usize), key(k as usize)],
         );

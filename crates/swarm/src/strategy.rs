@@ -372,6 +372,7 @@ mod tests {
                     amount,
                     maturity_epochs: term,
                     arb: None,
+                    offline: None,
                 },
                 &[member_key(creditor as usize), member_key(debtor as usize)],
             );
@@ -419,6 +420,7 @@ mod tests {
                 amount: State::from_minor(owed),
                 maturity_epochs: term,
                 arb: None,
+                offline: None,
             },
             &[member_key(holder as usize), member_key(creditor as usize)],
         );

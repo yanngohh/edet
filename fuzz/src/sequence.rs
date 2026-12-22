@@ -80,6 +80,7 @@ fn lend(d: &mut Driver, creditor: MemberId, debtor: MemberId, amount: f64) -> Co
             amount,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[key(creditor as usize), key(debtor as usize)],
     );
@@ -165,6 +166,7 @@ fn founded(lapse: bool) -> Driver {
             amount: 400.0,
             maturity_epochs: MATURITY,
             arb: Some(ArbTermsWire { arbiters: [3, 4, 5].into(), quorum: 2, window_epochs: 20, award_cap: 500.0 }),
+            offline: None,
         },
         &[key(6), key(7)],
     );
@@ -184,7 +186,7 @@ fn founded(lapse: bool) -> Driver {
     // The sentence above, checked rather than believed: a fuzz started from a
     // scene that lost one of these would pass for the wrong reason.
     let st = &d.st;
-    let live = |r: &&Contract| r.status == ContractStatus::Active;
+    let live = |r: &&edet_state::shared::Shared<Contract>| r.status == ContractStatus::Active;
     assert!(st.contracts.values().filter(live).any(|r| r.covered && r.covered_part() > 0), "a covered purchase");
     assert!(st.contracts.values().filter(live).any(|r| r.uncovered > 0), "an IOU");
     assert!(st.members.values().any(|m| m.pos > 0), "negative debt");
@@ -296,12 +298,14 @@ impl<'a> Arbitrary<'a> for TxStep {
     /// one carries evidence the draw cannot have signed.
     fn arbitrary(u: &mut Unstructured<'a>) -> arbitrary::Result<TxStep> {
         let tx = if u.int_in_range(0..=7)? < 3 {
+            // A purchase made with no node answering one time in eight.
             Tx::Sale {
                 seller: u.arbitrary()?,
                 buyer: u.arbitrary()?,
                 amount: u.arbitrary()?,
                 maturity_epochs: u.arbitrary()?,
                 arb: u.arbitrary()?,
+                offline: if u.ratio(1, 8)? { Some(u.arbitrary()?) } else { None },
             }
         } else {
             let mut tx: Tx = u.arbitrary()?;
@@ -404,6 +408,28 @@ impl Fold<'_> {
             1 => [0u8; 32],
             2 => consensus_key(usize::from(x[1]) % MEMBERS),
             _ => self.keys[usize::from(x[1]) % self.keys.len()],
+        }
+    }
+
+    /// An offline purchase's terms: three times in four a pass read this
+    /// epoch or up to seven before it, and the stretch an honest single
+    /// device signs (from the highest point of its buyer's count the ledger
+    /// records, as far as the amount); otherwise as drawn.
+    fn offline(&self, buyer: &Party, amount: f64, offline: &mut Option<OfflineTerms>) {
+        let Some(t) = offline else { return };
+        if t.pass_epoch % 4 != 3 {
+            t.pass_epoch = self.st.epoch.saturating_sub(t.pass_epoch % (k::MAX_PASS_LIFE_EPOCHS + 1));
+        }
+        if t.stretch.lo % 4 != 3 {
+            let id = match buyer {
+                Party::Member(id) => Some(*id),
+                Party::Key(key) => self.st.member_of_key(key),
+            };
+            let top = id
+                .and_then(|id| self.st.members.get(&id))
+                .map_or(0, |m| edet_state::count::Figures::of(self.st, &m.count).top);
+            let len = if amount.is_finite() && amount > 0.0 { State::to_minor(amount) } else { 0 };
+            t.stretch = Stretch { lo: top, hi: top.saturating_add(len) };
         }
     }
 
@@ -626,6 +652,7 @@ impl Fold<'_> {
             Tx::RotateVeto { member }
             | Tx::RotateFinalize { member }
             | Tx::Exit { member }
+            | Tx::Stay { member }
             | Tx::ForfeitBonds { member } => *member = self.member(*member),
             Tx::SetConsensusKey { member, key, proof } => {
                 *member = self.member(*member);
@@ -649,7 +676,7 @@ impl Fold<'_> {
                     *share = self.share(*share);
                 }
             }
-            Tx::Sale { seller, buyer, amount, maturity_epochs, arb } => {
+            Tx::Sale { seller, buyer, amount, maturity_epochs, arb, offline } => {
                 self.party(seller);
                 self.party(buyer);
                 *amount = self.amount(*amount);
@@ -657,6 +684,7 @@ impl Fold<'_> {
                 if let Some(terms) = arb {
                     self.terms(terms);
                 }
+                self.offline(buyer, *amount, offline);
             }
             Tx::DeclareSeed { member, seed } => {
                 *member = self.member(*member);
@@ -733,7 +761,8 @@ impl Fold<'_> {
             | Tx::SetConsensusKey { member, .. }
             | Tx::Exit { member }
             | Tx::DeclareSeed { member, .. }
-            | Tx::Assent { member, .. } => vec![self.of(*member)],
+            | Tx::Assent { member, .. }
+            | Tx::Stay { member } => vec![self.of(*member)],
             // The guardians, and the keys it parks: the new device signs.
             Tx::RotateRequest { member, new_keys } => st
                 .members

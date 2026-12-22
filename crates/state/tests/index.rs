@@ -46,6 +46,7 @@ fn sale(c: &mut Chain, seller: MemberId, buyer: MemberId, amount: f64, maturity:
             amount,
             maturity_epochs: maturity,
             arb: None,
+            offline: None,
         },
         &[key(seller as usize), key(buyer as usize)],
     );

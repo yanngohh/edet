@@ -24,7 +24,10 @@ use aggregates::{delta, live, Aggregates};
 use capacity::capacity_invariants;
 pub(crate) use corridors::corridors_hold_for;
 use corridors::{corridor_member_row, corridors_hold};
-use rows::{amounts_row, balance_row, carried_row, guarantee_row, legs_row, sold_row, stood_row, tallies_row};
+use rows::{
+    amounts_row, balance_row, carried_row, count_row, exit_row, guarantee_row, legs_row, sold_row, stood_row,
+    tallies_row, wait_row,
+};
 
 #[derive(Debug)]
 pub struct Violation(pub String);
@@ -174,6 +177,9 @@ fn certify(
 /// Identical in verdict to [`audit`] on every state; see [`AuditCache`].
 /// Takes `&mut` because it drains the audit's own journal channel.
 pub fn audit_with_cache(state: &mut State, cache: &mut AuditCache) -> Result<(), Violation> {
+    // The ledger's indexes in step first: a state read off a snapshot holds
+    // them stale, and the pool's routes then rebuilt a backers map per debtor.
+    state.index_in_step();
     // The cover index in step with the block first (or dropped), so its
     // certificate reads the index the next search would.
     let seeds = state.seed_available();
@@ -299,6 +305,9 @@ fn audit_inner(state: &State, mut cache: Option<&mut AuditCache>) -> Result<(), 
     for (id, m) in &state.members {
         corridor_member_row(state, *id, m).map_err(Violation)?;
         tallies_row(state, *id, m).map_err(Violation)?;
+        count_row(state, *id, m).map_err(Violation)?;
+        exit_row(state, *id, m).map_err(Violation)?;
+        wait_row(state, *id, m).map_err(Violation)?;
         let book = by_debtor.get(id).copied().unwrap_or(0);
         if m.debt_out as u128 != book {
             return Err(Violation(format!("member {id}: cached debt {} vs book {}", m.debt_out, book)));

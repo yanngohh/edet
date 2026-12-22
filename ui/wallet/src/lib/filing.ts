@@ -107,6 +107,19 @@ export function fileUnder(storeKey: string, filing: Filing | KeyFiling, value: u
     lsSet(storeKey, JSON.stringify({ filed: [...others, { ...filing, value }] }));
 }
 
+/**
+ * **Drop every entry at `storeKey`, whoever it is filed under, whose value
+ * `keep` refuses**; returns how many went. For a record whose stored shape
+ * changed, so what an earlier build wrote is not left behind under an
+ * identity that is not acting now.
+ */
+export function pruneFiled(storeKey: string, keep: (value: unknown) => boolean): number {
+    const all = filedList(storeKey);
+    const kept = all.filter((e) => keep(e.value));
+    if (kept.length !== all.length) lsSet(storeKey, JSON.stringify({ filed: kept }));
+    return all.length - kept.length;
+}
+
 /** The entries stored at `storeKey`; a value of any other shape files nothing. */
 function filedList(storeKey: string): Array<Filing & { value: unknown }> {
     try {

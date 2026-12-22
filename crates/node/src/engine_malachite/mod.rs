@@ -85,7 +85,10 @@ const GET_VALUE_BATCH: usize = crate::block::MAX_TXS_PER_BLOCK;
 /// One second, not more: the epoch catch-up on a fresh chain needs a block per
 /// jump (`MAX_EPOCH_ADVANCE_PER_BLOCK`), and those blocks are empty, so a
 /// longer floor would slow the one thing empty blocks are good for. Nothing
-/// paces a block that CARRIES transactions — latency there is the point.
+/// paces a block that CARRIES transactions — latency there is the point —
+/// nor a node catching up: the wait sits in the app loop, so at each height a
+/// syncing node led it held the next synced value back a second, and catch-up
+/// ran at about N blocks a second at N validators.
 const EMPTY_BLOCK_INTERVAL: Duration = Duration::from_secs(1);
 
 /// How long to wait before proposing, given what there is to propose.
@@ -100,12 +103,33 @@ const EMPTY_BLOCK_INTERVAL: Duration = Duration::from_secs(1);
 /// a harness-only override, like `EDET_SNAPSHOT_INTERVAL`, for the one
 /// measurement whose subject is the consensus round trip rather than the pace
 /// (`just latency`).
-fn propose_delay(has_txs: bool, since_last_block: Duration, timeout: Duration, interval: Duration) -> Duration {
-    if has_txs {
+///
+/// `parent_synced`: the block below this height arrived through sync, so this
+/// node is catching up and the next synced value is what would queue behind
+/// the wait. Read off what the app was handed (`ProcessSyncedValue`), never off
+/// a clock. Its bound: a node that sync keeps one block behind proposes the
+/// heights it leads unpaced, one height in N at most. A rejoining validator
+/// gains hundreds of blocks a second where it gained N, and at the tip the
+/// chain holds its pace (`a_node_catching_up_proposes_without_the_wait`).
+fn propose_delay(
+    has_txs: bool,
+    parent_synced: bool,
+    since_last_block: Duration,
+    timeout: Duration,
+    interval: Duration,
+) -> Duration {
+    if has_txs || parent_synced {
         return Duration::ZERO;
     }
     let remaining = interval.saturating_sub(since_last_block);
     remaining.min(timeout / 2)
+}
+
+/// **Whether the block below `height` arrived through sync**, given the
+/// highest height that did (`synced_up_to`, zero for none): what tells
+/// `propose_delay` this node is catching up.
+fn parent_arrived_by_sync(synced_up_to: u64, height: u64) -> bool {
+    synced_up_to > 0 && synced_up_to + 1 >= height
 }
 
 /// Bound each streamed proposal part so a large block never violates the

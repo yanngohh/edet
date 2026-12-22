@@ -18,7 +18,7 @@ vi.mock('../api', async (orig) => ({ ...(await orig<typeof import('../api')>()),
 let secret: Uint8Array | null = new Uint8Array(32).fill(3);
 vi.mock('../actors', async () => {
     const { writable } = await import('svelte/store');
-    return { currentActorId: writable<number | null>(1), heldSecret: () => secret, holdsSecret: () => secret !== null };
+    return { currentActorId: writable<number | null>(1), heldSecret: () => secret, holdsSecret: () => secret !== null, actingSecret: () => secret };
 });
 
 import { resolveCounterparty } from '../resolve';

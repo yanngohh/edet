@@ -122,8 +122,9 @@ pub struct Certified {
 /// nothing.**
 ///
 /// The protocol first, by name, before any byte a protocol shapes is read;
-/// then the snapshot decoded and audited cold, as a node audits the snapshot
-/// it starts from; then each block in turn on an in-memory replica standing at
+/// then the snapshot decoded and audited whole, as a node audits the snapshot
+/// it starts from (`Replica::open`: the commit's audit on a cold cache, which
+/// computes a cut only where a hold is not a flow); then each block in turn on an in-memory replica standing at
 /// the snapshot (`Replica::at`): the next height, a certificate deciding that
 /// block's value at that height, more than two thirds of the set the state
 /// below it names having signed it (the set that decides the height,
@@ -136,12 +137,12 @@ pub struct Certified {
 /// certified block (`commit_certified`).
 pub fn certified_state(bundle: &SnapshotBundle) -> eyre::Result<Certified> {
     refuse_other_protocol(bundle.protocol)?;
-    let state: edet_state::State =
+    let mut state: edet_state::State =
         edet_state::codec::decode(&bundle.state).map_err(|e| eyre::eyre!("the snapshot state does not decode: {e}"))?;
     if state.chain_id != bundle.chain_id {
         eyre::bail!("the bundle names chain \"{}\" and its state names chain \"{}\"", bundle.chain_id, state.chain_id);
     }
-    edet_state::invariants::audit(&state)
+    edet_state::invariants::audit_with_cache(&mut state, &mut edet_state::invariants::AuditCache::default())
         .map_err(|v| eyre::eyre!("the snapshot state violates invariant {}: it is not a legal state", v.0))?;
     if bundle.blocks.is_empty() {
         eyre::bail!(
@@ -208,7 +209,7 @@ pub fn certified_state(bundle: &SnapshotBundle) -> eyre::Result<Certified> {
         halt_day: edet_kernel::constants::epoch_at(replica.last_time_secs),
         last_time_secs: replica.last_time_secs,
         app_hash,
-        state: replica.state,
+        state: std::mem::take(&mut replica.state),
     })
 }
 
@@ -522,16 +523,22 @@ fn convert_at_the_halt(
             snapshot.height
         );
     }
-    let state = edet_state::shape::read(held, &snapshot.payload).map_err(|e| {
+    let mut state = edet_state::shape::read(held, &snapshot.payload).map_err(|e| {
         eyre::eyre!("the snapshot at height {} does not read as the shape of protocol {held}: {e}", snapshot.height)
     })?;
-    edet_state::invariants::audit(&state).map_err(|v| {
-        eyre::eyre!(
-            "the state converted at height {} fails the audit, and nothing was written: {}",
-            snapshot.height,
-            v.0
-        )
-    })?;
+    // The commit's audit on a cold cache, as the open runs: one verdict with
+    // the definition, and a cut computed only where a hold is not a flow. What
+    // it brings in step (the cover cache, the journals' tokens) is no part of
+    // the encoding written below.
+    edet_state::invariants::audit_with_cache(&mut state, &mut edet_state::invariants::AuditCache::default()).map_err(
+        |v| {
+            eyre::eyre!(
+                "the state converted at height {} fails the audit, and nothing was written: {}",
+                snapshot.height,
+                v.0
+            )
+        },
+    )?;
     if state.chain_id != genesis.chain_id || state.root_salt != genesis.root_salt {
         eyre::bail!(
             "the snapshot's chain ({}) and salt are not this home's genesis's ({}), and nothing was written",

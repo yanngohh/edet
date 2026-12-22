@@ -32,7 +32,7 @@ use super::sync::{
     height_params, next_validator_set, part_sources, polka_held, process_synced_value, promote_deferred,
     MAX_DECIDED_VALUES_PER_ANSWER,
 };
-use super::{propose_delay, EMPTY_BLOCK_INTERVAL, GET_VALUE_BATCH, POLKA_WAIT};
+use super::{parent_arrived_by_sync, propose_delay, EMPTY_BLOCK_INTERVAL, GET_VALUE_BATCH, POLKA_WAIT};
 
 // ---------------------------------------------------------------------------
 // The application side of the engine channel
@@ -58,6 +58,10 @@ struct Running<T: FnMut() -> u64> {
     assembling: PartStreams,
     empty_block_interval: Duration,
     last_block_at: Instant,
+    /// The highest height whose value arrived through sync and was judged
+    /// valid (`ProcessSyncedValue`): a node catching up proposes the height
+    /// above one without the empty block's wait (`propose_delay`).
+    synced_up_to: u64,
     next_start: Option<(EdetHeight, EdetValidatorSet)>,
 }
 
@@ -140,6 +144,7 @@ pub async fn run(
         assembling,
         empty_block_interval,
         last_block_at,
+        synced_up_to: 0,
         next_start,
     };
     running.reload_undecided_cache();
@@ -419,10 +424,13 @@ impl<T: FnMut() -> u64> Running<T> {
             // Advisory and node-local — `screen` deliberately does not
             // consult it, so no vote ever turns on a headroom reading.
             let txs = core.proposable_batch(GET_VALUE_BATCH);
-            // **The dry run's copy, under the lock that chose the batch**,
-            // so both are of one parent: a whole-ledger pass, 0.26 s at a
-            // million accounts (`replica::DRY_RUN_BUDGET`), and none for an
-            // empty batch, from which nothing can be left out.
+            // **The dry run's parent, under the lock that chose the batch**,
+            // so both are of one: the copy of this generation a commit
+            // published, shared, which the dry run copies again and brings
+            // past the empty blocks since off the lock; a whole-ledger pass
+            // here only where none is published (`NodeCore::dry_run_copy`);
+            // and nothing for an empty batch, from which nothing can be left
+            // out.
             let dry = (!txs.is_empty() && !self.propose_unchecked).then(|| core.dry_run_copy());
             (txs, dry, core.replica.last_time_secs, core.replica.app_hash())
         };
@@ -432,8 +440,17 @@ impl<T: FnMut() -> u64> Running<T> {
         // proposed at. It also stalls this loop, which is why it is
         // bounded well inside the timeout consensus gave us: the
         // messages that queue behind it are the next height's, and
-        // every Malachite timeout is longer than this wait.
-        let wait = propose_delay(!txs.is_empty(), self.last_block_at.elapsed(), timeout, self.empty_block_interval);
+        // every Malachite timeout is longer than this wait. Not at a
+        // height whose parent arrived through sync: what queues behind
+        // the wait there is the next synced value.
+        let parent_synced = parent_arrived_by_sync(self.synced_up_to, height.as_u64());
+        let wait = propose_delay(
+            !txs.is_empty(),
+            parent_synced,
+            self.last_block_at.elapsed(),
+            timeout,
+            self.empty_block_interval,
+        );
         if !wait.is_zero() {
             tokio::time::sleep(wait).await;
         }
@@ -448,7 +465,7 @@ impl<T: FnMut() -> u64> Running<T> {
         // parent it comes (`block::time_is_fresh`).
         let time_secs = (self.time_source)().max(last_time_secs);
         let txs = match dry {
-            Some((parent, deadline)) => self.dry_run(height.as_u64(), time_secs, txs, parent, deadline).await,
+            Some((source, deadline)) => self.dry_run(height.as_u64(), time_secs, txs, source, deadline).await,
             None => {
                 if self.propose_unchecked && !txs.is_empty() {
                     say!(
@@ -515,14 +532,22 @@ impl<T: FnMut() -> u64> Running<T> {
         height: u64,
         time_secs: u64,
         txs: Vec<crate::block::SignedTx>,
-        parent: crate::replica::Parent,
+        source: crate::replica::ParentSource,
         deadline: crate::replica::Deadline,
     ) -> Vec<crate::block::SignedTx> {
         let node = self.node.clone();
         let batch = txs.clone();
         let ran = tokio::task::spawn_blocking(move || {
-            let (run, copy) =
-                crate::replica::dry_run(parent, || node.lock().replica.parent(), time_secs, &batch, deadline);
+            // A shared parent is copied and replayed here, off the lock, for
+            // the first pass and for each pass after an envelope is left out;
+            // a parent copied under the lock is copied under it again for a
+            // second pass.
+            let (first, shared) = match source {
+                crate::replica::ParentSource::Shared(shared) => (shared.parent(), Some(shared)),
+                crate::replica::ParentSource::Copied(parent) => (*parent, None),
+            };
+            let again = || shared.as_ref().map_or_else(|| node.lock().replica.parent(), |s| s.parent());
+            let (run, copy) = crate::replica::dry_run(first, again, time_secs, &batch, deadline);
             (run, batch, copy)
         })
         .await;
@@ -703,6 +728,11 @@ impl<T: FnMut() -> u64> Running<T> {
                 return ControlFlow::Break(Err(why.into()));
             }
         };
+        // The key the set this commit left names for this validator at the
+        // next height, which every signature reads without this lock
+        // (`KeyRing::publish`), so no vote or attested read waits out a copy
+        // of the ledger taken under it.
+        self.signing.publish_named(core.replica.height + 1, &next_vs);
         self.last_block_at = Instant::now();
         self.pending.clear();
         // `pending` was not the only map this commit invalidates.
@@ -721,7 +751,7 @@ impl<T: FnMut() -> u64> Running<T> {
         persist_pending(&self.node, core.replica.height, &self.pending);
         if let Some(path) = &self.status_path {
             // The cached root, not a fresh one.
-            write_status(path, core.replica.height, core.replica.app_hash());
+            write_status(path, core.replica.height, core.replica.app_hash(), &core.replica.state.chain_id);
         }
         // **The halt height, for an upgrade.** This height is
         // committed and on disk; a snapshot is written at it, so the
@@ -859,6 +889,7 @@ impl<T: FnMut() -> u64> Running<T> {
         if let SyncedValueOutcome::Verdict(pv) = &result {
             if pv.validity == Validity::Valid {
                 persist_pending(&self.node, pv.height.as_u64(), &self.pending);
+                self.synced_up_to = self.synced_up_to.max(pv.height.as_u64());
             }
         }
         let _ = reply.send(result);

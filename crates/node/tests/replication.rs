@@ -94,6 +94,7 @@ fn block_stream(members: u8, blocks: u64, txs_per_block: u64, seed: u64) -> Vec<
                         amount: 20.0 + rng.pick(300) as f64,
                         maturity_epochs: 30 + rng.pick(10),
                         arb: None,
+                        offline: None,
                     };
                     (sale, vec![key(a as u8 + 1), key(b as u8 + 1)])
                 }
@@ -191,6 +192,7 @@ fn commitment_is_order_sensitive() {
             amount: 40.0,
             maturity_epochs: 30,
             arb: None,
+            offline: None,
         },
         nonce: edet_node::block::counter_nonce(0),
         not_after_epoch: 30,
@@ -227,7 +229,11 @@ fn validator_set_survives_snapshot_resume() {
     let dir = std::env::temp_dir().join(format!("edet-test-vhist-resume-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
 
-    let mut durable = Replica::open(&dir, genesis_with_validators(3), 2).expect("open");
+    // Member 1 asked to leave long enough ago that its exit falls due
+    // (`apply::exit`): the `Exit` below is the second act.
+    let mut genesis = genesis_with_validators(3);
+    genesis.members.get_mut(&1).expect("member 1").exit_at = Some(0);
+    let mut durable = Replica::open(&dir, genesis, 2).expect("open");
     // Member 1 exits at height 1 (validators go from {0,1,2} to {0,2}), then
     // a quiet block at height 2 lands exactly on the snapshot interval.
     // Chained from `durable`'s own app_hash — this test reopens below,
@@ -278,7 +284,11 @@ fn validator_set_survives_snapshot_resume() {
 /// committed at H must take effect no later than the next height.
 #[test]
 fn suspended_validator_absent_from_next_height() {
-    let mut r = Replica::new(genesis_with_validators(4));
+    // Member 2 asked to leave long enough ago that its exit falls due
+    // (`apply::exit`): the `Exit` below is the second act.
+    let mut genesis = genesis_with_validators(4);
+    genesis.members.get_mut(&2).expect("member 2").exit_at = Some(0);
+    let mut r = Replica::new(genesis);
     assert_eq!(r.live_validator_set().len(), 4);
 
     let app0 = r.app_hash();
@@ -348,6 +358,7 @@ fn a_halt_between_two_blocks_pauses_the_ledger_on_every_replica() {
             amount: 100.0,
             maturity_epochs: 30,
             arb: None,
+            offline: None,
         },
         nonce: edet_node::block::counter_nonce(0),
         not_after_epoch: 105,

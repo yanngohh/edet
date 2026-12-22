@@ -12,8 +12,10 @@
     import Explain from '../../components/Explain.svelte';
     import OpenOffers from '../../components/OpenOffers.svelte';
     import OutgoingSends from '../../components/OutgoingSends.svelte';
+    import WaitingForLedger from '../../components/WaitingForLedger.svelte';
     import RecordTrade from './RecordTrade.svelte';
     import { contractsList, listTruncation } from '../../lib/node';
+    import { ownRead } from '../../lib/kept';
     import { currentActorId, pendingIdentity } from '../../lib/actors';
     import { resumeActorChoice } from '../../common/onboardingStore';
 
@@ -28,6 +30,10 @@
         : $contractsList
               .filter((c) => c.debtor === me || c.creditor === me)
               .sort((a, b) => b.id - a.id);
+    /** Whether this identity's history was read at all, from a node since the
+     *  app opened or off this device (`lib/kept.ts`): an empty list that was
+     *  never read is not a history with nothing in it. */
+    $: historyRead = me !== null && $ownRead !== null && $ownRead.actor === me;
 </script>
 
 {#if creating}
@@ -43,6 +49,7 @@
             })}
         </Explain>
         <OpenOffers />
+        <WaitingForLedger />
         <OutgoingSends />
         <h3 class="section-title">{$_('transactions.history', { default: 'Your transaction history' })}</h3>
         {#if $listTruncation['/contracts']}
@@ -56,7 +63,11 @@
                 })}
             </p>
         {/if}
-        {#if history.length === 0}
+        {#if history.length === 0 && me !== null && !historyRead}
+            <p class="empty">
+                {$_('transactions.notRead', { default: 'Your history has not been read on this device yet. It is read as soon as a node answers.' })}
+            </p>
+        {:else if history.length === 0}
             <p class="empty">{$_('transactions.empty', { default: 'Nothing yet — tap + to record your first purchase.' })}</p>
         {:else}
             <div class="history-list">

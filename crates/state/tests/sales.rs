@@ -16,7 +16,14 @@ fn minor(x: f64) -> u64 {
 }
 
 fn sale(seller: MemberId, buyer: MemberId, amount: f64, maturity_epochs: u64) -> Tx {
-    Tx::Sale { seller: Party::Member(seller), buyer: Party::Member(buyer), amount, maturity_epochs, arb: None }
+    Tx::Sale {
+        seller: Party::Member(seller),
+        buyer: Party::Member(buyer),
+        amount,
+        maturity_epochs,
+        arb: None,
+        offline: None,
+    }
 }
 
 /// **What counts is what the buyer paid the seller, however it paid.** S sells
@@ -75,6 +82,7 @@ fn the_invitations_guarantee_sale_counts_on_the_inviters_tally() {
             amount: 300.0,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[k, key(1)],
     );
@@ -137,4 +145,51 @@ fn a_re_denomination_moves_the_tally_with_the_unit() {
     c.ok(Tx::Assent { member: 1, proposal: pid }, &[key(1)]);
     assert!(c.st.proposals[&pid].enacted, "both founders re-denominate");
     assert_eq!(c.st.sold_minor(0), (0, 6_666));
+}
+
+/// **A seated member named by its key buys as that account, and once.** A
+/// purchase that travels by hand carries its buyer as the key the buyer's
+/// device signs with (the wallet's code names a key, never a number), so a
+/// member buying that way is named by the key of a row already seated. The
+/// key resolves to the row (`apply::resolve`): nobody is seated, the row the
+/// purchase books is owed by that member, and the same envelope arriving a
+/// second time, from the other party's device, is a replay that books
+/// nothing more.
+///
+/// Mutation that bites: resolve a `Party::Key` as `Fresh` whatever
+/// `member_of_key` answers; the purchase seats a second row for the member's
+/// own key instead of booking on its account.
+#[test]
+fn a_seated_buyer_named_by_its_key_buys_as_its_account_and_once() {
+    use edet_state::errors::{Error, ET_TX_REPLAY};
+    let (seller, buyer) = (2u64, 1u64);
+    let mut c = Chain::founded(1, 2);
+    c.goto(1);
+    c.back(0, buyer, SEED);
+    let members = c.st.members.len();
+    let row = c.st.next_contract;
+    let owed = c.st.members[&buyer].debt_out;
+    let by_key = Tx::Sale {
+        seller: Party::Member(seller),
+        buyer: Party::Key(key(buyer as usize)),
+        amount: 40.0,
+        maturity_epochs: MATURITY,
+        arb: None,
+        offline: None,
+    };
+    let id = c.tx_id();
+    let not_after = c.st.epoch + 30;
+    let signers = [key(seller as usize), key(buyer as usize)];
+    c.apply_raw(by_key.clone(), id, not_after, &signers)
+        .expect("the member's purchase books");
+    assert_eq!(c.st.members.len(), members, "nobody is seated");
+    assert_eq!(c.st.contracts[&row].debtor, buyer, "the row it books is the member's");
+    assert_eq!(c.st.members[&buyer].debt_out, owed + minor(40.0), "and the member owes it");
+    assert_eq!(
+        c.apply_raw(by_key, id, not_after, &signers),
+        Err(Error(ET_TX_REPLAY)),
+        "the same envelope sent again books nothing"
+    );
+    assert_eq!(c.st.members[&buyer].debt_out, owed + minor(40.0), "the second arrival changed nothing");
+    assert!(!c.st.contracts.contains_key(&(row + 1)), "and wrote no row");
 }

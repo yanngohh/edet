@@ -44,11 +44,12 @@
 #![cfg(feature = "malachite")]
 
 mod common;
+use common::{await_health, height_at, Patience};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use edet_node::block::{dev_secret, hex32, pubkey_of, SignedTx};
 use edet_state::tx::Tx;
@@ -94,39 +95,16 @@ async fn get_json(client: &reqwest::Client, port: u16, path: &str) -> serde_json
         .unwrap_or_else(|e| panic!("GET {path} on :{port} returned non-JSON: {e}"))
 }
 
-async fn await_health(client: &reqwest::Client, ports: &[u16], timeout: Duration) {
-    let start = Instant::now();
-    loop {
-        let mut all = true;
-        for &p in ports {
-            all &= matches!(client.get(url(p, "/health")).send().await, Ok(r) if r.status().is_success());
-        }
-        if all {
-            return;
-        }
-        assert!(start.elapsed() <= timeout, "client API on {ports:?} never came up");
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-}
-
-async fn height(client: &reqwest::Client, port: u16) -> u64 {
-    get_json(client, port, "/network")
-        .await
-        .get("height")
-        .and_then(|h| h.as_u64())
-        .unwrap_or(0)
-}
-
 /// Poll until `port` reports a committed height of at least `target`.
-async fn await_height(client: &reqwest::Client, port: u16, target: u64, timeout: Duration) -> Option<u64> {
-    let start = Instant::now();
+async fn await_height(client: &reqwest::Client, port: u16, target: u64) -> Result<u64, common::Wait> {
+    let mut patience = Patience::within(300);
     loop {
-        let h = height(client, port).await;
+        let h = height_at(client, port).await;
         if h >= target {
-            return Some(h);
+            return Ok(h);
         }
-        if start.elapsed() > timeout {
-            return None;
+        if let Some(why) = patience.spent(&[h]) {
+            return Err(why);
         }
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
@@ -194,13 +172,15 @@ async fn a_forged_proposal_neither_commits_nor_gets_a_certificate() {
                 // which the default filter leaves out.
                 cmd.env("RUST_LOG", "info");
             }
-            cmd.spawn().expect("spawn node")
+            let child = cmd.spawn().expect("spawn node");
+            common::serving(&["--client-port".into(), PORTS[i].to_string()], &child, None);
+            child
         })
         .collect();
     let _nodes = Nodes(children);
 
     let client = common::client();
-    await_health(&client, &PORTS, Duration::from_secs(30)).await;
+    await_health(&client, &PORTS).await;
 
     // A forgery: real member ids, real public keys claimed as signers, and no
     // signature behind either of them.
@@ -211,6 +191,7 @@ async fn a_forged_proposal_neither_commits_nor_gets_a_certificate() {
             amount: 40.0,
             maturity_epochs: 30,
             arb: None,
+            offline: None,
         },
         nonce: edet_node::block::counter_nonce(0),
         not_after_epoch: edet_kernel::constants::MAX_TX_LIFETIME_EPOCHS,
@@ -254,14 +235,9 @@ async fn a_forged_proposal_neither_commits_nor_gets_a_certificate() {
     // LIVENESS: the cluster keeps deciding heights despite node 0 spending its
     // proposer turns on a block nobody can commit. Quorum is 2, so every
     // height here carries the honest node's signature.
-    // Generous on purpose. Half the heights here belong to the misbehaving
-    // proposer and only advance once the round changes, so wall-clock cost is
-    // dominated by real consensus timeouts rather than by work — and on a
-    // loaded machine this timed out at 120s while passing in ~50s when idle.
-    // A liveness regression still fails, just later; a flaky gate that cries
-    // wolf on a busy CI box is worse than a slow one, because the response to
-    // it is to stop believing the gate.
-    let reached = await_height(&client, PORTS[1], HEIGHTS, Duration::from_secs(300))
+    // Half the heights here belong to the misbehaving proposer and advance only
+    // once the round changes, so the wait counts heights and not seconds.
+    let reached = await_height(&client, PORTS[1], HEIGHTS)
         .await
         .expect("the cluster made no progress at all under a misbehaving proposer");
 

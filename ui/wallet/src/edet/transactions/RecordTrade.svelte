@@ -19,15 +19,31 @@
      * A purchase FROM a key the ledger does not know seats the seller, a
      * purchase BY one seats the buyer, and both are this screen.
      *
+     * **While no node answers** (`lib/offline.ts`) a member's purchase has no
+     * pool to park in either, so it leaves as the same code, on the same
+     * panel, naming the member by the key this device signs with — which the
+     * ledger resolves to the member's account. Only a seller the validators
+     * named to this device can be chosen then (`lib/named.ts`), the refusals
+     * this device can check on what it last read are checked first
+     * (`lib/cosigned.ts::localSaleRefusal`), and it names no panel. **It
+     * signs a stretch of the member's count** (`lib/pass.ts`): from where
+     * this device stands, as far as the purchase is expected to be covered
+     * and no further than the ceiling of the member's pass, which the code
+     * carries for the seller; the window ends no later than the pass's epoch
+     * and the ledger's longest window. With no pass still good the stretch is
+     * empty, and the form says why and that the community covers none of it.
+     *
      * **At rest the form leads with where the member stands**
      * (`components/StandingLine.svelte`), then asks who and how much
      * (`lib/buyform.ts`). How it will be paid, part by part
      * (`components/PaymentLine.svelte`), folds behind "How this is paid",
-     * closed until the member opens it. The term and the optional panel have
+     * closed until the member opens it; while no node answers it is how it is
+     * expected to be paid, on the member's own figures as last read and the
+     * pass, and says what that rests on. The term and the optional panel have
      * defaults that serve an ordinary purchase (the network's minimum term, no
      * panel), so they fold behind one disclosure whose closed line says what
      * they are. A purchase that books nothing goes out with no term
-     * (`buyform.ts::saleTerm`).
+     * (`buyform.ts::saleTerm`), except offline, where the ledger asks for one.
      */
     import { _ } from 'svelte-i18n';
     import { createEventDispatcher } from 'svelte';
@@ -52,7 +68,12 @@
     import { contractsList, corridorsList, customChainId, membersList, myMember, networkId, networkView, routeTo } from '../../lib/node';
     import { declaredChainId } from '../../lib/networks';
     import { foreignPay, keyBytes, payThereText, routeText, unfunded, UNFUNDED_CODE } from '../../lib/corridor';
-    import { currentActorId, pendingIdentity } from '../../lib/actors';
+    import { currentActorId, heldSecret, pendingIdentity } from '../../lib/actors';
+    import { estimatedEpoch, offline } from '../../lib/offline';
+    import { localSaleRefusal } from '../../lib/cosigned';
+    import { filingNow } from '../../lib/filing';
+    import { buyerPlan, coverWindowOf, keptPass, promisesOf, stretchFor, type BuyerPlan } from '../../lib/pass';
+    import PassLine from '../../components/PassLine.svelte';
     import { asKey, asMember, partyMember, tx, type ArbTermsView, type Party, type RouteView } from '../../lib/api';
     import { counterpartyIsUnbacked, paymentLine, stoodBehind, tradeParties } from '../../lib/trade';
     import { composeOffer, openInvited, precheck, rejectionMessage, send } from '../../lib/submit';
@@ -74,7 +95,7 @@
     } from '../../lib/arbitration';
     import type { Invite, PayInput } from '../../lib/invite';
     import { formatNumber, parseNumber } from '../../common/functions';
-    import { owedTo, saleOutcome, totalOwed } from '../../lib/repay';
+    import { owedTo, saleOutcome, toMinor, totalOwed, MINOR } from '../../lib/repay';
     import { errorStore } from '../../common/errorStore';
 
     const dispatch = createEventDispatcher<{ close: void }>();
@@ -103,11 +124,17 @@
     let amountStr = '';
     let maturityStr = '';
     let submitting = false;
-    /** The code a keyed buyer shows the seller, once the purchase is signed
-     *  and the pool did not take it. */
+    /** The code a buyer shows the seller, once the purchase is signed: a
+     *  keyed buyer's where the pool did not take it, a member's made with no
+     *  node answering. */
     let offer: OpenOffer | null = null;
     /** The pool was tried on an invitation and refused; the code is plan B. */
     let fallback = false;
+    /** The code was made with no node answering, so how it is paid is what
+     *  it is expected to be, which the panel says in view, not behind its
+     *  help. Fixed when the code is made, so a node answering meanwhile does
+     *  not unsay it. */
+    let madeOffline = false;
 
     // Optional arbitration terms, pinned on the row the purchase writes. The
     // window is counted from the day the trade is signed, and follows the
@@ -166,21 +193,42 @@
     $: pendingSecret = $pendingIdentity;
     /** A key with no account: the buyer this trade will seat. */
     $: keyed = me === null && pendingSecret !== null;
+    /** A member buying while no node answers: the purchase leaves as a code. */
+    $: offlineBuy = $offline && !keyed && me !== null;
+    /**
+     * **What a purchase made now with no node answering rests on**
+     * (`lib/pass.ts::buyerPlan`): the pass kept, where this device's count
+     * stands across the stretches it promised, how far the pass lets it
+     * reach, and the last day it is covered in.
+     */
+    $: plan = offlineBuy && $networkView ? planNow($keptPass, $networkView) : null;
+    function planNow(kept: typeof $keptPass, view: NonNullable<typeof $networkView>): BuyerPlan {
+        return buyerPlan(kept, promisesOf(filingNow()), view.epoch, estimatedEpoch(view), coverWindowOf(view.chain_id));
+    }
+    /** Offline nothing names a panel (`count::screen`). */
+    $: panelAllowed = !viaCorridor && !offlineBuy;
     /**
      * The visible line, whichever this device is. A key with no account
      * changes what happens NEXT — the seller's signature is what creates the
      * row — and that is material enough to stay on the line rather than fold
-     * behind it with the mechanics.
+     * behind it with the mechanics. With no node answering nothing is paid
+     * until the ledger orders the purchase, and the cover rests on the pass,
+     * so the line says that instead of "at once" and the capacity.
      */
     $: buySummary = keyed
         ? $_('transactions.keyedSummary', {
               default:
                   'Buying pays the seller at once — and you have no account yet, so their signature creates one. Their standing covers this first purchase as far as it reaches, and what it does not cover is an IOU they hold on you.',
           })
-        : $_('transactions.purchaseSummary', {
-              default:
-                  "Buying pays the seller at once: from your negative debt, then the community's cover as far as your capacity carries it, then an IOU the seller holds.",
-          });
+        : offlineBuy
+          ? $_('transactions.purchaseSummaryOffline', {
+                default:
+                    "Buying with no node answering pays the seller only once the ledger orders it: from your negative debt, then the community's cover, expected only as far as your pass reaches, then an IOU the seller holds.",
+            })
+          : $_('transactions.purchaseSummary', {
+                default:
+                    "Buying pays the seller at once: from your negative debt, then the community's cover as far as your capacity carries it, then an IOU the seller holds.",
+            });
     $: meParty = me !== null ? asMember(me) : pendingSecret ? asKey(derivePublicKey(pendingSecret)) : null;
     $: dust = $networkView?.dust ?? 0.01;
     $: otherRow = other === null ? undefined : $membersList.find((m) => m.id === other);
@@ -292,19 +340,21 @@
     $: stood = keyed
         ? null
         : stoodBehind($myMember?.stood, $networkView?.epoch, (id) => $membersList.find((m) => m.id === id)?.status, null);
+    // Offline the cover is the pass's: from where this device's count stands
+    // to the pass's ceiling, nothing with no pass (`plan.room`).
     $: line =
         amount > 0
             ? paymentLine({
                   amount,
                   owedByIou: totalOwed(owedToMe),
                   balance: keyed ? 0 : ($myMember?.balance ?? null),
-                  capacity: keyed ? undefined : $myMember?.capacity,
+                  capacity: keyed ? undefined : plan ? plan.room / MINOR : $myMember?.capacity,
                   rounded: false,
                   maturityEpochs: chosenTerm,
                   coverHorizon,
                   dust,
                   guarantor: keyed && other !== null,
-                  stood,
+                  stood: plan ? null : stood,
               })
             : null;
     /** Whether the bond notice prices it at its amount (`lib/buyform.ts`). */
@@ -316,7 +366,7 @@
      *  does not sign it. */
     $: unfundedNow = viaCorridor !== null && unfunded(line);
     /** What the folded term-and-panel line says (`lib/buyform.ts`). */
-    $: options = buyOptionsLine({ dueDate, line, dust, withArb, arbiters: arbCount });
+    $: options = buyOptionsLine({ dueDate, line, dust, withArb: withArb && panelAllowed, arbiters: arbCount });
     $: optionsSummary = [
         options.due === 'date'
             ? $_('transactions.optionsDue', { values: { date: dueDate }, default: `Due ${dueDate}` })
@@ -444,14 +494,14 @@
         const maturity = Math.max(minMaturity, Number(maturityStr) || minMaturity);
         // A purchase that books nothing — netted, and paid from this member's
         // balance — goes out term-less, so it can only pay
-        // (`lib/buyform.ts::saleTerm`).
-        const term = saleTerm({ line, dust, chosen: maturity });
+        // (`lib/buyform.ts::saleTerm`); offline the ledger asks for a term.
+        const term = saleTerm({ line, dust, chosen: maturity, offline: offlineBuy });
         submitting = true;
         try {
             // The buyer is this device; the seller signs from theirs.
             const { seller, buyer } = tradeParties('buy', meParty, otherParty);
-            const arb = withArb ? await resolveArbTerms(amount, maturity) : null;
-            if (withArb && arb === null) return;
+            const arb = withArb && !offlineBuy ? await resolveArbTerms(amount, maturity) : null;
+            if (withArb && !offlineBuy && arb === null) return;
             if (keyed && pendingSecret) {
                 // A key's half sits in the pool only on the seller's
                 // invitation, which their QR carries; without one, or if the
@@ -477,6 +527,71 @@
                     return;
                 }
                 fallback = invite !== null;
+                madeOffline = false;
+                offer = made.open;
+                return;
+            }
+            if (offlineBuy && me !== null) {
+                // No pool to park it in and no dry run to ask: what can be
+                // checked on what this device last read is checked here, and
+                // the purchase leaves as a code, as a first purchase does.
+                const secret = heldSecret(me);
+                if (!secret) {
+                    errorStore.pushError(
+                        $_('requests.cannotSign', { default: 'None of the required signatures can be produced on this device.' }),
+                    );
+                    return;
+                }
+                const view = $networkView;
+                if (!view) return;
+                // **The stretch it signs**: from where this device's count
+                // stands, as far as the line expects covered, never past the
+                // pass's ceiling; empty with no pass.
+                const now = planNow($keptPass, view);
+                const covered = line?.covered ?? 0;
+                const stretch = stretchFor(now.position, now.pass ? now.position + now.room : now.position, toMinor(covered));
+                const terms = { passEpoch: now.passEpoch, lo: stretch.lo, hi: stretch.hi };
+                const refusal = localSaleRefusal(
+                    {
+                        amount,
+                        maturityEpochs: term,
+                        arb,
+                        seller: partyMember(seller),
+                        buyer: me,
+                        // A suspended seller may still be paid in full by the
+                        // cover, which is the ledger's to read: only an
+                        // account gone for good is refused here.
+                        sellerStatus: otherRow?.status === 'exited' ? 'exited' : undefined,
+                        buyerStatus: $myMember?.id === me ? $myMember.status : undefined,
+                        offline: terms,
+                    },
+                    { dust, minMaturity },
+                );
+                if (refusal !== null) {
+                    errorStore.pushError(rejectionMessage(refusal));
+                    return;
+                }
+                const expected = {
+                    covered: (stretch.hi - stretch.lo) / MINOR,
+                    iou: line?.iou ?? 0,
+                    passEpoch: now.pass?.readEpoch ?? null,
+                    coverUntil: now.coverUntil,
+                };
+                const made = await composeOffer(
+                    {
+                        seller,
+                        amount,
+                        maturityEpochs: term,
+                        arb,
+                        sellerConfirmed,
+                        offline: { terms, pass: now.shown, expected, window: coverWindowOf(view.chain_id) },
+                    },
+                    secret,
+                );
+                if (!made) return;
+                rememberOffer(made.open);
+                fallback = false;
+                madeOffline = true;
                 offer = made.open;
                 return;
             }
@@ -526,9 +641,37 @@
 >
     {#if offer}
         <!-- The purchase is signed; what is left is the seller's half, and it
-             cannot wait on the node for a key that has no account. -->
+             cannot wait on the node: a key that has no account has no entry
+             there, and with no node answering there is no node. -->
         <div class="offer-panel">
             <QrCodeDisplay value={offer.payload} size={260} level="L" />
+            {#if madeOffline && offer.expected}
+                <p class="offline-mark">
+                    <i class="material-icons" aria-hidden="true">wifi_off</i>
+                    <span>
+                        {#if offer.expected.coverUntil !== null && offer.expected.passEpoch !== null && offer.expected.covered <= 0}
+                            {$_('transactions.offerOfflineMarkNone', {
+                                values: { iou: formatNumber(offer.expected.iou) },
+                                default: `Made with no node answering. Your pass leaves no room for it: the community covers none of it, and ${formatNumber(offer.expected.iou)} is expected as an IOU you owe the seller.`,
+                            })}
+                        {:else if offer.expected.coverUntil !== null && offer.expected.passEpoch !== null}
+                            {$_('transactions.offerOfflineMark', {
+                                values: {
+                                    covered: formatNumber(offer.expected.covered),
+                                    iou: formatNumber(offer.expected.iou),
+                                    date: $epochDate(offer.expected.coverUntil),
+                                },
+                                default: `Made with no node answering. Expected: ${formatNumber(offer.expected.covered)} covered by the community and ${formatNumber(offer.expected.iou)} as an IOU you owe the seller, if it reaches the ledger by ${$epochDate(offer.expected.coverUntil)}; after that, the covered part is an IOU too.`,
+                            })}
+                        {:else}
+                            {$_('transactions.offerOfflineMarkNoPass', {
+                                values: { iou: formatNumber(offer.expected.iou) },
+                                default: `Made with no node answering and with no pass: the community covers none of it, and ${formatNumber(offer.expected.iou)} is expected as an IOU you owe the seller.`,
+                            })}
+                        {/if}
+                    </span>
+                </p>
+            {/if}
             <Explain
                 summary={fallback
                     ? $_('transactions.offerFallback', {
@@ -538,10 +681,17 @@
                           default: 'Show this to the seller — their signature completes the purchase.',
                       })}
             >
-                {$_('transactions.offerBody', {
-                    default:
-                        'Your purchase is signed on this device. They scan the code, or you send them the text; they check it and sign, and their signature creates your account and records the purchase at once. The code stays under Transactions until then.',
-                })}
+                {#if keyed}
+                    {$_('transactions.offerBody', {
+                        default:
+                            'Your purchase is signed on this device. They scan the code, or you send them the text; they check it and sign, and their signature creates your account and records the purchase at once. The code stays under Transactions until then.',
+                    })}
+                {:else}
+                    {$_('transactions.offerBodyOffline', {
+                        default:
+                            'Your purchase is signed on this device. They scan the code, or you send them the text; they check it and sign. Whichever of you reaches a node first sends it, and the ledger records it once. The code stays under Transactions until then, and if they show you their signed code back, take it in there.',
+                    })}
+                {/if}
             </Explain>
             <div class="button-stack">
                 <Button variant="outlined" onclick={copyOffer}>
@@ -572,6 +722,23 @@
                 })}
             {/if}
         </Explain>
+        {#if offlineBuy}
+            <!-- Said where the member decides, once: what happens instead of
+                 the pool, and who can be paid this way. -->
+            <Explain
+                tone="notice"
+                icon="wifi_off"
+                summary={$_('transactions.offlineSummary', {
+                    default: 'No node is answering, so this purchase leaves as a code you show the seller.',
+                })}
+            >
+                {$_('transactions.offlineExplainer', {
+                    default:
+                        'Only a seller the validators named to this device can be paid this way. Their signature completes it, and whichever of you reaches a node first sends it. It names no arbitration panel. Your pass shows the seller how far the community covers what you buy from your count; how this purchase is expected to be paid is below.',
+                })}
+            </Explain>
+            {#if plan}<PassLine {plan} />{/if}
+        {/if}
 
         <!-- One row when there is room for it: who and how much. The
              address needs the most space, so it is the field that stretches;
@@ -737,8 +904,10 @@
         {:else if line && (otherParty !== null || viaCorridor)}
             <!-- **The four parts fold behind one line**, closed at rest: what
                  nets, what negative debt pays, what the community covers and
-                 what is an IOU, each a tap away before signing. -->
-            {#if !keyed}<ConfirmMark status={standing} />{/if}
+                 what is an IOU, each a tap away before signing. While no node
+                 answers they are what is expected, on the figures last read
+                 and the pass, and the line says what that rests on. -->
+            {#if !keyed && !offlineBuy}<ConfirmMark status={standing} />{/if}
             <Explain tone="plain" icon="receipt_long" summary={$_('payment.howPaid', { default: 'How this is paid' })}>
                 <PaymentLine
                     {line}
@@ -747,7 +916,8 @@
                     buyerName={$_('community.you', { default: 'you' })}
                     horizon={coverHorizon}
                     titled={false}
-                    stoodName={stood ? $memberName(stood.by) : ''}
+                    stoodName={stood && !plan ? $memberName(stood.by) : ''}
+                    expected={plan ? { coverUntil: plan.coverUntil } : null}
                 />
             </Explain>
         {/if}
@@ -791,7 +961,7 @@
                         })}
                     </Explain>
 
-                    {#if !viaCorridor}
+                    {#if panelAllowed}
                     <FormField>
                         <Checkbox bind:checked={withArb} />
                         {#snippet label()}
@@ -801,7 +971,7 @@
                         {/snippet}
                     </FormField>
                     {/if}
-                    {#if withArb && !viaCorridor}
+                    {#if withArb && panelAllowed}
                         <div class="arb-box">
                             <div class="arb-row">
                                 <Textfield
@@ -937,6 +1107,20 @@
         align-items: center;
         gap: 14px;
         text-align: center;
+    }
+    .offline-mark {
+        margin: 0;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 0.9rem;
+        color: #e65100;
+    }
+    .offline-mark .material-icons {
+        font-size: 18px;
+    }
+    :global(.dark-theme) .offline-mark {
+        color: #ffcc80;
     }
     /* One line when the column is wide enough, wrapping by whole fields when
        it is not. Flex bases rather than media queries: the form sits in a

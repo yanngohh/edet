@@ -235,6 +235,27 @@ export interface VouchedAnswer<T = any> {
 }
 
 /**
+ * **A read the node did not answer**: nothing came back within the read's
+ * time — the connection refused, the host unreachable, or no answer in time —
+ * (`status` null), or an error status came back in place of an answer
+ * (`status`). Not an answer that will not open: that is what the node said,
+ * and `answerBody` judges it. Its message ends with the status, as an
+ * unanswered read's always has, so a budget refusal still reads as one
+ * (`budget.ts::isBudgetRefusal`).
+ */
+export class UnansweredRead extends Error {
+    constructor(
+        readonly base: string,
+        readonly path: string,
+        readonly status: number | null,
+        cause?: unknown,
+    ) {
+        super(`${path}: ${status ?? 'no answer'}`, cause === undefined ? undefined : { cause });
+        this.name = 'UnansweredRead';
+    }
+}
+
+/**
  * One GET with a nonce, bounded in time. The attestation is checked over the
  * exact bytes that arrived — hashing a re-serialised object would compare two
  * encodings of the same JSON, not the answer the validator signed — and for a
@@ -257,9 +278,15 @@ export async function vouchedGet<T = any>(
         const res = await fetch(`${base}${path}`, {
             headers: { ...(credential?.headers ?? {}), [NONCE_HEADER]: bytesToHex(nonce) },
             signal: ctl.signal,
+        }).catch((e: unknown) => {
+            throw new UnansweredRead(base, path, null, e);
         });
-        if (!res.ok) throw new Error(`${path}: ${res.status}`);
-        const bytes = new Uint8Array(await res.arrayBuffer());
+        if (!res.ok) throw new UnansweredRead(base, path, res.status);
+        const bytes = new Uint8Array(
+            await res.arrayBuffer().catch((e: unknown) => {
+                throw new UnansweredRead(base, path, null, e);
+            }),
+        );
         const att = parseAttestation(res.headers.get(ATTEST_HEADER));
         const vouch =
             att && chain && verifyAttestation(chain, 'GET', path, nonce, bytes, att)

@@ -231,15 +231,18 @@ member one stake away whose stake is held whole is as far as its shortest free r
 
 \begin{remark}[What the order decides]
 \label{rem:order}
-Capacity is first-come-first-served, so which purchase is covered depends on the order
-purchases apply in. When every request is the same size and every stake is a whole multiple of
-it, how much of a region's cut is reached does not: a request is refused only when no
-arrangement of the pooled credit could carry it, and no request takes flow from another
-debtor, so every order ends at the same total. With requests of different sizes the order
-decides the total too. One seed member of $2$ stands behind two debtors, one asking $2$ and
-one asking $1$: the large request first is covered and the small one refused, a total of $2$;
-the small one first is covered and the large one refused, a total of $1$. Each refusal is true
-when it is made, since what a debtor has drawn is never reduced for a later request.
+Between debtors, capacity is first-come-first-served, so which purchase is covered depends on
+the order purchases apply in. A debtor's own offline promises draw in the order of its count,
+not the order they apply in: such a purchase draws nothing of the capacity its earlier offline
+promises, not yet ordered, may still need, while one made with a node answering draws first
+come (\S\ref{sec:count}). When every request is the same size and every
+stake is a whole multiple of it, how much of a region's cut is reached does not: a request is
+refused only when no arrangement of the pooled credit could carry it, and no request takes flow
+from another debtor, so every order ends at the same total. With requests of different sizes
+the order decides the total too. One seed member of $2$ stands behind two debtors, one asking
+$2$ and one asking $1$: the large request first is covered and the small one refused, a total
+of $2$; the small one first is covered and the large one refused, a total of $1$. Each refusal
+is true when it is made, since what a debtor has drawn is never reduced for a later request.
 
 Two kinds of hold are never moved: a seed member's own debt, since cancelling flow on one of
 its out-arcs may deliver what left its own seed arc; and a defaulted claim, whose routes name
@@ -347,8 +350,9 @@ member who owes it (below). The row is written \emph{last}, after every check th
 refuse the trade, and its \emph{address} is fixed then, from the chain id and the seating key
 (\S\ref{sec:oneledger}). A guardian rotation replaces the keys and keeps the address; the
 keys it names have signed the request, the new device co-signing, so nobody parks a key they
-do not hold, and a key it retires stays the account's, naming it and signing nothing, never seated again or rotated
-onto, so whoever still holds it --- the thief a rotation answers --- cannot take the address
+do not hold, and a key it retires stays the account's, naming it and signing nothing but the
+buyer's side of a purchase under a pass read by the request's epoch (\S\ref{sec:count}), never
+seated again or rotated onto, so whoever still holds it --- the thief a rotation answers --- cannot take the address
 back. Two costs follow: a rotation is answered on the one ledger the account lives on, the same
 key seated elsewhere being another account there; and a row that rotated is never retired,
 keeping its seat and every key it retired, one more each rotation, for good.

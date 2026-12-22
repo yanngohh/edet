@@ -31,7 +31,14 @@ const PAST_COVER: u64 = 2000;
 /// of them: the sale that seats its seller. Returns the row seated.
 fn seat_seller(c: &mut Chain, buyer: MemberId, k: Key, amount: f64, term: u64) -> MemberId {
     c.ok(
-        Tx::Sale { seller: Party::Key(k), buyer: Party::Member(buyer), amount, maturity_epochs: term, arb: None },
+        Tx::Sale {
+            seller: Party::Key(k),
+            buyer: Party::Member(buyer),
+            amount,
+            maturity_epochs: term,
+            arb: None,
+            offline: None,
+        },
         &[k, key(buyer as usize)],
     );
     c.st.key_index[&k]
@@ -48,6 +55,7 @@ fn buy(c: &mut Chain, buyer: (MemberId, Key), seller: (MemberId, Key), amount: f
             amount,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[seller.1, buyer.1],
     );
@@ -74,6 +82,7 @@ fn spend(c: &mut Chain, buyer: (MemberId, Key), seller: (MemberId, Key), amount:
             amount,
             maturity_epochs: 0,
             arb: None,
+            offline: None,
         },
         &[seller.1, buyer.1],
     );
@@ -157,6 +166,7 @@ fn a_newcomers_first_purchase_is_covered_by_the_member_it_sold_to() {
             amount: 50.0,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[ik, key(1)],
     );
@@ -229,6 +239,7 @@ fn a_drawn_seat_is_stood_behind_by_the_buyer_that_signed() {
             amount: 1000.0,
             maturity_epochs: PAST_COVER,
             arb: None,
+            offline: None,
         },
         &[key(x as usize), key(m as usize)],
     );
@@ -296,7 +307,14 @@ fn a_member_holding_a_balance_at_the_newcomers_default_clears_the_seeds_room_at_
     c.back(1, z, 1000.0);
     let paid = c.st.next_contract;
     c.ok(
-        Tx::Sale { seller: Party::Member(m), buyer: Party::Member(z), amount: 600.0, maturity_epochs: 300, arb: None },
+        Tx::Sale {
+            seller: Party::Member(m),
+            buyer: Party::Member(z),
+            amount: 600.0,
+            maturity_epochs: 300,
+            arb: None,
+            offline: None,
+        },
         &[key(m as usize), key(z as usize)],
     );
     assert!(c.st.contracts[&paid].covered, "covered on seed 1's arc");
@@ -355,6 +373,7 @@ fn a_member_seating_its_own_socks_draws_its_own_capacity_once() {
             amount: 200.0,
             maturity_epochs: PAST_COVER,
             arb: None,
+            offline: None,
         };
         match c.apply(tx, &[sk, key(m as usize)]) {
             Ok(()) => socks.push((c.st.key_index[&sk], sk)),
@@ -403,6 +422,7 @@ fn a_member_that_left_or_was_suspended_stands_behind_nobody() {
     assert_eq!(c.st.members[&m].debt_out, 0, "repaid in kind");
     assert!(window(&c, n).is_some(), "and a repayment in kind spends no window");
     c.goto(c.st.epoch + 2);
+    c.ask_to_leave(m, &[key(m as usize)]);
     c.ok(Tx::Exit { member: m }, &[key(m as usize)]);
     assert_eq!(c.status(m), MemberStatus::Exited);
     assert!(c.st.conferrable_minor_up_to(m, 1) > 0, "an exited row keeps the stakes it confers");
@@ -549,7 +569,7 @@ fn the_audit_holds_a_window_to_a_member_and_a_row_that_has_not_bought() {
             "a purchase booked under a window",
             "has bought",
             Box::new(move |s| {
-                let mut row = s.contracts.values().find(|x| x.debtor == bought).expect("a purchase").clone();
+                let mut row = (**s.contracts.values().find(|x| x.debtor == bought).expect("a purchase")).clone();
                 row.id = s.next_contract;
                 row.debtor = open;
                 row.outstanding = 0;

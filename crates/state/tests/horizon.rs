@@ -17,7 +17,14 @@ fn kk(id: MemberId) -> Key {
 fn accept(c: &mut Chain, creditor: MemberId, debtor: MemberId, amount: f64, maturity_epochs: u64) -> ContractId {
     let id = c.st.next_contract;
     c.ok(
-        Tx::Sale { seller: Party::Member(creditor), buyer: Party::Member(debtor), amount, maturity_epochs, arb: None },
+        Tx::Sale {
+            seller: Party::Member(creditor),
+            buyer: Party::Member(debtor),
+            amount,
+            maturity_epochs,
+            arb: None,
+            offline: None,
+        },
         &[kk(creditor), kk(debtor)],
     );
     id

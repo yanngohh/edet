@@ -73,6 +73,9 @@
     z-index: 5000;
     background: var(--mdc-theme-background, #f7f7f7);
     overflow-y: auto;
+    /* Below the offline ribbon, which is above this layer (`lib/ribbon.ts`). */
+    box-sizing: border-box;
+    padding-top: var(--edet-ribbon, 0px);
   }
   :global(.dark-theme) .overlay {
     background: #121212;

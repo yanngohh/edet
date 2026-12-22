@@ -67,7 +67,7 @@ async fn a_validator_whose_consensus_log_fails_halts_and_publishes_nothing_furth
     });
 
     let height = || handle.node.lock().replica.height;
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = Instant::now() + common::HANG;
     while height() < 3 {
         assert!(Instant::now() < deadline, "the solo validator commits (height {})", height());
         tokio::time::sleep(Duration::from_millis(100)).await;
@@ -86,12 +86,13 @@ async fn a_validator_whose_consensus_log_fails_halts_and_publishes_nothing_furth
 
     // The halt lands within a height. Without the watch the node halts
     // nothing and its app loop returns; without upstream's hang the node goes
-    // on publishing at `k + 2` within a few seconds. A few seconds past the
-    // halt (or the deadline, if it never halts) covers both.
+    // on publishing at `k + 2`. A few seconds past the halt, or the first sign
+    // of either, ends the wait.
     let halted = || handle.node.lock().replica.halted().cloned();
-    let deadline = Instant::now() + Duration::from_secs(20);
+    let deadline = Instant::now() + common::HANG;
     let mut settled: Option<Instant> = None;
-    while Instant::now() < deadline && settled.is_none_or(|t| t.elapsed() < Duration::from_secs(4)) {
+    let went_on = || handle.app.is_finished() || published.lock().unwrap().iter().any(|&h| h >= k + 2);
+    while Instant::now() < deadline && !went_on() && settled.is_none_or(|t| t.elapsed() < Duration::from_secs(4)) {
         if settled.is_none() && halted().is_some() {
             settled = Some(Instant::now());
         }
@@ -130,7 +131,7 @@ async fn a_validator_whose_block_store_fails_halts_and_answers_503() {
     let handle = EdetApp::at(home.clone(), None).start_embedded().await.expect("the node starts");
 
     let height = || handle.node.lock().replica.height;
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = Instant::now() + common::HANG;
     while height() < 3 {
         assert!(Instant::now() < deadline, "the solo validator commits (height {})", height());
         tokio::time::sleep(Duration::from_millis(100)).await;
@@ -160,7 +161,7 @@ async fn a_validator_whose_block_store_fails_halts_and_answers_503() {
     assert_eq!(unsafe { libc::dup2(full.as_raw_fd(), wal) }, wal, "dup2");
 
     let halted = || handle.node.lock().replica.halted().cloned();
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = Instant::now() + common::HANG;
     while halted().is_none() {
         assert!(Instant::now() < deadline, "the node never halted (height {})", height());
         tokio::time::sleep(Duration::from_millis(100)).await;

@@ -23,7 +23,7 @@
 use std::path::Path;
 
 mod common;
-use common::{await_height, heights, node_log, observe, run_cli_env, scratch, spawn_env, Budget};
+use common::{await_height, heights, node_log, observe, run_cli_env, scratch, spawn_env, Budget, HANG};
 
 const CONSENSUS: u16 = 28170;
 const METRICS: u16 = 29940;
@@ -36,9 +36,8 @@ fn ledger(home: &Path, index: usize) -> edet_state::State {
     let app = edet_node::engine_node::EdetApp::at(dir.clone(), None);
     let genesis = app.load_genesis().expect("the node's genesis");
     let state = edet_node::engine_node::genesis_state(&genesis).expect("its state");
-    edet_node::replica::Replica::open(dir.join("edet-store"), state, 1_000)
-        .expect("the store opens")
-        .state
+    let mut replica = edet_node::replica::Replica::open(dir.join("edet-store"), state, 1_000).expect("the store opens");
+    std::mem::take(&mut replica.state)
 }
 
 /// **Halted two days, resumed on the day it resumed, followed by sync.**
@@ -144,7 +143,7 @@ fn a_validator_ten_minutes_fast_votes_for_no_other_block_says_so_and_follows_by_
     // kernel has laid out its new arguments and environment, which read empty
     // until then: its command line filled is the sign they are.
     let pid = fast.pid(0);
-    let laid_out = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let laid_out = std::time::Instant::now() + HANG;
     while std::fs::read(format!("/proc/{pid}/cmdline")).map_or(true, |c| c.is_empty()) {
         assert!(std::time::Instant::now() < laid_out, "the fast validator's process never showed its command line");
         std::thread::sleep(std::time::Duration::from_millis(10));
@@ -156,7 +155,7 @@ fn a_validator_ten_minutes_fast_votes_for_no_other_block_says_so_and_follows_by_
         .filter(|v| v.starts_with("EDET_"))
         .collect();
     assert!(held.iter().any(|v| v == "EDET_CLOCK_SKEW_SECS=700"), "the child's environment holds the shift: {held:?}");
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let until = std::time::Instant::now() + HANG;
     while !node_log(&home, 3).contains("EDET_CLOCK_SKEW_SECS=700") {
         assert!(
             std::time::Instant::now() < until,

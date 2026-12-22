@@ -12,7 +12,7 @@
 use std::path::PathBuf;
 
 use edet_state::codec::{encode, STATE_SHAPE_STAMP};
-use edet_state::shape::{self, s16, s17, RETIRED};
+use edet_state::shape::{self, s16, s17, s20, RETIRED};
 use serde::de::DeserializeOwned;
 use serde_reflection::{ContainerFormat, Registry, Samples, Tracer, TracerConfig};
 
@@ -120,18 +120,21 @@ fn the_state_has_the_shape_its_stamp_names() {
 /// **Every retired shape reads what its build wrote**: each frozen module's
 /// descriptor against the one traced off the real build of its stamp
 /// (`shapes/16.json` off protocol 16's, `shapes/17.json` off the build that
-/// wrote protocol 19's homes). A type the frozen module takes from the next
-/// shape, changed since, shows here: freeze it in the module.
+/// wrote protocol 19's homes, `shapes/20.json` off the build that wrote
+/// protocol 24's). A type the frozen module takes from the next shape,
+/// changed since, shows here: freeze it in the module.
 ///
-/// Mutations that bite: swap two fields of `s16::Params`, or of `s17::Seat`;
-/// the frozen shape reads another `Params`, or another `Seat`.
+/// Mutations that bite: swap two fields of `s16::Params`, of `s17::Seat`, or
+/// of `s20::Member`; the frozen shape reads another `Params`, `Seat` or
+/// `Member`.
 #[test]
 fn every_retired_shape_reads_what_its_build_wrote() {
-    assert_eq!(RETIRED, &[16, 17], "a retired shape listed here has its frozen module traced below");
+    assert_eq!(RETIRED, &[16, 17, 20], "a retired shape listed here has its frozen module traced below");
     for &stamp in RETIRED {
         let frozen = match stamp {
             16 => trace::<s16::State>(),
             17 => trace::<s17::State>(),
+            20 => trace::<s20::State>(),
             _ => unreachable!(),
         };
         let diff = reads_as_written(&read_pinned(stamp), &frozen);
@@ -155,15 +158,18 @@ fn every_retired_shape_reads_what_its_build_wrote() {
 
 /// **The comparison bites both ways it must**: each shape does not read as
 /// the one before it (protocol 17's `Params` has φ, protocol 20's `Seat` its
-/// window), and an appended variant is not a difference while a changed one
-/// is.
+/// window, protocol 25's `Member` its count, its epoch of suspension and its
+/// pending exit, and its `Params` the pass life and the cover window), and an
+/// appended variant is not a difference while a changed one is.
 #[test]
 fn the_comparison_tells_an_appended_variant_from_a_changed_shape() {
     let real = read_pinned(16);
     let diff = reads_as_written(&real, &trace::<s17::State>());
     assert!(diff.len() == 1 && diff[0].starts_with("Params:"), "{diff:?}");
-    let diff = reads_as_written(&read_pinned(17), &trace::<edet_state::State>());
+    let diff = reads_as_written(&read_pinned(17), &trace::<s20::State>());
     assert!(diff.len() == 1 && diff[0].starts_with("Seat:"), "{diff:?}");
+    let diff = reads_as_written(&read_pinned(20), &trace::<edet_state::State>());
+    assert!(diff.len() == 2 && diff[0].starts_with("Member:") && diff[1].starts_with("Params:"), "{diff:?}");
     let mut changed = real.clone();
     let Some(ContainerFormat::Enum(variants)) = changed.get_mut("ParamKey") else { panic!("ParamKey is an enum") };
     let first = variants.get_mut(&0).expect("a first variant");
@@ -171,17 +177,23 @@ fn the_comparison_tells_an_appended_variant_from_a_changed_shape() {
     assert_eq!(reads_as_written(&changed, &trace::<s16::State>()).len(), 1, "a changed variant is a difference");
 }
 
-/// A ledger the swarm ran a season on, with a window open on one seated row
-/// whatever the season left (`Seat.stood`), and how many seats and windows it
-/// holds.
-fn a_season_with_a_window() -> (edet_state::State, usize, usize) {
+/// A ledger the swarm ran a season on.
+fn a_season() -> edet_state::State {
     use edet_swarm::run::{run_population_state, Run};
     use edet_swarm::Population;
     let cfg = Run::corpus(7, "everything", 60);
     let pop = Population::named("everything").expect("the population");
-    let (_, mut state) = run_population_state(&cfg, &pop, cfg.ticks);
+    let (_, state) = run_population_state(&cfg, &pop, cfg.ticks);
     assert_eq!(state.params.stake_fraction, edet_kernel::constants::STAKE_FRACTION);
     assert!(!state.contracts.is_empty() && !state.proposals.is_empty(), "a ledger with rows and proposals");
+    state
+}
+
+/// A ledger the swarm ran a season on, with a window open on one seated row
+/// whatever the season left (`Seat.stood`), and how many seats and windows it
+/// holds.
+fn a_season_with_a_window() -> (edet_state::State, usize, usize) {
+    let mut state = a_season();
     let seated = state
         .members
         .values()
@@ -213,6 +225,52 @@ fn without_windows(state: &edet_state::State) -> edet_state::State {
     out
 }
 
+/// `state` with every count empty, no epoch of suspension kept, no exit
+/// pending, no row found empty, no last rotation kept, and the pass life and
+/// the cover window at their genesis values: what a build of a shape before
+/// protocol 25 held.
+fn without_counts(state: &edet_state::State) -> edet_state::State {
+    let mut out = state.clone();
+    for m in out.members.values_mut() {
+        m.count = Default::default();
+        m.suspended_at = None;
+        m.exit_at = None;
+        m.empty_since = None;
+        m.last_rotation = None;
+    }
+    out.params.pass_life = edet_kernel::constants::PASS_LIFE_EPOCHS as f64;
+    out.params.cover_window = edet_kernel::constants::COVER_WINDOW_EPOCHS as f64;
+    out
+}
+
+/// The bytes a protocol-25 build writes that no earlier one wrote: for every
+/// member, its count (the settled floor and the map's length, eight each,
+/// and twenty-four per recorded stretch: its start, its end, its pass's
+/// epoch), its
+/// epoch of suspension, its pending exit and the epoch it was found empty in
+/// (each an option's tag, and eight more where it holds one), and its last
+/// rotation (an option's tag, and where it holds one the epoch, the list's
+/// length and thirty-two per key); and the pass life's eight and the cover
+/// window's eight.
+fn count_bytes(state: &edet_state::State) -> usize {
+    let members: usize = state
+        .members
+        .values()
+        .map(|m| {
+            16 + 24 * m.count.stretches.len()
+                + 1
+                + 8 * usize::from(m.suspended_at.is_some())
+                + 1
+                + 8 * usize::from(m.exit_at.is_some())
+                + 1
+                + 8 * usize::from(m.empty_since.is_some())
+                + 1
+                + m.last_rotation.as_ref().map_or(0, |r| 16 + 32 * r.retired.len())
+        })
+        .sum();
+    members + 16
+}
+
 /// **A protocol-16 snapshot converts to the state it held**: a ledger the
 /// swarm ran a season on, written as a protocol-16 build would have written
 /// it, reads back through `shape::read` as the same state (φ at its
@@ -224,12 +282,12 @@ fn without_windows(state: &edet_state::State) -> edet_state::State {
 #[test]
 fn a_protocol_16_snapshot_converts_to_the_state_it_held() {
     let (state, seats, windows) = a_season_with_a_window();
-    let held = without_windows(&state);
+    let held = without_counts(&without_windows(&state));
     let written = encode(&s16::State::from(&state)).expect("the protocol-16 bytes");
     assert_eq!(
-        written.len() + 8 + seats + 24 * windows,
+        written.len() + 8 + seats + 24 * windows + count_bytes(&state),
         encode(&state).expect("the bytes").len(),
-        "16 lacks φ's eight bytes and every seat's window"
+        "16 lacks φ's eight bytes, every seat's window, every member's count, the pass life and the cover window"
     );
     let read = shape::read(16, &written).expect("protocol 16 converts");
     assert_eq!(encode(&read).expect("re-encoded"), encode(&held).expect("the bytes"), "the state it held");
@@ -255,12 +313,12 @@ fn a_protocol_16_snapshot_converts_to_the_state_it_held() {
 fn a_protocol_17_snapshot_converts_with_no_window_open() {
     let (state, seats, windows) = a_season_with_a_window();
     assert!(windows > 0, "the season holds a window to drop");
-    let held = without_windows(&state);
+    let held = without_counts(&without_windows(&state));
     let written = encode(&s17::State::from(&state)).expect("the protocol-19 bytes");
     assert_eq!(
-        written.len() + seats + 24 * windows,
+        written.len() + seats + 24 * windows + count_bytes(&state),
         encode(&state).expect("the bytes").len(),
-        "17 lacks every seat's window"
+        "17 lacks every seat's window, every member's count, the pass life and the cover window"
     );
     let read = shape::read(17, &written).expect("protocol 17 converts");
     assert!(
@@ -268,6 +326,87 @@ fn a_protocol_17_snapshot_converts_with_no_window_open() {
         "no row has its first purchase stood behind"
     );
     assert_eq!(read.members.values().filter(|m| m.seat.is_some()).count(), seats, "every seat kept");
+    assert_eq!(encode(&read).expect("re-encoded"), encode(&held).expect("the bytes"), "the state it held");
+    assert_eq!(
+        edet_state::root::state_root(&read).expect("a root"),
+        edet_state::root::state_root(&held).expect("a root"),
+        "and its root"
+    );
+    edet_state::invariants::audit(&read).expect("the converted state passes the audit");
+}
+
+/// **A snapshot of protocols 20 to 24 converts to the state it held, every
+/// count empty**: the same season, a member's count recorded, a
+/// suspension's epoch kept, an exit pending, a row found empty, a last
+/// rotation kept and the pass life and the cover window moved, written as a
+/// protocol-24 build would have written it (no member carries any of the
+/// five, and no pass life or cover window is kept), reads back through
+/// `shape::read` with every count empty, no epoch of suspension, no exit
+/// pending, no row found empty, no last rotation and the pass life and the
+/// cover window at genesis, everything else as it stood, byte for byte and
+/// root for root, and passes the audit.
+///
+/// Mutation that bites: `shape::read` decoding 20 with this build's types
+/// (the bytes do not decode), `s20::Member::into_next` keeping an epoch of
+/// suspension, or `s20::Params::into_next` writing another pass life or
+/// cover window (the state differs).
+#[test]
+fn a_protocol_20_snapshot_converts_with_every_count_empty() {
+    let mut state = a_season();
+    // A count to drop: the season's purchases were made with a node
+    // answering, which records none, so one stretch is written as an offline
+    // purchase under a pass read today would record it.
+    let epoch = state.epoch;
+    let buyer = state
+        .members
+        .values_mut()
+        .find(|m| m.status == edet_state::types::MemberStatus::Active && m.corridor.is_none())
+        .expect("an active member");
+    let top = buyer.count.top();
+    buyer
+        .count
+        .stretches
+        .insert(top, edet_state::types::Recorded { hi: top + 1_000, pass_epoch: epoch });
+    // A suspension's epoch to drop, whatever the season voted.
+    let row = state
+        .members
+        .values_mut()
+        .find(|m| m.status == edet_state::types::MemberStatus::Active && m.corridor.is_none())
+        .expect("an active member");
+    row.status = edet_state::types::MemberStatus::Suspended;
+    row.suspended_at = Some(state.epoch);
+    row.exit_at = Some(state.epoch);
+    row.empty_since = Some(state.epoch);
+    row.last_rotation = Some(edet_state::types::LastRotation { opened_epoch: state.epoch, retired: Vec::new() });
+    let target = row.id;
+    state.validators.remove(&target);
+    state.params.pass_life = 5.0;
+    state.params.cover_window = 9.0;
+    let held = without_counts(&state);
+    let written = encode(&s20::State::from(&state)).expect("the protocol-24 bytes");
+    assert_eq!(
+        written.len() + count_bytes(&state),
+        encode(&state).expect("the bytes").len(),
+        "20 lacks every member's count, epoch of suspension, pending exit, epoch found empty and last rotation, and \
+         the pass life and the cover window"
+    );
+    let read = shape::read(20, &written).expect("protocol 20 converts");
+    assert!(
+        read.members.values().all(|m| m.count == Default::default()
+            && m.suspended_at.is_none()
+            && m.exit_at.is_none()
+            && m.empty_since.is_none()
+            && m.last_rotation.is_none()),
+        "no member has a count recorded, an epoch of suspension kept, an exit pending, an epoch found empty or a last \
+         rotation"
+    );
+    assert_eq!(read.params.pass_life_epochs(), edet_kernel::constants::PASS_LIFE_EPOCHS, "the pass life at genesis");
+    assert_eq!(
+        read.params.cover_window_epochs(),
+        edet_kernel::constants::COVER_WINDOW_EPOCHS,
+        "the cover window at genesis"
+    );
+    assert_eq!(read.members[&target].status, edet_state::types::MemberStatus::Suspended, "the suspension kept");
     assert_eq!(encode(&read).expect("re-encoded"), encode(&held).expect("the bytes"), "the state it held");
     assert_eq!(
         edet_state::root::state_root(&read).expect("a root"),

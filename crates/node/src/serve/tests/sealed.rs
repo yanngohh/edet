@@ -180,12 +180,13 @@ async fn a_sealed_answer_shows_its_status_and_length_and_only_a_get_is_attested(
 /// member's queue was empty or held a draft (28 bytes, then 403 more a
 /// draft), that a scanned address was a member's (15 bytes, then 67), that a
 /// dry run passed or was refused (about 100 bytes either way), and how many
-/// contracts a member's own record held (948 bytes bare, 344 more each).
+/// contracts a member's own record held (1,014 bytes bare, about 355 more
+/// each).
 /// Padded to the next power of two over a floor of 512, an empty queue and a
 /// queue of one draft, a member and nobody, a draft that passes and one
 /// refused come back the same length, and the answer inside is the same
 /// document; the size class shows where a body outgrows its power of two (a
-/// second draft, a member's record from bare to one contract, a fourth).
+/// second draft, a member's record from bare to one contract, a third).
 ///
 /// Mutation that bites: take the padding out of `seal_answer` or the floor
 /// out of `padded_len`; the queue's emptiness is told by its length again.
@@ -225,8 +226,14 @@ async fn a_padded_answer_hides_what_its_length_said() {
     let (empty_wire, empty_plain, empty) = get("/pending/0".into()).await;
     assert_eq!(empty, serde_json::json!({ "awaiting_me": [], "mine": [] }));
     assert_eq!(empty_plain, PAD_FLOOR, "the floor is what a small answer weighs");
-    let tx =
-        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 30.0, maturity_epochs: 30, arb: None };
+    let tx = Tx::Sale {
+        seller: Party::Member(1),
+        buyer: Party::Member(0),
+        amount: 30.0,
+        maturity_epochs: 30,
+        arb: None,
+        offline: None,
+    };
     for drafts in 1..=2 {
         let r = post_json(&client, port, "/pending/sign", &sign_pending(0, &tx, next_nonce(), window)).await;
         assert_eq!(r["completed"], false, "{r}");
@@ -261,6 +268,7 @@ async fn a_padded_answer_hides_what_its_length_said() {
                 amount: 30.0,
                 maturity_epochs: 30,
                 arb: None,
+                offline: None,
             },
             next_nonce(),
             window,
@@ -280,9 +288,11 @@ async fn a_padded_answer_hides_what_its_length_said() {
     assert_eq!(checked[1].1["ok"], false, "{}", checked[1].1);
     assert_eq!(checked[0].0, checked[1].0, "a draft that passes and one that is refused weigh the same");
 
-    // A member's own record as contracts open: bare (948 bytes unpadded, the
-    // class of 1,024), then one to three (1,293, 1,637 and 1,983, the class of
-    // 2,048), then a fourth that outgrows it.
+    // A member's own record as contracts open: bare (1,014 bytes unpadded,
+    // the class of 1,024), then one and two (1,370 and 1,725, the class of
+    // 2,048), then a third (2,082) and a fourth that outgrow it. Measured as
+    // the answer's compact JSON; the member's own count and pending exit are
+    // in each.
     let (key0, key1) = (pubkey_of(&dev_secret(0)), pubkey_of(&dev_secret(1)));
     let (bare, bare_plain, _) = get("/member/0".into()).await;
     assert_eq!(bare_plain, 1024, "a bare record is its own class");
@@ -298,6 +308,7 @@ async fn a_padded_answer_hides_what_its_length_said() {
                     amount: 40.0 + f64::from(opened),
                     maturity_epochs: 30,
                     arb: None,
+                    offline: None,
                 },
                 [60 + opened; 32],
                 window,
@@ -313,8 +324,8 @@ async fn a_padded_answer_hides_what_its_length_said() {
                 assert!(wire > bare && plain == 2048, "one contract is the next class: {plain}");
                 one = Some(wire);
             }
-            (2..=3, Some(first)) => assert_eq!(wire, first, "{opened} open contracts weigh what one weighs"),
-            _ => assert!(Some(wire) > one && plain == 4096, "a fourth outgrows its class: {plain}"),
+            (2, Some(first)) => assert_eq!(wire, first, "{opened} open contracts weigh what one weighs"),
+            _ => assert!(Some(wire) > one && plain == 4096, "a third outgrows its class: {plain}"),
         }
     }
 }
@@ -340,8 +351,14 @@ async fn a_submission_sealed_to_the_validators_key_is_taken_and_one_to_another_k
         .is_ok());
     let client = reqwest::Client::new();
 
-    let tx =
-        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 30.0, maturity_epochs: 30, arb: None };
+    let tx = Tx::Sale {
+        seller: Party::Member(1),
+        buyer: Party::Member(0),
+        amount: 30.0,
+        maturity_epochs: 30,
+        arb: None,
+        offline: None,
+    };
     let good = sign_tx(DEV_CHAIN_ID, tx.clone(), next_nonce(), TEST_NOT_AFTER_EPOCH, &[dev_secret(0), dev_secret(1)])
         .expect("sign");
     // Padded to a power of two as the wallet pads what it submits

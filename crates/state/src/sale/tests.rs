@@ -47,8 +47,8 @@ fn row(st: &mut State, debtor: MemberId, creditor: MemberId, amount: u64, owed: 
     id
 }
 
-fn counted() -> Count {
-    COUNT.with(|c| *c.borrow())
+fn counted() -> Searches {
+    SEARCHES.with(|c| *c.borrow())
 }
 
 /// **The levy's order, tier by tier** (`levy_order`): the seed members'
@@ -269,7 +269,7 @@ fn a_hold_divides_among_the_pieces_exactly_by_route() {
 }
 
 fn reset() {
-    COUNT.with(|c| *c.borrow_mut() = Count::default());
+    SEARCHES.with(|c| *c.borrow_mut() = Searches::default());
 }
 
 /// **A leg is lent in a term of slices, whole at its last boundary.** Each
@@ -457,6 +457,23 @@ fn listed_shop() -> (State, Listed) {
     st.members.get_mut(&shop).expect("shop").beneficiaries.insert(z, 1e-6);
     row(&mut st, z, shop_creditor, want, Owed::Creditor);
     (st, Listed { seed: u, shop, customer, z, want })
+}
+
+/// **A purchase made with a node answering**: no offline terms, and a window
+/// that ends now. What every purchase here books.
+#[allow(clippy::too_many_arguments)]
+fn sale(
+    st: &mut State,
+    seller: Party,
+    buyer: Party,
+    amount: f64,
+    maturity_epochs: u64,
+    arb: Option<ArbTermsWire>,
+    signers: &[Key],
+    sponsor: Option<crate::apply::Sponsor>,
+) -> crate::errors::Res<()> {
+    let not_after = st.epoch;
+    super::sale(st, seller, buyer, amount, maturity_epochs, arb, None, not_after, signers, sponsor)
 }
 
 /// A pair that has never traded: the seed member backs both, and the seller

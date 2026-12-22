@@ -35,6 +35,16 @@
      * directly under it (`due.ts::communityLeftUnpaid`): a debt to the
      * community due by the last IOU the sale pays down that the sale is
      * predicted to leave unpaid.
+     *
+     * **A purchase made with no node answering** (`expected`) is told as it is
+     * expected to be paid, not as it is paid: covered as far as the stretch of
+     * the buyer's count reaches under the buyer's pass (`lib/pass.ts`), paid
+     * to the seller when it reaches the ledger rather than when signed, and a
+     * last line says what that rests on — the pass, the last day of its cover
+     * window, and other purchases that may reach the ledger first — or that,
+     * with no pass, the community covers none of it. The seller's lines say
+     * themselves what they are: expected, if it reaches the ledger in time,
+     * so that neither reads as a promise without the line after it.
      */
     import { _ } from 'svelte-i18n';
 
@@ -71,6 +81,9 @@
     /** The seller's: what the sale leaves owed to the community, due by the
      *  last IOU it pays down (`due.ts::communityLeftUnpaid`), or null. */
     export let unpaid: LeftUnpaid | null = null;
+    /** A purchase made with no node answering: the last day its cover holds
+     *  in (`pass.ts::coverUntilOf`), null where no pass stands behind it. */
+    export let expected: { coverUntil: number | null } | null = null;
 
     /** One part of the receipt, in words: a debt it pays, by kind. */
     function firstPart(kind: FirstPayKind, value: number, after: boolean): string {
@@ -129,7 +142,11 @@
 <div class="payment-line">
     {#if titled}
         <span class="title">
-            {$_('payment.title', { values: { amount }, default: `How ${amount} is paid` })}
+            {#if expected}
+                {$_('payment.titleExpected', { values: { amount }, default: `How ${amount} is expected to be paid` })}
+            {:else}
+                {$_('payment.title', { values: { amount }, default: `How ${amount} is paid` })}
+            {/if}
         </span>
     {/if}
     <ul>
@@ -153,11 +170,19 @@
         {/if}
         {#if line.rest > 0}
             {#if fromBalance === null}
+                <!-- "The rest" only where a netting line stands above it to be the rest of. -->
                 <li>
-                    {$_('payment.balanceUnknown', {
-                        values: { amount: rest, buyer: buyerName },
-                        default: `The rest, ${rest}, comes first from ${buyerName}'s negative debt, as far as it reaches; this screen does not show their negative debt.`,
-                    })}
+                    {#if line.nets > 0}
+                        {$_('payment.balanceUnknown', {
+                            values: { amount: rest, buyer: buyerName },
+                            default: `The rest, ${rest}, comes first from ${buyerName}'s negative debt, as far as it reaches; this screen does not show their negative debt.`,
+                        })}
+                    {:else}
+                        {$_('payment.balanceUnknownWhole', {
+                            values: { amount: rest, buyer: buyerName },
+                            default: `${rest} comes first from ${buyerName}'s negative debt, as far as it reaches; this screen does not show their negative debt.`,
+                        })}
+                    {/if}
                 </li>
             {:else if (line.fromBalance ?? 0) > 0}
                 <li>
@@ -241,6 +266,11 @@
                                     values: { amount: covered, buyer: buyerName },
                                     default: `${covered} covered by the community on your standing and paid to you now: ${buyerName} owes it to the community, not to you. You stand behind it with two terms of your sales: if they do not pay by its date, you owe the community what it covered two terms later, and they then owe it to you; paying it earns them standing.`,
                                 })}
+                            {:else if expected}
+                                {$_('payment.coveredSellExpected', {
+                                    values: { amount: covered, buyer: buyerName },
+                                    default: `If it reaches the ledger in time, up to ${covered} is expected to be covered by the community and paid to you: ${buyerName} then owes it to the community, not to you.`,
+                                })}
                             {:else if line.bounds}
                                 {$_('payment.coveredSellUpTo', {
                                     values: { amount: covered, buyer: buyerName },
@@ -293,9 +323,15 @@
                         </li>
                     {:else if direction === 'sell'}
                         <li>
-                            {$_('payment.paidInFull', {
-                                default: 'Nothing is left to you as an IOU: you are paid in full when it is signed.',
-                            })}
+                            {#if expected}
+                                {$_('payment.paidInFullExpected', {
+                                    default: 'If it reaches the ledger in time, nothing is expected to be left to you as an IOU.',
+                                })}
+                            {:else}
+                                {$_('payment.paidInFull', {
+                                    default: 'Nothing is left to you as an IOU: you are paid in full when it is signed.',
+                                })}
+                            {/if}
                         </li>
                     {/if}
                 {/if}
@@ -303,6 +339,27 @@
         {/if}
         {#if direction === 'sell' && firstLine}
             <li class="pays-first">{firstLine}</li>
+        {/if}
+        {#if expected}
+            <li class="expected">
+                {#if expected.coverUntil === null}
+                    {direction === 'buy'
+                        ? $_('payment.expectedNoPassBuy', { default: 'Expected, not yet booked: with no pass, the community covers none of it.' })
+                        : $_('payment.expectedNoPassSell', {
+                              default: 'Expected, not yet booked: with no pass this device can count on, expect the community to cover none of it.',
+                          })}
+                {:else if direction === 'buy'}
+                    {$_('payment.expectedBuy', {
+                        values: { date: $epochDate(expected.coverUntil) },
+                        default: `Expected, not yet booked. It holds if it reaches the ledger by ${$epochDate(expected.coverUntil)}, the end of your pass's cover window; after that, what the community would cover is an IOU too. Purchases that reach the ledger first, yours or other members', may draw on the same cover.`,
+                    })}
+                {:else}
+                    {$_('payment.expectedSell', {
+                        values: { buyer: buyerName, date: $epochDate(expected.coverUntil) },
+                        default: `Expected, not yet booked. It rests on ${buyerName}'s pass, which validators holding more than a third of the voting power signed, and on what you signed under it already. It holds if it reaches the ledger by ${$epochDate(expected.coverUntil)}; after that, what the community would cover is an IOU too. Purchases that reach the ledger first may draw on the same cover.`,
+                    })}
+                {/if}
+            </li>
         {/if}
     </ul>
 </div>
@@ -317,6 +374,9 @@
     }
     .title {
         font-weight: 600;
+    }
+    li.expected {
+        font-style: italic;
     }
     ul {
         margin: 0;

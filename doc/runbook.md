@@ -64,6 +64,11 @@ is not the release; do not found or upgrade on it.
    stand behind each (a stake is at most half its seed), and takes their
    repayment on the ledger. Read it at one term: what a member that declared
    no seed can buy on cover, as its wallet shows it.
+   A seed member's own debt counts against its own seed: what it owes, its
+   purchases on IOU included, is room no member can draw on cover until it
+   is paid. Declare the seed over what the seed member will stand behind
+   plus the most it will itself owe within a term, or have it pay for its
+   own purchases from the negative debt its sales bring it.
    Agree the term (`--term`, step 2) against the members' cash cycle, since
    nothing changes it later: a part of negative debt is past its stamp
    `FadeTerms` terms after it was created (three at genesis, governed from
@@ -227,10 +232,12 @@ instead, whichever address it comes from, and its devices share it (a wallet
 polling in the foreground spends about 4 tokens a second of it, reading the
 ledger's views only where `/network`'s `moved_at` moved); an IPv4-mapped
 address spends its IPv4's.
-`--dry-run-permits N` bounds how many dry runs (`/tx/check`) and cold capacity
-pages the node computes at once, whoever asks (default half the cores, at least
-1); a request that finds none free for 200 ms is answered 429 with
-`Retry-After: 1`, and `/health` is never asked for one.
+`--dry-run-permits N` bounds how many dry runs (`/tx/check`), cold capacity
+pages, passes whose cut is not cached and member details whose cut or
+operation-bond figures are not yet kept for the current ledger the node
+computes at once, whoever asks (default half the cores, at least 1); a request
+that finds none free for 200 ms is answered 429 with `Retry-After: 1`, and
+`/health` is never asked for one.
 
 **Consensus-port firewall**, on every chain: the node closes the connection of
 a peer id its `config.toml` does not name once that peer identifies itself, and
@@ -249,7 +256,8 @@ application no close before identify, so that connection ends when its peer
 leaves or the transport's idle timeout (fifteen minutes) closes it. Enough
 addresses fill the places (forty, five each), and the highest-id
 validator, dialed by every other, is the one they starve. The port therefore
-admits the validators' addresses alone:
+admits the validators' addresses alone, each the address its connections
+arrive from (section 15):
 
 ```sh
 ufw allow proto tcp from 203.0.113.10 to any port 26600   # once per validator
@@ -282,9 +290,13 @@ serves the halt (`pauses`) for wallets to date by.
 ## 2. Daily health
 
 - `cat DIR/status.json`: `height` moves (a block a second idle), one
-  `state_hash` per height; `curl -s https://node.example.org/head` from
+  `state_hash` per height, and `chain_id` names the chain; the node rewrites
+  it after every commit, so its modification time is the last block's on
+  this host's clock; `curl -s https://node.example.org/head` from
   outside; `curl -s http://127.0.0.1:7001/health` answers `ok`, a 503 is a
-  halt.
+  halt. `ok` says the node has not halted, not that the chain commits: in a
+  set short of two thirds of the power every node answers `ok` while the
+  height stands (section 15).
 - Under `RUST_LOG=info` a height logs `Decided round=0 height=N value=...` and
   `Height finalized with commit certificate height=N round=0
   total_signatures=K`; rounds above 0 at one proposer's turns: its clock.
@@ -328,8 +340,11 @@ serves the halt (`pauses`) for wallets to date by.
   while the consensus height moves; on `edet_ledger_tip_age_seconds` past ten
   or so (an idle chain dates a block a second);
   `edet_ledger_generations_total` counts the blocks that wrote what a read
-  serves. `edet_mempool_transactions` and `edet_pending_entries` are the two
-  pools. `edet_process_resident_bytes` is the process's resident set, read off
+  serves. `edet_ledger_history_floor` is the lowest height the store still
+  holds, what the node serves a syncing peer from (also `/network`'s
+  `history_floor`): a validator whose height is below every peer's floor
+  takes no block by sync (section 6). `edet_mempool_transactions` and
+  `edet_pending_entries` are the two pools. `edet_process_resident_bytes` is the process's resident set, read off
   `/proc/self/statm` (Linux only, absent on any other system): alert on a climb
   that does not level over days. `edet_process_malloc_arenas` is the malloc
   arenas it holds, counted off `malloc_info` (glibc's default, up to eight a
@@ -388,7 +403,8 @@ serves the halt (`pauses`) for wallets to date by.
 - Height frozen and `ss -tn | grep 26600` empty: restart. A peer's DNS
   changed: names resolve at boot, so restart and check `resolved peer ... to
   ...`; a name that does not resolve refuses the boot.
-- `du -sh DIR/edet-store`: a snapshot, the margin, up to a third more and a
+- `du -sh DIR/edet-store`: two snapshots (`snapshot.bin` and the one it
+  replaced, `snapshot.prev.bin`), the margin, up to a third more and a
   `wal.bin.compact` while a compaction runs beside the node; 26 MB for 61,771
   blocks on four validators. Keep `df -h DIR` clear of full: a failed write
   halts (sections 4, 5).
@@ -396,7 +412,8 @@ serves the halt (`pauses`) for wallets to date by.
   the per-height consensus lines off (19 lines, 4.8 KB a height, 375 MB a day
   on four validators); `WARN`, `ERROR` and `HALT:` always print; `RUST_LOG=info`
   traces a height. Rotate with logrotate's `copytruncate`, or journald with a
-  restart bounded so a halted node cannot loop:
+  restart bounded so a halted node cannot loop (the desktop client watches,
+  starts and stops a node run so, section 14):
 
 ```ini
 [Unit]
@@ -421,7 +438,7 @@ RestartSec=30
 | Replay diverged | reason `WAL replay entry cannot be applied: ... that does not match the recorded one` | yes | no | set past H, log aside | 4 |
 | Value not held | `HALT: consensus decided height H for value V, which this node does not hold ...` | no | yes | set past H, log aside | 4 |
 | Block refused | `HALT: the validators certified height H and this node's own check refused the block (Commit certificate for invalid value from Sync ...)` | yes | yes | clock right | 5, 10 |
-| Block, certificate or snapshot write refused H | `HALT: the block certified at height H does not commit here: store: <i/o error>` (the block's own append, its certificate's, or the snapshot's, which follows a block already on disk) | yes | yes | disk sound | 5 |
+| Block, certificate or snapshot write refused H | `HALT: the block certified at height H does not commit here: store: <i/o error>` (the block's own append or its certificate's); the snapshot at H is written beside its commit and refused at the next: `HALT: the block certified at height H+1 does not commit here: this node stopped at height H: the snapshot at height H was refused: <i/o error>`, block H on disk and H+1 not applied | yes | yes | disk sound | 5 |
 | Store, set | `HALT: consensus decided height H with a certificate this node cannot verify ...`, `HALT: the block certified at height H does not commit here: <reason>`, `committed height H, and the set that decides the next one will not build` | no | yes | disk sound | 5 |
 
 **Refused at open** (exit 1, nothing written, no `HALT:` line): `failed to open
@@ -534,8 +551,11 @@ matches a peer's `app_hash` at one height.
 ## 6. A validator down
 
 Peers keep `--prune-margin-blocks` (86,400 blocks: a day idle, less busy).
-Down for less than the shortest margin: restart, it syncs. Beyond it nobody
-holds the gap and `status.json` stays still; carry a state:
+Down for less than the shortest margin: restart, it syncs, hundreds of blocks
+a second (section 15). Beyond it nobody holds the gap: `status.json` stays
+still, every peer's `edet_ledger_history_floor` (`/network`'s
+`history_floor`) is past the block after its height, and the Node screen says
+so (section 14); carry a state:
 
 ```sh
 BIN malachite export-snapshot --home PEERDIR --out snap.bin   # a healthy peer, running or not; prints S
@@ -590,19 +610,24 @@ boot refuses it: `... holds a MEMBER key`).
 ## 8. Coordinated protocol upgrade
 
 `DIR/edet-store/protocol` holds `PROTOCOL_VERSION` (`crates/state/src/codec.rs`,
-24 in this tree; a running node serves it on `/network` as `protocol`),
+26 in this tree; a running node serves it on `/network` as `protocol`),
 written by `init`, `testnet`, `import-snapshot` and `upgrade`; a build refuses
 another stamp (`written under protocol V`) or none, naming this procedure. It
 moves with what a block means: a transition, the encoding, the root, a constant
 a transition reads, who proposes a round. A chain crosses to every stamp by the procedure below;
 `crates/node/tests/malachite_upgrade.rs` walks it, once for a stamp that keeps
-the state's shape and once across a change of it. **Protocols 21 to 24 kept
-the shape of 20. Protocol 20 changed the shape from 17**: a seat records the member standing behind its row's first
-purchase (`Seat.stood`). **Protocols 18 and 19 kept the shape of 17. Protocol
-17 changed the shape from 16**: the ledger leaf of the root hashes the governed
-constants, and a ninth (`StakeFraction`) entered them. So a home stamped 16 to
-23 crosses to 24 by the procedure below, and for a home of 16's or 17's shape
-`upgrade` converts the snapshot at the halt, a shape at a time
+the state's shape and once across a change of it. **Protocol 26 kept the
+shape of 25** (an IOU with a party that has left moves no date). **Protocol 25
+changed the shape from 20**: a member keeps its count (`Member.count`), the epoch it was
+suspended in (`suspended_at`) and a pending exit (`exit_at`), and a tenth and
+an eleventh governed constant (`PassLife`, `CoverWindow`) entered them. **Protocols 21 to 24 kept the
+shape of 20. Protocol 20 changed the shape from 17**: a seat records the member
+standing behind its row's first purchase (`Seat.stood`). **Protocols 18 and 19
+kept the shape of 17. Protocol 17 changed the shape from 16**: the ledger leaf
+of the root hashes the governed constants, and a ninth (`StakeFraction`)
+entered them. So a home stamped 16 to 25 crosses to 26 by the procedure below,
+and for a home of 16's, 17's or 20's shape `upgrade` converts the snapshot at
+the halt, a shape at a time
 (`STATE_SHAPE_STAMP`, `crates/state/src/codec.rs`: the first stamp whose state
 has the shape the build reads; `crates/state/src/shape.rs`: the shapes it
 converts from), the chain keeping its id, salt, history and corridors. A home
@@ -620,6 +645,13 @@ validators of the build that took it.
    commits H, snapshots, exits cleanly with `HALT-AT: committed height H as
    asked`, and `status.json` reads H. A home at or past H with the flag is
    refused (`has nothing left to commit before the upgrade`).
+   A validator still running below H once the others have exited is waiting
+   for a block nobody is left to serve: a quorum commits H and exits without
+   it. Start one stopped validator on the current build **without** the flag;
+   the one behind takes H from it and exits, and then stop the one you
+   started. Start one only, and one holding no more than two thirds of the
+   power by itself: nothing without the flag may reach a quorum, or it commits
+   past H.
 3. All stopped, each runs the **new** build's `BIN malachite upgrade --home
    DIR`. Where the stamp keeps the state's shape it writes the stamp and
    nothing else, the halt's snapshot being at the tip. Where the shape
@@ -639,6 +671,12 @@ validators of the build that took it.
    snapshot converted (its header names the new shape) and finishes.
 4. Each starts the new build without `--halt-at`; H+1 decides once more than
    two thirds of the power is back.
+
+**What crossing to 25 does to what is signed.** A purchase signed for 24 does
+not verify under 25, where it carries its offline terms, none or some: one
+waiting signed in a pending pool or on a device across the halt is refused,
+and is signed again. A send keeps its bytes. The cover window starts at its
+genesis value, 7 epochs, in every converted home.
 
 One height, because old blocks replayed under new rules give another root.
 **A minority forgets**: it stays at H, then upgrades (stop, `upgrade`, start).
@@ -1464,3 +1502,294 @@ localabstract:webview_devtools_remote_PID`. A new protocol stamp is either
 crossed (section 8) or re-founded; a re-founding with the same founders and
 consensus keys keeps every fingerprint, so a wallet's declared network code
 still holds. A corridor between two rig chains is opened as section 12 says.
+
+## 14. The Node screen
+
+The desktop client on Linux shows a node run on the same computer as the
+service of section 2. Settings → Node on this computer names the unit, a
+system service or one of the operator's account (`systemctl --user`); the
+drawer then lists Node after Network, and keeps it while the node is stopped.
+Setting up founds nothing and writes nothing in the node: the client keeps the
+unit's name and scope in its own configuration directory (`node.json`), and
+refuses a unit systemd does not know (`LoadState` not `loaded`), one whose
+`ExecStart` is not `... malachite` followed by options, names no `--home` or
+no `--client-port`, or whose home is no directory the account can see. Remove
+asks first and forgets the unit; the node and its service are left as they
+are. A browser, a phone, macOS and Windows show neither the entry nor the
+section.
+
+**What it reads**, every five seconds while the section is open, and nothing
+else:
+
+- `systemctl [--user] show --timestamp=unix UNIT`: `LoadState`,
+  `ActiveState`, `SubState`, `MainPID`, the main process's start and exit
+  times and how it ended, `Result`, `ExecStart`. The home, the client port,
+  the metrics port and a `--halt-at` are read off `ExecStart` at every
+  reading, as the node reads its arguments (`--home DIR --index I` is
+  `DIR/I`); the metrics port is `--metrics-port`, else the port of `[metrics]
+  listen_addr` in `DIR/config/config.toml`, and there is one only where
+  `--metrics` or `enabled = true` serves it. systemd prints the arguments
+  unquoted, so a home whose path holds a space is read wrong, and refused at
+  set-up.
+- `GET /health` on `127.0.0.1:CLIENTPORT` and `GET /metrics` on
+  `127.0.0.1:METRICSPORT`, whatever address the node binds.
+- `DIR/status.json` (`height`, `chain_id`, and when it was written) and
+  `DIR/edet-store/protocol`. A home the desktop account cannot read leaves
+  them out: the height then comes from the metrics page, and the time of the
+  last block from the client seeing the height move.
+- `journalctl [--user] -u UNIT`: the last 5,000 lines for the halts, every
+  thirty seconds (the latest 20 lines holding `HALT:`, `panicked at` or the
+  error the process exits with, `Error: ...`), and the last
+  200 while the log is open. An account outside the `systemd-journal` group
+  (or `adm`, `wheel`) reads no system unit's journal: the screen shows
+  journalctl's own words instead of a log.
+
+**What it says**, and from what:
+
+| Status | Read from |
+|---|---|
+| Committing blocks | `/health` answers `ok`, and the last block came 15 s ago or less |
+| No block for N seconds | `/health` answers `ok`, and `status.json` was last written N > 15 seconds ago (without the file: since the client saw the height move to the current one, or, before it has, for as long as it has watched that height). A stall, a node waiting for blocks from peers, a node stranded past the peers' margin (section 6): the screen says the time, not the cause |
+| Running | `/health` answers `ok` and no time for its last block is known yet (whether it commits shows with its next block); or it answers neither `ok` nor 503; or the unit's command is no longer one the client reads |
+| Halted at block H | `/health` answers 503: its `halted_at_height`, and its `error` and `reason` as the node wrote them; or `edet_ledger_halted 1` |
+| Starting | the process runs and `/health` does not answer: the client port opens once the store is opened and audited, a few seconds on a large ledger (section 15) |
+| Stopped | `ActiveState` `inactive` or `failed`, with how the main process ended: SIGTERM or SIGINT (a stop); exit 0 (`--halt-at`: "stopped at block H" where `status.json` reads H; with no record of how it ended, "its last block is H"); an exit status (the halts that exit, section 2's table); another signal; or no record, where systemd has none (a unit nothing wants, one not enabled, is unloaded once inactive, and its last run with it). `failed` adds that systemd does not start it again by itself |
+| Restarting | `activating` and `auto-restart`: `Restart=on-failure` waiting out `RestartSec` |
+| Stopping | `deactivating` |
+
+Beside the status: the block height (`status.json`, else
+`edet_ledger_height`), blocks a second over the last minute of readings,
+`malachitebft_core_consensus_connected_peers`, `edet_process_resident_bytes`,
+and the consensus round where it is above 0; without a metrics page, peers and
+memory are left out and the screen says `--metrics` is off. Behind: where
+`status.json`'s `chain_id` is the chain the wallet signs for, the gap to the
+highest height the wallet's declared nodes answer, from 10 blocks; and where
+every declared node that answers names the lowest height it still holds
+(`/network`'s `history_floor`) and each is past the block after this node's
+height, that none of them holds it, so the node cannot catch up by itself and
+takes section 6's carried state. A declared node that names no floor may
+still hold the block, and the screen then says nothing of it.
+
+**Start and Stop** run `systemctl [--user] start|stop UNIT` and
+nothing else. A system unit asks for an administrator's password through the
+desktop's polkit agent; a refusal is shown in systemd's words. Stop asks
+first, and is SIGTERM: the node keeps no shutdown handler, and the next start
+resumes from the WAL and the snapshot as after any exit. A unit failed on
+`StartLimitBurst` refuses Start until its interval has passed or `systemctl
+reset-failed UNIT`.
+
+**An upgrade.** The screen shows the home's protocol stamp, the `--halt-at`
+the unit's command carries, "stopped at block H" once the node stopped there
+by itself, and section 8's steps with this home's `upgrade` command. It edits
+no unit and runs no `upgrade`: adding and removing `--halt-at` is the unit's
+(`systemctl edit UNIT`), and comparing the commitment is between operators.
+
+## 15. Validators on one local network
+
+With every validator of a community on one local network, an internet outage
+changes nothing for the phones on that network: the validators order blocks
+among themselves and the phones read, buy and sell through them as before.
+What crosses the internet waits: a corridor to a partner across it (section
+12), and a phone off the network. A validator cut off from its time server
+runs on its own clock, which drifts far less in a day than the 600 s a vote
+allows (section 10); a time server on the network holds the set together
+through a longer outage. The set is founded and run as sections 1 and 2 say;
+this section is what differs, and what a set split between the network and
+the internet needs.
+
+**Size the network's side for the outage.** A commit needs more than two
+thirds of the power, and a release build founds no real chain with fewer than
+four validators with power (section 1). Four equal validators on the network
+commit with one of them down and stop at two. In a set split between the
+network and the internet, the network's side commits through an outage only
+where it holds more than two thirds of the power by itself, its own validators
+that are down counted against it: of four equal validators, three on the
+network carry the outage while all three run; of seven, five while all five
+run, six with one of them down. Short of that the side under two thirds
+stalls, and where neither side holds more than two thirds the whole chain
+does, until the link is back (the stall, below). The validators the network
+cannot reach cost it one round at each of their turns (section 1): measured
+on one desktop with four validators of power 1, a chain with one of them
+stopped committed about one block every two seconds instead of one a second,
+each of its turns waiting out the 3 s propose timeout.
+
+**Addresses.** `init` takes a literal listen address, the network's
+(`--listen /ip4/192.168.1.11/tcp/26600`) or every interface's
+(`/ip4/0.0.0.0/tcp/26600`), and `--peers` names every other validator at the
+address this one reaches it by, ending in the peer id `keygen` printed for it
+(`/ip4/192.168.1.12/tcp/26600/p2p/PEERID,...`). `init` refuses an entry with
+no address or no peer id, and a peer id no genesis validator derives to (a
+validator seated later is `add-peer`'s, section 9). Discovery is off, and a
+start with it turned on is refused: the set is what `config.toml` names.
+**Name the peers by literal addresses**: a name is read once, at boot, and one
+that does not resolve refuses the boot (section 2), so a peer named through a
+resolver the outage cuts off keeps a validator from restarting until the link
+is back. `config.toml` is each node's own: two validators may list a third at
+different addresses, each the one it reaches it by.
+
+**Who dials whom.** A pair of validators keeps one connection, dialed by the
+lower peer id; the higher only accepts it. The order follows the two
+consensus key files, so a host given a new one (section 7) may change sides
+in any of its pairs. At boot a node names each peer that dials it, `peer ...
+dials this node and is not dialed: a pair keeps one connection, dialed by the
+lower peer id`; the validator with the highest id prints it for every peer
+and dials none. On each host:
+
+```sh
+grep 'dials this node and is not dialed' LOG    # the peers that dial it
+ss -tn state established '( sport = :26600 )'   # connected, as they arrive
+ss -tn state established '( dport = :26600 )'   # the peers it dialed
+```
+
+With every pair connected the two `ss` lists hold the set less one between
+them, the number `malachitebft_core_consensus_connected_peers` gives
+(section 2).
+
+**Firewall.** The consensus port admits the validators alone (section 1),
+each allowed by the address its connections arrive from. That is the address
+of the interface the dialer's route leaves by, which its kernel picks, not
+necessarily the one it listens on: on a host with two interfaces (two
+networks, or a network and a tunnel) a peer arrives from the one routed
+toward this host. `ss -tn state established '( sport = :26600 )'` on the
+dialed host shows each peer as it arrives; a dialer whose address the
+firewall does not allow leaves its pair without a connection, and that line
+is missing there.
+
+**A set split between the network and the internet.** A host behind a router
+dials out, but nothing dials it unless the router forwards its port: the
+transport has no relay, hole punching or port mapping. In every pair the
+lower peer id must reach the higher's address. A validator behind the router
+with no forward keeps only the pairs it dials, and still takes part,
+consensus messages being relayed between connected peers; but the validator
+with the highest id dials nobody, and unreachable it has no connection at all
+and counts as down. Do not rely on the ids falling the right way: a new key
+file turns a pair around. Give every pair an address its dialer reaches, kept
+to the validators by the firewall, in one of two ways:
+
+- forward the consensus port on the router to the host, a port of its own for
+  each validator behind it, and list that validator on the validators outside
+  at the router's public address and that port
+  (`/ip4/203.0.113.20/tcp/26601/p2p/PEERID`); the host allows the outside
+  validators' addresses, and each outside validator allows the router's
+  public address, which every validator behind that router arrives from;
+- or run an overlay tunnel between them (WireGuard is one) and list each
+  validator whose pair crosses the internet at its address on the tunnel; the
+  validators on one network keep listing each other at their addresses on it,
+  so their pairs do not depend on the tunnel through the outage.
+
+**More than five validators behind one public address** are more than another
+validator admits from it: `max_connections_per_ip`, five, counts the
+connections a node is dialed by, per source address, and the validator they
+dial refuses the rest. Its boot says so (`WARN: N of the peers listed in
+config.toml are at ADDRESS`, section 1), and the cap is raised in its
+`config.toml`, under `[consensus.p2p.discovery]`.
+
+**The gossip.** `--client-peers` lists each other validator as section 1 says:
+through its TLS proxy (`https://`), or in plain `http://` across a network the
+validators alone reach, since the gossip carries every transaction in the
+clear. A local network the members' phones share is not one: give the
+validators a network of their own for it (a second interface, a VLAN, the
+tunnel), or put each validator's proxy on the local network. Name each peer
+on the network by an address there: a URL that needs the internet fails
+through the outage (`gossip to URL: ...`, section 2).
+
+**The phones on the network** reach a validator's client port at its address
+there, in one of two ways. Through the validator's TLS proxy (section 1),
+listening on the network as well, under a name the phones resolve without the
+internet. Or, with no proxy, `--bind-all`: the client port listens on every
+IPv4 interface in plain HTTP (the node says so at start, `WARNING: --bind-all
+puts the whole client API on every interface`); a member's reads and
+submissions travel sealed, and the anonymous reads and the credential headers
+cross the network in the clear. Never both on one node: `--bind-all` is never
+run behind a proxy nor with `--trust-forwarded-for` (section 1), so a
+validator whose proxy serves the internet serves the network's phones through
+it too. The operators publish a network code naming those URLs
+(`edet://network?c=ID&n=URL&n=URL&v=FINGERPRINT`, at most eight, `http://` or
+`https://`), which each member scans in Settings (section 11, step 7). A
+wallet believes a figure only where validators holding more than a third of
+the power signed it, each counted once whichever URL it answered at, so the
+code names validators on the network holding more than a third, at their
+addresses there, beside their public URLs where they have them. Reads go to
+the first named node that answers, and move on by themselves when it falls
+silent.
+
+**What a stall looks like.** A set short of two thirds of the power is
+stalled, not halted: no node halts, so `/health` answers `ok`,
+`edet_ledger_halted` stays 0 and the views answer at the last height; only the
+height stands.
+`status.json` is not rewritten, `edet_ledger_height` is flat,
+`edet_ledger_tip_age_seconds` climbs past the second or so a running chain
+keeps it at (section 2's alerts), `malachitebft_core_consensus_connected_peers`
+is below the set less one, and the Node screen counts `No block for N
+seconds` (section 14). The phones that reach a node of it are not offline: a
+wallet is offline only when no node it declares answers, so it reads the last
+block's figures, and nothing it submits is ordered until the chain resumes.
+The chain resumes by itself once validators holding more than two thirds of
+the power reach each other again: the dialing side of each pair dials again
+as the link comes back, and a stopped chain is paused, not aged (section 1).
+A height still frozen with no connection on the consensus port is section 2's
+restart.
+
+**Catching up.** A validator that was away, or on the side that stalled once
+the link is back, takes the blocks it missed from its peers by sync, and
+proposes the heights it leads on the way without the empty block's second:
+measured on one desktop with four validators of power 1 and a small ledger,
+while the other three committed one every two seconds, a fresh validator took
+6,770 blocks inside 20 seconds, at least 338 a second. A day away on an idle
+four-validator chain is about 47,000 blocks, minutes at that rate on such a
+ledger; a large one writes a snapshot every 128 blocks on the way (below). At
+the tip the chain keeps its block a second. The peers serve only the blocks
+they still hold, at least the last `--prune-margin-blocks` (section 6). **The margin is a count of blocks**: a
+day at a block a second, nearly two days while one of four is down and the
+chain commits one every two seconds, and less on a busy chain, whose blocks
+with transactions are not paced.
+
+**Past the margin** the node is stranded: every peer's
+`edet_ledger_history_floor` (`/network`'s `history_floor`) is past the block
+after its height, and the Node screen says it cannot catch up by itself
+(section 14). Beside that, what stands still: `status.json` and
+`edet_ledger_height` stay put, `/health` answers `ok`, the log repeats `SYNC
+REQUIRED: Falling behind` at its peers' statuses (a node still syncing writes
+it too, its height moving), and `malachitebft_sync_value_requests_sent_total`
+does not rise, since no peer holds what it would ask for. The way back is
+section 6's: `export-snapshot` on a peer, the file carried, `import-snapshot`
+with this node stopped, then start.
+
+**Start-up at size.** A start reads the snapshot and audits the whole state
+before the client port opens and before the node votes: a walk of every row,
+the pool's routes checked as a flow, and no max-flow, since the stored flow of
+the drawn credit is the audit's witness. Measured on one desktop, one
+validator, a generated ledger of 500,000 accounts and four million stakes,
+from start to the first `/health`: about two seconds, whether a hundred or
+all 5,000 seed members carried covered credit. The node answers nothing
+meanwhile (the Node screen says Starting, section 14) and counts as down. So
+restart one validator at a time, the next once the last commits again, never
+two of four; an upgrade (section 8) stops every validator at once, and the
+chain stands until validators holding more than two thirds of the power have
+started again. `import-snapshot` audits the state the same way, about three
+seconds at that size, and the start after it about two more.
+
+**Memory and disk at size**, on that desktop and ledger: the resident set
+(`edet_process_resident_bytes`) about 0.75 GiB just opened and 0.8 GiB
+serving reads, which share one copy of the ledger beside it (the copy shares
+the ledger's maps chunk by chunk, and every member and contract row, until a
+block writes one), and, with a write in every block, about 0.9 GiB, peaking
+near 1.1 GiB between the 30 s trims (section 2). The store holds two
+snapshots (section 2) and the margin's blocks; a
+snapshot of that ledger is about 250 MB, written every 128 blocks: some 170 GB
+a day at a block a second, arithmetic from that size, against which the disk's
+write endurance is planned (`edet_store_written_bytes_total{file="snapshot"}` reads your own).
+Those figures come from one shared desktop, its stores on a RAM disk, a ledger
+generated rather than grown by trades, and one validator committing alone: an
+order of magnitude to choose a machine by, not a promise of any.
+
+What reads each of the above, the metrics with `--metrics` (section 2):
+
+```sh
+cat DIR/status.json                       # the height moves: it commits
+curl -s http://127.0.0.1:7001/health      # ok: not halted, committing or not
+curl -s http://127.0.0.1:P/metrics | grep -E \
+  '^(edet_(ledger_|process_resident|store_written)|malachitebft_(core_consensus_connected_peers|sync_value_requests_sent))'
+grep 'SYNC REQUIRED: Falling behind' LOG | tail -n 3   # behind its peers
+du -sh DIR/edet-store; df -h DIR
+```

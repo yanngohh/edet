@@ -188,6 +188,13 @@ pub(crate) fn below_installment_floor(c: &Contract, amount: u64) -> bool {
 /// holder is made whole when it falls due again and the seed members or the
 /// inviter stand behind it, so its two signers would move a date only a party
 /// that did not sign loses on.
+///
+/// **Nor a row with a party that has left.** An exit keeps the row's keys,
+/// and what its debtor pays on an IOU owed to a member that has left goes to
+/// the reserve (`sale/receipts.rs::receive`): that member's signature on a
+/// later date consents for a loss that is no longer its own, a date moved on
+/// the debtor's word and a friend's. Read after the signatures, as a signed
+/// act reads its signers' own rows.
 pub(super) fn extend(state: &mut State, contract_id: ContractId, new_maturity_epoch: u64, signers: &[Key]) -> Res<()> {
     let c = contract(state, contract_id)?;
     if c.status != ContractStatus::Active || c.community_part() > 0 || c.carried() {
@@ -195,6 +202,11 @@ pub(super) fn extend(state: &mut State, contract_id: ContractId, new_maturity_ep
     }
     require_signed(state, c.debtor, signers)?;
     require_signed(state, c.creditor, signers)?;
+    if member(state, c.debtor)?.status == MemberStatus::Exited
+        || member(state, c.creditor)?.status == MemberStatus::Exited
+    {
+        return Err(Error(ET_CTR_BAD_STATE));
+    }
     if new_maturity_epoch <= c.maturity_epoch {
         return Err(Error(ET_CTR_BAD_AMOUNT));
     }

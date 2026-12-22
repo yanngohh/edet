@@ -19,12 +19,14 @@ pub mod root;
 mod sale;
 pub mod seed;
 pub mod shape;
+pub mod shared;
 pub mod state;
 pub mod tx;
 pub mod types;
 
-pub use apply::{apply, apply_with_cache, authorises};
+pub use apply::{apply, apply_with_cache, authorises, retired_key_signs_as_buyer};
 pub use errors::{Error, Res};
+pub use sale::count;
 pub use sale::{in_kind_part, pays_down, repays};
 pub use state::State;
 pub use tx::Tx;

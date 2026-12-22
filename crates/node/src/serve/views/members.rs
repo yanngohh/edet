@@ -3,9 +3,11 @@
 
 use serde_json::{json, Value};
 
+use edet_state::count::Figures;
+use edet_state::types::MemberStatus;
 use edet_view::disclose::{fill_detail, fill_row, visible_amount};
 
-use crate::serve::core::{Generation, NodeCore, ReadBase, MAX_COLD_CAPACITY_PER_READ};
+use crate::serve::core::{Generation, NodeCore, ReadBase, ReadSide, MAX_COLD_CAPACITY_PER_READ};
 
 use super::{contract_view, member_address, paged, unhex20, Page, PendingCapacity};
 
@@ -126,6 +128,8 @@ pub fn member(core: &NodeCore, id: u64, viewer: Option<u64>) -> Value {
 /// from the copy when a read at this generation computed it and otherwise
 /// computed on the copy and banked — and an anonymous caller is owed nothing
 /// and served none of them, as on the list (`edet_view::disclose::member_view`).
+/// The operation-bond block a member and a validator read is banked the same
+/// way (`Generation::operation_bond`).
 pub fn member_on(base: &ReadBase, id: u64, viewer: Option<u64>) -> Value {
     member_detail(base, id, viewer).finish(&base.copy)
 }
@@ -135,28 +139,54 @@ pub fn member_on(base: &ReadBase, id: u64, viewer: Option<u64>) -> Value {
 pub struct MemberDetail {
     value: Value,
     owed: Option<PendingCapacity>,
+    /// The member whose operation-bond block the detail still owes: graph
+    /// searches, computed where the cut is.
+    bond_owed: Option<u64>,
+    /// For the member's own read: its count's figures, and whether it may
+    /// originate, which the ceiling `finish` adds is read off.
+    own_count: Option<(u64, Figures, bool)>,
 }
 
-/// The detail on the generation's copy, the cut answered only from what a read
-/// at this generation already computed.
+/// The detail on the generation's copy, the cut and the operation-bond block
+/// answered only from what a read at this generation already computed.
 pub fn member_detail(base: &ReadBase, id: u64, viewer: Option<u64>) -> MemberDetail {
     let copy = &base.copy;
-    let (value, owed) = edet_view::disclose::member_view(copy.state(), id, viewer, &|id| copy.capacity_cached(id));
-    MemberDetail { value, owed }
+    let st = copy.state();
+    let (value, owed, bond_owed) =
+        edet_view::disclose::member_view(st, id, viewer, &|id| copy.capacity_cached(id), &|id| {
+            copy.operation_bond_cached(id)
+        });
+    let own_count = st
+        .members
+        .get(&id)
+        .filter(|m| viewer == Some(id) && m.corridor.is_none())
+        .map(|m| (id, Figures::of(st, &m.count), m.status == MemberStatus::Active));
+    MemberDetail { value, owed, bond_owed, own_count }
 }
 
 impl MemberDetail {
-    /// Whether the detail still owes a max-flow: the work a permit bounds.
+    /// Whether the detail still owes a max-flow or a graph search: the work a
+    /// permit bounds.
     pub fn owes_cut(&self) -> bool {
-        self.owed.is_some()
+        self.owed.is_some() || self.bond_owed.is_some()
     }
 
-    /// The detail with its cut computed on `copy` and banked there.
+    /// The detail with its cut computed on `copy` and banked there, and, on
+    /// the member's own read, its count's ceiling beside the other figures:
+    /// the one a pass read now would state (`Figures::ceiling` of the raw cut,
+    /// none for a member that may not originate).
     pub fn finish(self, copy: &Generation) -> Value {
-        let MemberDetail { mut value, owed } = self;
+        let MemberDetail { mut value, owed, bond_owed, own_count } = self;
         if let (Some(p), Value::Object(entry)) = (owed, &mut value) {
             let raw = copy.capacity(p.id);
             fill_detail(entry, &p, raw, &|x, party| visible_amount(copy.state(), x, party));
+        }
+        if let (Some(id), Value::Object(entry)) = (bond_owed, &mut value) {
+            entry.insert("operation_bond".into(), copy.operation_bond(id));
+        }
+        if let (Some((id, figures, active)), Some(Value::Object(count))) = (own_count, value.get_mut("count")) {
+            let capacity = if active { copy.capacity_minor(id) } else { 0 };
+            count.insert("ceiling".into(), json!(figures.ceiling(capacity)));
         }
         value
     }
@@ -260,7 +290,12 @@ pub fn contracts_on(st: &edet_state::State, viewer: Option<u64>, page: Page) -> 
 /// carrying it reaches the account and nobody else. An address resolves to
 /// the row it was given when that row was seated (`Member.address`).
 pub fn whois(core: &NodeCore, needle: &str, viewer: Option<u64>) -> Value {
-    let st = &core.replica.state;
+    whois_on(&core.reads, &core.replica.state, needle, viewer)
+}
+
+/// `whois` with no node lock, on `st`, the ledger as published, and the read
+/// side's address index.
+pub fn whois_on(reads: &ReadSide, st: &edet_state::State, needle: &str, viewer: Option<u64>) -> Value {
     // An anonymous caller asking a KEY learns the function of the needle and
     // the chain id, and nothing the ledger holds about it.
     if viewer.is_none() {
@@ -269,7 +304,7 @@ pub fn whois(core: &NodeCore, needle: &str, viewer: Option<u64>) -> Value {
             return json!({ "member": null, "address": edet_view::disclose::address_hex(&derived) });
         }
     }
-    match resolve_needle(core, st, needle) {
+    match resolve_needle(reads, st, needle) {
         // `viewer` is `Some` only for an authenticated member: the extractor
         // mints it from a verified signed credential, never from
         // an unverified claim.
@@ -295,14 +330,14 @@ pub fn whois(core: &NodeCore, needle: &str, viewer: Option<u64>) -> Value {
 /// **Who a needle names**: `Ok` with the member and its address where it
 /// names a row, `Err` with the address a KEY with no row will be given here,
 /// `None` for an address no row holds and for anything else. The address path
-/// resolves through `NodeCore`'s cached address index (O(1) amortized, built
+/// resolves through the read side's cached address index (O(1) amortized, built
 /// from the addresses rows were given when they were seated); the key path
 /// through `State::member_of_key`'s indexed `key_index`, which names a key's
 /// account whether the key signs or was retired.
-fn resolve_needle(core: &NodeCore, st: &edet_state::State, needle: &str) -> Option<Result<(u64, String), String>> {
+fn resolve_needle(reads: &ReadSide, st: &edet_state::State, needle: &str) -> Option<Result<(u64, String), String>> {
     let clean = needle.strip_prefix("0x").unwrap_or(needle);
     if let Some(addr) = unhex20(clean) {
-        let id = core.resolve_address(&addr)?;
+        let id = reads.resolve_address(st, &addr)?;
         let m = st.members.get(&id)?;
         return Some(Ok((id, member_address(m)?)));
     }

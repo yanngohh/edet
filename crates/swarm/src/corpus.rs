@@ -89,7 +89,9 @@ pub fn scenes() -> Vec<Scene> {
         s("coalition-third", 6, 30),
         s("coalition-half", 7, 30),
         s("coalition-two-thirds", 8, 30),
-        s("exit-under-suspension", 9, 30),
+        // Long enough for the exit's wait (`count::EXIT_DELAY_EPOCHS`) to run
+        // from the trigger and for writes after it to be refused.
+        s("exit-under-suspension", 9, 60),
         s("late-defaulter", 10, 150),
         s("hoarders", 11, 120),
         s("everything", 13, 200),

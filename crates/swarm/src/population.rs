@@ -195,6 +195,7 @@ impl Population {
                     amount,
                     maturity_epochs: d.st.params.min_maturity_epochs,
                     arb: None,
+                    offline: None,
                 },
                 &[member_key(creditor as usize), member_key(debtor as usize)],
             );

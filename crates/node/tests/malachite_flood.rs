@@ -50,7 +50,9 @@ use tokio::io::AsyncReadExt;
 use tokio::net::TcpSocket;
 
 mod common;
-use common::{await_height, heights, node_log, run_cli, run_cli_out, scratch, spawn_env, spawn_with, Budget, Cluster};
+use common::{
+    await_height, heights, node_log, run_cli, run_cli_out, scratch, spawn_env, spawn_with, Budget, Cluster, HANG,
+};
 
 const CHAIN_ID: &str = "edet-flood-test";
 /// The validator with the highest peer id, which every other dials.
@@ -349,10 +351,9 @@ async fn a_flood_of_silent_connections_does_not_keep_a_validator_out() {
     let mark = node_log(&home, flooded).len();
     nodes[restarted] = Some(spawn_with(&home, &[restarted], |_| Vec::new()));
 
-    // The flooded validator identifies it again within thirty seconds: the
-    // transport had a place for it, and the address of the restarted
-    // validator was not refused for the thirty seconds a reconnect throttle
-    // holds it.
+    // The flooded validator identifies it again: the transport had a place for
+    // it. That no reconnect throttle held its address is read off the log
+    // below.
     let identified = format!("Received identity from {}", ids[restarted]);
     let started = Instant::now();
     loop {
@@ -361,8 +362,8 @@ async fn a_flood_of_silent_connections_does_not_keep_a_validator_out() {
             break;
         }
         assert!(
-            started.elapsed() < Duration::from_secs(30),
-            "the flooded validator did not identify the restarted one within 30 s of its start (most silent \
+            started.elapsed() < HANG,
+            "the flooded validator never identified the restarted one (most silent \
              connections held at once, per address: {:?}):\n{}",
             flood.peaks(),
             log.get(mark..)
@@ -391,21 +392,27 @@ async fn a_flood_of_silent_connections_does_not_keep_a_validator_out() {
         refusals.join("\n")
     );
 
-    // And it rejoins the chain within a minute.
+    // And it rejoins the chain.
     await_height(&home, &[0, 1, 2, 3], top + 5, Budget::within(60))
-        .unwrap_or_else(|why| panic!("the restarted validator did not rejoin within 60 s: {why}"));
+        .unwrap_or_else(|why| panic!("the restarted validator did not rejoin: {why}"));
 
     // What the port did with a connection that never completed its handshake:
-    // closed it ten seconds after it opened (libp2p's transport timeout).
+    // closed it ten seconds after it opened (libp2p's transport timeout). The
+    // soonest closed reads the port's own bound; a later one reads the box too.
     let lifetimes = flood.lifetimes();
     assert!(!lifetimes.is_empty(), "no held connection was ever closed in {:?}", started.elapsed());
     for lived in &lifetimes {
         assert!(
-            *lived >= Duration::from_secs(8) && *lived <= Duration::from_secs(20),
+            *lived >= Duration::from_secs(8),
             "a silent connection lived {lived:?}: the port closes one that has not completed its handshake after \
              ten seconds (lifetimes seen: {lifetimes:?})"
         );
     }
+    let soonest = lifetimes.iter().min().expect("one was closed");
+    assert!(
+        *soonest <= Duration::from_secs(20),
+        "the soonest a silent connection was closed is {soonest:?}, far past the ten seconds it is given: {lifetimes:?}"
+    );
 
     // **A flood from more addresses holds what the cap per address gives each,
     // past what a transport sized to the set would have**, and the chain

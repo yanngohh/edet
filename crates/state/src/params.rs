@@ -98,6 +98,23 @@ pub struct Params {
     /// `stake_fraction_bounded`, which clamps it.
     #[serde(default = "default_stake_fraction")]
     pub stake_fraction: f64,
+    /// **The pass life**, in epochs (`ParamKey::PassLife`,
+    /// `k::PASS_LIFE_EPOCHS`): how long past the epoch it was read at a pass
+    /// the validators sign stays good for an offline seller. No transition
+    /// reads it: a validator writes it into the pass it signs, and a wallet
+    /// judges the pass by what is signed, so a vote moves only the passes
+    /// signed after it. Read through `pass_life_epochs`, which clamps it.
+    #[serde(default = "default_pass_life")]
+    pub pass_life: f64,
+    /// **The cover window**, in epochs (`ParamKey::CoverWindow`,
+    /// `k::COVER_WINDOW_EPOCHS`): how long past the epoch its pass was read an
+    /// offline purchase still draws cover in the order of its buyer's count,
+    /// and holds back what it claims from the buyer's later offline
+    /// purchases (`sale::count`). Never shorter than the longest pass life,
+    /// so a purchase signed on a pass's last day can still be sent inside
+    /// it. Read through `cover_window_epochs`, which clamps it.
+    #[serde(default = "default_cover_window")]
+    pub cover_window: f64,
     pub gov_cooldown_epochs: u64,
     /// The floor on how many validators the ledger will let any removal path —
     /// `Exit`, a suspension, a `ValidatorPower` of zero — leave standing.
@@ -138,6 +155,8 @@ impl Default for Params {
             fade_terms: k::FADE_TERMS,
             lapse: true,
             stake_fraction: k::STAKE_FRACTION,
+            pass_life: k::PASS_LIFE_EPOCHS as f64,
+            cover_window: k::COVER_WINDOW_EPOCHS as f64,
             gov_cooldown_epochs: k::GOV_COOLDOWN_EPOCHS,
             min_validators: default_min_validators(),
             last_amend_epoch: BTreeMap::new(),
@@ -243,6 +262,17 @@ impl Params {
             // conferrable on one debtor. Each enactment moves it within
             // `k::DIAL_STEP_FACTOR`.
             ParamKey::StakeFraction => (0.0625, 1.0),
+            // From one epoch, the shortest a pass can be read and used in,
+            // to the kernel's ceiling. It moves freely: a pass shortened or
+            // lengthened by a vote is signed with the life it was read under,
+            // and no rule of the ledger reads it.
+            ParamKey::PassLife => (1.0, k::MAX_PASS_LIFE_EPOCHS as f64),
+            // From the longest pass life, so cover outlasts every pass a
+            // purchase was signed under, to the longest window a transaction
+            // carries, past which no offline purchase is booked at all
+            // (`sale::count::OFFLINE_WINDOW_EPOCHS`). Each enactment moves it
+            // within `k::DIAL_STEP_FACTOR`.
+            ParamKey::CoverWindow => (k::MAX_PASS_LIFE_EPOCHS as f64, k::MAX_TX_LIFETIME_EPOCHS as f64),
         }
     }
 
@@ -257,6 +287,8 @@ impl Params {
             ParamKey::FadeTerms => self.fade_terms,
             ParamKey::SeatFraction => self.seat_fraction,
             ParamKey::StakeFraction => self.stake_fraction,
+            ParamKey::PassLife => self.pass_life,
+            ParamKey::CoverWindow => self.cover_window,
         }
     }
 
@@ -271,6 +303,8 @@ impl Params {
             ParamKey::FadeTerms => self.fade_terms = value,
             ParamKey::SeatFraction => self.seat_fraction = value,
             ParamKey::StakeFraction => self.stake_fraction = value,
+            ParamKey::PassLife => self.pass_life = value,
+            ParamKey::CoverWindow => self.cover_window = value,
         }
     }
 
@@ -332,6 +366,32 @@ impl Params {
             self.cover_horizon.clamp(lo, hi) as u64
         } else {
             lo as u64
+        }
+    }
+
+    /// **The pass life as the whole epochs a validator signs into a pass**:
+    /// `pass_life` truncated and clamped into its range, for the reason
+    /// `decay_ratio` clamps, so no value a vote wrote signs a pass past the
+    /// kernel's ceiling.
+    pub fn pass_life_epochs(&self) -> u64 {
+        let (lo, hi) = Params::safe_range(ParamKey::PassLife);
+        if self.pass_life.is_finite() {
+            self.pass_life.clamp(lo, hi) as u64
+        } else {
+            k::PASS_LIFE_EPOCHS
+        }
+    }
+
+    /// **The cover window as the whole epochs the ledger reads**:
+    /// `cover_window` truncated and clamped into its range, for the reason
+    /// `decay_ratio` clamps, so no value a vote wrote holds cover for a
+    /// shorter time than a pass lives or past the window a purchase carries.
+    pub fn cover_window_epochs(&self) -> u64 {
+        let (lo, hi) = Params::safe_range(ParamKey::CoverWindow);
+        if self.cover_window.is_finite() {
+            self.cover_window.clamp(lo, hi) as u64
+        } else {
+            k::COVER_WINDOW_EPOCHS
         }
     }
 
@@ -435,6 +495,14 @@ fn default_cover_horizon() -> f64 {
     k::COVER_HORIZON_EPOCHS as f64
 }
 
+fn default_pass_life() -> f64 {
+    k::PASS_LIFE_EPOCHS as f64
+}
+
+fn default_cover_window() -> f64 {
+    k::COVER_WINDOW_EPOCHS as f64
+}
+
 fn default_fade_terms() -> f64 {
     k::FADE_TERMS
 }
@@ -480,6 +548,8 @@ mod tests {
             ParamKey::FadeTerms,
             ParamKey::SeatFraction,
             ParamKey::StakeFraction,
+            ParamKey::PassLife,
+            ParamKey::CoverWindow,
         ];
         let mut params = Params::default();
         let before = params.theta_adopt;

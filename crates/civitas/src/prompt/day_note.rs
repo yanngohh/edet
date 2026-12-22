@@ -71,9 +71,10 @@ pub fn debts_due(world: &World, person: usize) -> String {
     let st = world.st();
     let Some(me) = world.persons[person].member else { return String::new() };
     let today = st.epoch;
-    let mut owed: Vec<_> = st
+    let mut owed: Vec<&edet_state::types::Contract> = st
         .contracts
         .values()
+        .map(|c| &**c)
         .filter(|c| c.debtor == me && c.outstanding > 0)
         .filter(|c| matches!(c.status, ContractStatus::Active | ContractStatus::Expired))
         .collect();
@@ -689,6 +690,7 @@ fn purchase_as_it_stands(world: &World, person: usize, seller: usize, amount: u6
         amount: edet_state::state::State::from_minor(amount),
         maturity_epochs: TERM_DAYS,
         arb: None,
+        offline: None,
     };
     serde_json::to_value(&tx)
         .ok()

@@ -40,6 +40,14 @@ describe('the drawer', () => {
         expect(drawerSections(ordinary)).toEqual([0, 11, 1, 2, 3, 4, 5, 12, 10, 13]);
         expect(drawerSections({ seedMember: true, validator: false })).toEqual([0, 11, 1, 2, 3, 4, 5, 8, 12, 10, 13]);
     });
+
+    it('lists Node after Network only where a node is set up on this computer', () => {
+        expect(SECTION.node).toBe(14);
+        expect(drawerSections(ordinary)).not.toContain(SECTION.node);
+        expect(drawerSections(ordinary, false)).not.toContain(SECTION.node);
+        expect(drawerSections(ordinary, true)).toEqual([0, 11, 1, 2, 3, 4, 5, 12, 14, 10, 13]);
+        expect(drawerSections({ seedMember: false, validator: true }, true)).toEqual([0, 11, 1, 2, 3, 4, 5, 8, 12, 14, 10, 13]);
+    });
 });
 
 describe('a word of the glossary', () => {

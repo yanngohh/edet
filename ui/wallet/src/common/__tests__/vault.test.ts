@@ -33,6 +33,11 @@ import { bytesToHex } from '../../lib/crypto';
 
 const RING = { 3: Array(32).fill(7), 9: Array(32).fill(200) };
 
+// These tests derive real keys (scrypt at the vault's own cost, several times a
+// test), so how long one takes is the machine's and its load's. The bound is on
+// a hang, and no test here passes or fails by how fast the derivation ran.
+vi.setConfig({ testTimeout: 120_000 });
+
 // Mirrors of vault.ts's own localforage instances (same name/storeName),
 // used only to plant a known pre-migration device key directly — vault.ts
 // does not export `secretStore`.

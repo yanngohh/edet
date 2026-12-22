@@ -482,11 +482,13 @@ impl EdetApp {
             }
         }
         let ring = std::sync::Arc::new(KeyRing::new(own_address.0, keys, Some(self.next_key_file.clone())));
-        let lookup_node = node.clone();
-        ring.set_lookup(Box::new(move |height| {
-            let core = lookup_node.lock();
-            crate::engine_malachite::consensus_key_at(&core.replica, own_address, height)
-        }));
+        // The key the ledger names for this validator at the height after the
+        // opened head; every commit publishes the next (`Running::on_decided`).
+        {
+            let core = node.lock();
+            let next = core.replica.height + 1;
+            ring.publish(next, crate::engine_malachite::consensus_key_at(&core.replica, own_address, next));
+        }
         // The HTTP layer signs answers with the same ring (`crate::attest`),
         // at the consensus height after the state it read: the set live now.
         let attest_ring = ring.clone();
@@ -520,8 +522,8 @@ impl EdetApp {
         // Its posts to the other validators' `/p2p/*` are signed with the same
         // key, named at the height after the head as it stands when the post
         // is signed (`serve::p2p`); a block committed between the read of the
-        // head and the lookup names no key for that height, so it is read once
-        // more.
+        // head and the signature has published the key for the height above,
+        // none for that one, so the head is read once more.
         let (gossip_ring, gossip_node) = (ring.clone(), node.clone());
         let _ = node.gossip_signer.set(Box::new(move |digest| {
             (0..2).find_map(|_| {
@@ -538,6 +540,7 @@ impl EdetApp {
             say!("{faults:?}: this node answers its corridor partner bent (a harness override)");
             let _ = node.faults.set(faults);
         }
+        let commit_ring = ring.clone();
         *self.ring.lock().unwrap_or_else(|e| e.into_inner()) = Some(ring);
         let halting_node = node.clone();
         crate::engine_halt::on_safety_failure(Box::new(move |reason| {
@@ -650,8 +653,9 @@ impl EdetApp {
                 Err(_) => say!("ignoring seed_tx.json: not a decodable transaction"),
             }
         }
-        // Verification only (`verify_decided`): which key signs is the ring's.
-        let signing = EdetSigningProvider::new(private_key, genesis.chain_id.clone());
+        // Verification only (`verify_decided`): which key signs is the ring's,
+        // to which each commit publishes the key the next height names.
+        let signing = EdetSigningProvider::with_ring(private_key, genesis.chain_id.clone(), commit_ring);
         // Harness observability side channel (`just malachite-cluster` / the
         // cluster test): committed height + state hash after each commit,
         // never consulted by consensus itself.

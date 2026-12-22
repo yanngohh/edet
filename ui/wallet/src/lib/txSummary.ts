@@ -56,6 +56,14 @@ export interface SummaryDeps {
      */
     myKey?: Uint8Array | number[] | null;
     /**
+     * **How a party named by key is called**, given its short form, where the
+     * caller knows better than "a new account": with no node answering, a key
+     * the device cannot match to an account may as well be a member it was
+     * never told about (`components/ScannedOfferCard.svelte`). Absent, a key
+     * is the newcomer this trade seats.
+     */
+    keyName?: (short: string) => string;
+    /**
      * **What a corridor mirror pays here**, in minor units: the partner's
      * amount at this ledger's rate, as `corridor.ts::mirrorPaid` checked it
      * against the entry and `/corridors`. Absent or null where it is not
@@ -101,6 +109,7 @@ export function txSummary(tx: Record<string, any>, deps: SummaryDeps): string {
         if (p && typeof p === 'object' && 'Key' in p) {
             const hex = (p.Key as number[]).map((x) => x.toString(16).padStart(2, '0')).join('');
             const key = `${hex.slice(0, 8)}…`;
+            if (deps.keyName) return deps.keyName(key);
             return t('txkind.newAccount', { values: { key }, default: `a new account (${key})` });
         }
         return nameOf(p && typeof p === 'object' && 'Member' in p ? p.Member : p);
@@ -352,7 +361,12 @@ export function txSummary(tx: Record<string, any>, deps: SummaryDeps): string {
         case 'Exit':
             return t('txkind.exit', {
                 values: { member: nameOf(b.member) },
-                default: `${nameOf(b.member)} exits the community`,
+                default: `${nameOf(b.member)} asks to leave the community, or leaves once the wait is over`,
+            });
+        case 'Stay':
+            return t('txkind.stay', {
+                values: { member: nameOf(b.member) },
+                default: `${nameOf(b.member)} stays in the community, calling off leaving`,
             });
         case 'RegisterGuardians':
             return t('txkind.registerGuardians', {

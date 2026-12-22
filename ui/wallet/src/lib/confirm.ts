@@ -22,6 +22,7 @@ import type { ContractView } from './api';
 import { currentActorId } from './actors';
 import { HEIGHT_WINDOW } from './attest';
 import { activeBase, confirmable, networkNodes, networkView, refresh, STRIKES, STRIKE_GAP_MS } from './node';
+import { recordNamed } from './named';
 import { memberCredential, viewerChain } from './viewer';
 import { confirmedRead } from './vouch';
 
@@ -298,9 +299,20 @@ export function confirmMember(kind: keyof typeof MEMBER, id: number, displayed: 
  * binds the two. Read with this member's credential where there is one, and
  * without it for a device with no account yet (a newcomer's first purchase),
  * since an id and its address are public.
+ *
+ * **An account the validators named is kept** (`named.ts`), at the address
+ * shown, so the device can still trade with it while no node answers.
  */
 export function confirmIdentity(id: number, displayed: unknown, now = Date.now()): Promise<Confirmation> {
-    return ask(`identity:${id}`, `/member/${id}`, identityFigures, displayed, get(currentActorId) !== null, now);
+    const result = ask(`identity:${id}`, `/member/${id}`, identityFigures, displayed, get(currentActorId) !== null, now);
+    // Kept on the side: an answer the device fails to keep costs it only
+    // that account offline, never the confirmation itself.
+    void result
+        .then((c) => {
+            if (namedByValidators(c)) recordNamed(id, (displayed as { address?: string | null } | null)?.address);
+        })
+        .catch(() => {});
+    return result;
 }
 
 /**

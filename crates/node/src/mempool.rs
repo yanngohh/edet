@@ -5,7 +5,8 @@
 //! to the networking layer's CheckTx-equivalent; this structure orders,
 //! de-duplicates, and holds each signer to a share once it fills.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::block::{Block, SignedTx};
 
@@ -46,6 +47,36 @@ pub struct Mempool {
     excluded_by: HashMap<Vec<u8>, VecDeque<[u8; 32]>>,
     /// The epoch `forget_excluded_before` last read.
     excluded_epoch: u64,
+    /// **What a read is told of the queue without the node lock**
+    /// (`serve::core::ReadSide`): every queued hash with the keys that signed
+    /// it, kept in step at the one door in (`admit`) and the one out
+    /// (`release`).
+    view: Arc<Mutex<Queued>>,
+}
+
+/// **The queue as a read sees it** (`Mempool::view`): each queued hash and
+/// the keys that signed its envelope, which is what `/tx/outcome` answers
+/// "pending" from and to whom (`views::tx_outcome`).
+#[derive(Default)]
+pub struct Queued {
+    signers: BTreeMap<[u8; 32], Arc<[edet_state::types::Key]>>,
+}
+
+impl Queued {
+    /// The keys that signed the queued envelope `h`, if it is queued.
+    pub fn signers_of(&self, h: &[u8; 32]) -> Option<Arc<[edet_state::types::Key]>> {
+        self.signers.get(h).cloned()
+    }
+
+    /// How many envelopes are queued.
+    pub fn len(&self) -> usize {
+        self.signers.len()
+    }
+
+    /// Whether nothing is queued.
+    pub fn is_empty(&self) -> bool {
+        self.signers.is_empty()
+    }
 }
 
 /// Committed and evicted envelopes remembered, the most (`Mempool::seen_len`).
@@ -216,7 +247,9 @@ impl Mempool {
             let reclaimed = self.over_share_newest(&owner).ok_or(Refusal::Full)?;
             self.drop_queued(&reclaimed);
         }
+        let signers: Arc<[edet_state::types::Key]> = tx.signers.clone().into();
         self.queue.push_back((tx, h));
+        self.view_mut().signers.insert(h, signers);
         if let Some(k) = crank {
             self.cranks.insert(k, h);
             self.crank_of.insert(h, k);
@@ -253,6 +286,7 @@ impl Mempool {
     /// Uncount `h` from the share it was counted in.
     fn release(&mut self, h: &[u8; 32]) {
         let Some(owner) = self.queued.remove(h) else { return };
+        self.view_mut().signers.remove(h);
         if let Some(c) = self.canon_of.remove(h) {
             self.canon.remove(&c);
         }
@@ -463,6 +497,19 @@ impl Mempool {
 
     pub fn len(&self) -> usize {
         self.queue.len()
+    }
+
+    /// **The queue as a read sees it, behind a lock of its own**
+    /// (`Queued`): the node's read side holds this handle and answers from it
+    /// without the node lock.
+    pub fn view(&self) -> Arc<Mutex<Queued>> {
+        self.view.clone()
+    }
+
+    /// The read view, for the two doors that change it. Poisoned, it is still
+    /// whole: an insert or a removal either happened or did not.
+    fn view_mut(&self) -> MutexGuard<'_, Queued> {
+        self.view.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// How many committed or evicted envelopes are remembered to turn a

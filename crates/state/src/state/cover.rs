@@ -421,7 +421,7 @@ impl State {
             return None;
         }
         #[cfg(test)]
-        crate::sale::COUNT.with(|c| c.borrow_mut().builds += 1);
+        crate::sale::SEARCHES.with(|c| c.borrow_mut().builds += 1);
         let (seeds, n, target) = (self.seed_available(), self.flow_n(), buyer as usize);
         let mut reader = CoverReader { buyer, seeds, hint, guided: false, built: None };
         if self.is_seed_member(buyer) {

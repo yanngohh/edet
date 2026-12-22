@@ -159,10 +159,19 @@ body {
 	left: 0;
 	width: 100vw;
 	height: 100vh;
+	/* Centred below the offline ribbon, not behind it (`lib/ribbon.ts`). */
+	box-sizing: border-box;
+	padding-top: var(--edet-ribbon, 0px);
 	display: flex;
 	align-items: center;
 	justify-content: center;
 	z-index: 9999;
+}
+
+/* A dialog starts below the offline ribbon too, or a tall one's title is
+   under it on a phone (`lib/ribbon.ts`). MDC's dialog is border-box. */
+.mdc-dialog {
+	padding-top: var(--edet-ribbon, 0px);
 }
 
 .align-vcenter {

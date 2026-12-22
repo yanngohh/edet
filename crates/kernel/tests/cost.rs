@@ -14,7 +14,6 @@
 //! busy box and 30.2 ms on a quiet one, so a figure compared against one taken
 //! at another time measures the machine.
 
-use std::collections::BTreeMap;
 use std::time::Instant;
 
 use edet_kernel::flow::{capacity, Committed, Edges, Reservations};
@@ -26,7 +25,7 @@ use edet_kernel::flow::{capacity, Committed, Edges, Reservations};
 fn community(n: usize, deg: usize) -> (Edges, Vec<(usize, u64)>) {
     let u = (n / 100).max(1);
     let seeds: Vec<(usize, u64)> = (0..u).map(|i| (i, 1_000_000u64)).collect();
-    let mut edges: Edges = BTreeMap::new();
+    let mut edges: Edges = Edges::new();
     // Seed members reach the first slice of ordinary members directly.
     for i in 0..u {
         for k in 0..deg {

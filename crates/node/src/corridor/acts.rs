@@ -528,7 +528,7 @@ impl Service {
         let tx =
             Tx::CorridorMirror { partner: w.partner.clone(), n, evidence, seller, maturity_epochs: led.term, rate_ppb };
         let topic = Topic::Mirror(w.partner.clone(), n);
-        match core.pending.open_corridor(
+        let opened = core.reads.pending().open_corridor(
             &Ed25519,
             st,
             row,
@@ -540,7 +540,8 @@ impl Service {
             not_after_epoch,
             seller,
             now_secs,
-        ) {
+        );
+        match opened {
             Ok(digest) => {
                 drop(guard);
                 held(&self.opened).insert((w.partner.clone(), n), Opened { digest, set: fp, rate_ppb, vanished: None });
@@ -631,7 +632,7 @@ impl Service {
                 return;
             }
             if budget
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |left| left.checked_sub(1))
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |left| left.checked_sub(1))
                 .is_err()
             {
                 return;

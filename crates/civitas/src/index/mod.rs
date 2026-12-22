@@ -214,6 +214,7 @@ pub fn shape(cfg: &crate::config::RunConfig) -> Result<String, String> {
         amount: 10.0,
         maturity_epochs: w.st().params.min_maturity_epochs,
         arb: None,
+        offline: None,
     };
     w.d.0
         .apply(lend, &[creditor, debtor])

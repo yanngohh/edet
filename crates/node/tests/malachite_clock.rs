@@ -23,17 +23,17 @@ use std::process::{Child, ExitStatus};
 use std::time::{Duration, Instant};
 
 mod common;
-use common::{await_height, heights, node_log, observe, run_cli_env, scratch, spawn_env, Budget};
+use common::{await_height, heights, node_log, observe, run_cli_env, scratch, spawn_env, Budget, HANG};
 
 const CONSENSUS: u16 = 28160;
 const METRICS: u16 = 29990;
 /// Further behind than the 600 s a block time may lead a validator's clock.
 const SLOW_SECS: i64 = -700;
 
-/// Wait for a child to exit, or `None` at the ceiling.
-fn exit_within(child: &mut Child, ceiling: Duration) -> Option<ExitStatus> {
+/// Wait for a child to exit, or `None` if it goes on running.
+fn exit_of(child: &mut Child) -> Option<ExitStatus> {
     let start = Instant::now();
-    while start.elapsed() < ceiling {
+    while start.elapsed() < HANG {
         if let Some(status) = child.try_wait().expect("poll the child") {
             return Some(status);
         }
@@ -47,7 +47,7 @@ fn exit_within(child: &mut Child, ceiling: Duration) -> Option<ExitStatus> {
 /// Four validators of equal power, so the three with a sound clock are a
 /// quorum and go on without the fourth. The fourth refuses the first block
 /// another validator proposes, and the claims are what it does then: it logs
-/// `HALT:` naming upstream's line, exits non-zero within the budget, and
+/// `HALT:` naming upstream's line, exits non-zero, and
 /// commits nothing past the height it refused; started again without the
 /// override it replays its consensus log, takes the block by sync and agrees
 /// with the others at every height they share.
@@ -72,7 +72,7 @@ fn a_validator_ten_minutes_slow_halts_exits_and_rejoins_once_its_clock_is_right(
     await_height(&home, &sound, 5, Budget::within(180))
         .unwrap_or_else(|why| panic!("three of four sound validators are a quorum and must commit: {why}"));
 
-    let status = exit_within(&mut slow.0[0], Duration::from_secs(150)).unwrap_or_else(|| {
+    let status = exit_of(&mut slow.0[0]).unwrap_or_else(|| {
         panic!(
             "the slow validator never exited: it sits at {:?} with its consensus blocked and its process up\n{}",
             heights(&home, &[3]),

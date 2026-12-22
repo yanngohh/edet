@@ -293,7 +293,7 @@ async fn an_anonymous_flood_from_an_address_leaves_the_members_behind_it_their_b
     node.lock().freeze_limiters();
     let client = reqwest::Client::new();
     let capacity = crate::serve::core::READ_BUCKET_CAPACITY;
-    assert!(node.lock().allow_read_cost(&loopback(), capacity), "the flood spends the address");
+    assert!(node.lock().reads.allow_read_cost(&loopback(), capacity), "the flood spends the address");
     assert_eq!(anonymous_read(&client, port, "/params").await, reqwest::StatusCode::TOO_MANY_REQUESTS);
     for member in [0u64, 1] {
         for n in 0..capacity as usize {
@@ -302,7 +302,7 @@ async fn an_anonymous_flood_from_an_address_leaves_the_members_behind_it_their_b
         }
     }
     assert_eq!(
-        node.lock().claims_verified,
+        node.lock().reads.claims_verified(),
         2 * capacity as u64,
         "every one of them was checked, and none was charged to the address"
     );
@@ -332,8 +332,8 @@ async fn forged_credentials_are_charged_to_the_address_and_never_to_the_member_t
     }
     assert_eq!(node.lock().member_read_tokens(0), None, "the member they name was never charged");
     let left = capacity - forged as f64;
-    assert!(node.lock().allow_read_cost(&loopback(), left), "the address paid for them and holds the rest");
-    assert!(!node.lock().allow_read_cost(&loopback(), 0.5), "and nothing is left of it");
+    assert!(node.lock().reads.allow_read_cost(&loopback(), left), "the address paid for them and holds the rest");
+    assert!(!node.lock().reads.allow_read_cost(&loopback(), 0.5), "and nothing is left of it");
 }
 
 /// **A credential already spent is the address's, not the member's.** The same
@@ -362,14 +362,17 @@ async fn a_replayed_credential_is_charged_to_the_address_not_the_member() {
     assert_eq!(read().await.expect("read").status(), reqwest::StatusCode::OK);
     assert_eq!(read().await.expect("read").status(), reqwest::StatusCode::UNAUTHORIZED, "spent");
     assert_eq!(node.lock().member_read_tokens(0), Some(capacity - 1.0), "the member paid for one read");
-    assert!(node.lock().allow_read_cost(&loopback(), capacity - 1.0), "and the address paid for the replay, one token");
-    assert!(!node.lock().allow_read_cost(&loopback(), 0.5));
+    assert!(
+        node.lock().reads.allow_read_cost(&loopback(), capacity - 1.0),
+        "and the address paid for the replay, one token"
+    );
+    assert!(!node.lock().reads.allow_read_cost(&loopback(), 0.5));
 }
 
 /// **A source forces a few signature checks and no more, whatever it names.**
 /// With its read budget spent, a source's forged credentials are checked only
 /// as many times as the allowance of failed claims holds and then refused
-/// unchecked (`NodeCore::claim_gate`): the curve work stays bounded per
+/// unchecked (`ReadSide::claim_gate`): the curve work stays bounded per
 /// address. The flood holds off the members behind that address while it
 /// lasts (the named cost of an allowance a forger can spend) and lifts with
 /// the refill.
@@ -382,7 +385,7 @@ async fn forged_credentials_from_a_spent_address_are_refused_unchecked_past_a_fe
     node.lock().freeze_limiters();
     let client = reqwest::Client::new();
     assert!(node
-        .lock()
+        .reads
         .allow_read_cost(&loopback(), crate::serve::core::READ_BUCKET_CAPACITY));
     let allowance = CLAIM_ALLOWANCE_CAPACITY as u64;
     let forged = 5 * allowance;
@@ -391,7 +394,7 @@ async fn forged_credentials_from_a_spent_address_are_refused_unchecked_past_a_fe
         assert_eq!(status, reqwest::StatusCode::TOO_MANY_REQUESTS, "forgery {n} from a spent address");
     }
     assert_eq!(
-        node.lock().claims_verified,
+        node.lock().reads.claims_verified(),
         allowance,
         "{forged} forged credentials were checked only as many times as the allowance holds"
     );
@@ -514,7 +517,7 @@ async fn an_ipv6_reader_spends_its_prefixs_budget_whichever_address_it_reads_fro
 /// after; a /64 of the next /48 is served.
 ///
 /// Mutation that bites: pass `None` for the coarse key in
-/// `NodeCore::allow_read_cost`, or build the node without
+/// `ReadSide::allow_read_cost`, or build the node without
 /// `with_ipv6_coarse_factor` (the default 32 admits 48); the twentieth /64 is
 /// still served.
 #[tokio::test]

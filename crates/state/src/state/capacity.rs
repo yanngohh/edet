@@ -36,7 +36,7 @@ impl State {
     /// (`flow::capacity_in`), stopping at `limit`.
     pub(crate) fn residual_minor(&self, targets: &[usize], limit: u64) -> u64 {
         #[cfg(test)]
-        crate::sale::COUNT.with(|c| {
+        crate::sale::SEARCHES.with(|c| {
             let mut c = c.borrow_mut();
             c.queries += 1;
             c.unbounded += (limit == u64::MAX) as u64;

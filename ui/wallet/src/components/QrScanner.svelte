@@ -225,6 +225,8 @@
         align-items: center;
         justify-content: center;
         padding: 16px;
+        /* Below the offline ribbon, which is above this layer (`lib/ribbon.ts`). */
+        padding-top: calc(16px + var(--edet-ribbon, 0px));
     }
     .scan-shell {
         background: var(--mdc-theme-surface, #fff);

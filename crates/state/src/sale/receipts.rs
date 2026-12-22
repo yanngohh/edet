@@ -136,8 +136,8 @@ pub(super) fn obligations(state: &State, m: MemberId) -> Vec<ContractId> {
 /// answers the same, while it is not (`journal::Book`).
 pub(super) fn owed_by(state: &State, m: MemberId) -> Box<dyn Iterator<Item = &Contract> + '_> {
     match state.contracts.rows_of(m) {
-        Some(ids) => Box::new(ids.filter_map(move |id| state.contracts.get(&id))),
-        None => Box::new(state.contracts.values().filter(move |c| c.debtor == m)),
+        Some(ids) => Box::new(ids.filter_map(move |id| state.contracts.get(&id).map(|c| &**c))),
+        None => Box::new(state.contracts.values().map(|c| &**c).filter(move |c| c.debtor == m)),
     }
 }
 
@@ -320,7 +320,7 @@ pub(super) fn receive(
     earned: &mut Earned,
 ) -> Res<()> {
     #[cfg(test)]
-    super::COUNT.with(|c| c.borrow_mut().receipts += 1);
+    super::SEARCHES.with(|c| c.borrow_mut().receipts += 1);
     let mut left = total(&parts);
     let mut rows = obligations(state, m);
     if let Some(i) = leg.and_then(|l| rows.iter().position(|&r| r == l)) {

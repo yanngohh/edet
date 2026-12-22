@@ -19,14 +19,26 @@ import * as api from './api';
 import { adoptPendingSecret, chooseActor, currentActorId, heldSecret, pendingIdentity } from './actors';
 import { addressOfKey } from './invite';
 import { evidenceSend, sendsNewestFirst, type MySend } from './corridor';
-import { budgeted, optional } from './budget';
+import { budgeted, isBudgetRefusal, optional } from './budget';
 import { setMemberKeyCheck } from './memberKeys';
 import { configureNodeKeys, keyProof, memberCredential, viewerChain, viewerChainFor } from './viewer';
 import { nameChain } from './names';
 import { bytesToHex, derivePublicKey } from './crypto';
 import { lsGet, lsSet } from '../common/safeStorage';
 import { DEFAULT_NETWORK, declaredChainId, declaredSetAnchor, networkById, resolveNodes, splitUrls } from './networks';
-import { confirmedRead, coveredPower, followSet, knownSet, recheckValidators, SET_MAX_AGE_MS, usableSet, vouchedGet, type VouchedAnswer } from './vouch';
+import {
+    confirmedRead,
+    coveredPower,
+    followSet,
+    knownSet,
+    READ_TIMEOUT_MS,
+    recheckValidators,
+    SET_MAX_AGE_MS,
+    UnansweredRead,
+    usableSet,
+    vouchedGet,
+    type VouchedAnswer,
+} from './vouch';
 import { parseAttestation, verifyAttestation } from './attest';
 import { compareRoots, remember, type RootsVerdict } from './roots';
 
@@ -222,16 +234,78 @@ export function trustAgain(url: string): void {
 }
 
 /**
- * The node reads go to: the first declared node this device has not stopped
- * reading from — or, when it has stopped reading from every one, the first,
- * since reading nothing helps nobody and every mark then says what it is
- * worth. Empty until a network with a node is selected, which the poll treats
- * exactly as an unreachable node.
+ * **A declared node that did not answer** (`vouch.ts::UnansweredRead`): its
+ * `/network` read brought nothing back in time, or an error status in place
+ * of an answer. That is not a fault of anything it said — it said nothing —
+ * so it is neither struck nor distrusted, and nothing of it is persisted.
+ * While another declared node of the network answers, reads go there
+ * (`refreshNow`); the node is read from again once it has answered every
+ * peers' round (`peersRound`) for its hold, `SILENT_HOLD_FIRST_MS`, doubled
+ * each time it falls silent again within `SIDELINE_MAX_MS` of the last time,
+ * up to that: a node that answers and drops by turns is not read from at
+ * every other poll. A network of one node never marks it.
  */
-export const activeBase = derived([networkNodes, distrustedNodes, sidelinedNodes], ([$nodes, $out, $aside]) => {
+export const SILENT_HOLD_FIRST_MS = 10_000;
+/** The silent URLs, in no order. Session only. */
+export const silentNodes = writable<string[]>([]);
+/** Per silent URL: how long it must answer, and since when it has, without a miss. */
+const silence = new Map<string, { hold: number; answering: number | null }>();
+/** When each URL last fell silent, and how many times running. */
+const silenceEpisodes = new Map<string, { count: number; at: number }>();
+
+/** Mark `url` silent at `now`, or restart its answering run where it already is. */
+function fallSilent(url: string, now = Date.now()): void {
+    const held = silence.get(url);
+    if (held) {
+        held.answering = null;
+        return;
+    }
+    const prior = silenceEpisodes.get(url);
+    const count = prior && now >= prior.at && now - prior.at < SIDELINE_MAX_MS ? prior.count + 1 : 1;
+    silenceEpisodes.set(url, { count, at: now });
+    silence.set(url, { hold: Math.min(SIDELINE_MAX_MS, SILENT_HOLD_FIRST_MS * 2 ** (count - 1)), answering: null });
+    silentNodes.update((list) => [...list, url]);
+}
+
+/** `url` answered at `now`; `at once` clears its mark without waiting out the hold. */
+function heard(url: string, now = Date.now(), atOnce = false): void {
+    const held = silence.get(url);
+    if (!held) return;
+    held.answering ??= now;
+    if (atOnce || now - held.answering >= held.hold) {
+        silence.delete(url);
+        silentNodes.update((list) => list.filter((u) => u !== url));
+    }
+}
+
+/** Test hook: no node silent, and no silence remembered. */
+export function resetSilenceForTests(): void {
+    silence.clear();
+    silenceEpisodes.clear();
+    silentNodes.set([]);
+}
+
+/** The declared nodes this device reads from at all: neither distrusted nor sidelined. */
+function readableNodes(now = Date.now()): string[] {
+    const out = new Set(get(distrustedNodes).map((d) => d.url));
+    const aside = get(sidelinedNodes);
+    return get(networkNodes).filter((u) => !out.has(u) && !((aside[u] ?? 0) > now));
+}
+
+/**
+ * The node reads go to: the first declared node this device has not stopped
+ * reading from and that has not fallen silent — or, when every one it reads
+ * from is silent, the first of those, and when it has stopped reading from
+ * every one, the first, since reading nothing helps nobody and every mark
+ * then says what it is worth. Empty until a network with a node is selected,
+ * which the poll treats exactly as an unreachable node. Sends go where reads
+ * go.
+ */
+export const activeBase = derived([networkNodes, distrustedNodes, sidelinedNodes, silentNodes], ([$nodes, $out, $aside, $silent]) => {
     const now = Date.now();
     const out = new Set([...$out.map((d) => d.url), ...Object.entries($aside).filter(([, until]) => until > now).map(([url]) => url)]);
-    return $nodes.find((u) => !out.has(u)) ?? $nodes[0] ?? '';
+    const readable = $nodes.filter((u) => !out.has(u));
+    return readable.find((u) => !$silent.includes(u)) ?? readable[0] ?? $nodes[0] ?? '';
 });
 
 
@@ -310,16 +384,13 @@ api.configureClearPolicy({
 /**
  * **Another declared node a submission refused at `base` may go to**: the
  * first of the network's nodes, in declared order, that a key of the set has
- * attested from (`api.sealTargetHex`) and that this device has neither
- * distrusted nor sidelined; null where none has.
+ * attested from (`api.sealTargetHex`), that this device has neither
+ * distrusted nor sidelined, and that has not fallen silent; null where none
+ * has.
  */
 export function submittableElsewhere(base: string, now = Date.now()): string | null {
-    const out = new Set(get(distrustedNodes).map((d) => d.url));
-    const aside = get(sidelinedNodes);
-    return (
-        get(networkNodes).find((url) => url !== base && api.sealTargetHex(url) !== null && !out.has(url) && !((aside[url] ?? 0) > now)) ??
-        null
-    );
+    const silent = get(silentNodes);
+    return readableNodes(now).find((url) => url !== base && api.sealTargetHex(url) !== null && !silent.includes(url)) ?? null;
 }
 
 // ----------------------------------------------------------------- views ----
@@ -331,6 +402,9 @@ export interface ClusterNode {
     height: number | null;
     hash: string;
     epoch: number | null;
+    /** The lowest height the node still holds (`history_floor`), or null
+     *  where it does not say. */
+    floor: number | null;
     up: boolean;
     self: boolean;
 }
@@ -451,9 +525,15 @@ export const readingStartedAt = writable<number>(0);
 /** True once the first successful poll has landed. */
 export const firstLoadDone = writable(false);
 
-/** False after two consecutive failed polls of the node. */
+/** False after two consecutive polls in which no declared node answered. */
 export const nodeUp = writable(true);
 let failStreak = 0;
+
+/** A poll read nothing: the first only counts, the second says offline. */
+function pollFailed(): void {
+    failStreak += 1;
+    if (failStreak >= 2) nodeUp.set(false);
+}
 
 /** Signature requests awaiting the current actor. */
 export const pendingCount = derived(pendingView, ($p) => $p?.awaiting_me?.length ?? 0);
@@ -520,8 +600,17 @@ async function peersRound(own?: { url: string; answer: VouchedAnswer<api.Network
     const nodes = urls.map((url, i): ClusterNode => {
         const n = answers[i]?.body;
         return n
-            ? { url, index: n.index ?? i, height: n.height, hash: n.state_hash, epoch: n.epoch, up: true, self: url === base }
-            : { url, index: i, height: null, hash: '', epoch: null, up: false, self: url === base };
+            ? {
+                  url,
+                  index: n.index ?? i,
+                  height: n.height,
+                  hash: n.state_hash,
+                  epoch: n.epoch,
+                  floor: typeof n.history_floor === 'number' ? n.history_floor : null,
+                  up: true,
+                  self: url === base,
+              }
+            : { url, index: i, height: null, hash: '', epoch: null, floor: null, up: false, self: url === base };
     });
     const known = followSet(
         chain,
@@ -543,6 +632,13 @@ async function peersRound(own?: { url: string; answer: VouchedAnswer<api.Network
         declaredPower.set(null);
     }
     clusterNodes.set(nodes);
+    // A silent node is read from again once it has answered every round for
+    // its hold; a round it misses starts its run again.
+    const now = Date.now();
+    urls.forEach((url, i) => {
+        if (answers[i] !== null) heard(url, now);
+        else if (silence.has(url)) fallSilent(url, now);
+    });
     // A node no longer declared takes its history with it, or a network
     // change would compare the new nodes against the old ones' answers.
     for (const url of [...rootHistory.keys()]) {
@@ -597,7 +693,8 @@ let lastSweep: { at: number; actor: number; views: { url: string; view: api.Pend
 async function pendingEverywhere(base: string, actor: number): Promise<api.PendingView> {
     const own = await api.pendingList(base, actor);
     if ((own as any)?.error || !Array.isArray((own as any)?.awaiting_me)) return own;
-    const others = get(networkNodes).filter((u) => u !== base);
+    const silent = get(silentNodes);
+    const others = get(networkNodes).filter((u) => u !== base && !silent.includes(u));
     const now = Date.now();
     if (!lastSweep || lastSweep.actor !== actor || now - lastSweep.at >= PENDING_SWEEP_MS) {
         const path = `/pending/${actor}`;
@@ -826,12 +923,20 @@ function reflectedSince(views: Partial<Record<LedgerView, ViewRead>>, marker: nu
     return since;
 }
 
-async function pollActive(base: string, force: boolean): Promise<void> {
+/**
+ * One poll of `base`: `'read'` where it answered, `'unanswered'` where its
+ * `/network` read did not (`vouch.ts::UnansweredRead`, a budget refusal
+ * aside), and `'failed'` for any other failure. Only `'failed'` counts toward
+ * offline here; an unanswered node is the caller's to judge, since another
+ * declared node may answer (`refreshNow`).
+ */
+async function pollActive(base: string, force: boolean): Promise<'read' | 'unanswered' | 'failed'> {
     const actor = get(currentActorId);
     const started = Date.now();
     const scope = `${base}\n${actor ?? ''}`;
     if (lastReads.scope !== scope) lastReads = { scope, views: {}, owed: false, corridorsAt: null };
     const reads = lastReads;
+    let answered = false;
     try {
         // `/network` is the answer the poll hangs on, read FIRST and alone, so
         // every view read after it is at least as new as the marker it
@@ -840,6 +945,7 @@ async function pollActive(base: string, force: boolean): Promise<void> {
         // that round counts with: one read of it a poll.
         const chainAsked = get(viewerChain);
         const own = await budgeted(() => vouchedGet<api.NetworkView>(base, '/network', chainAsked));
+        answered = true;
         const net = own.body;
         networkView.set(net);
         // Every signature this device makes binds to a chain id — the
@@ -931,13 +1037,46 @@ async function pollActive(base: string, force: boolean): Promise<void> {
         failStreak = 0;
         nodeUp.set(true);
         firstLoadDone.set(true);
+        return 'read';
     } catch (e) {
         // Said, because "Cannot reach the node" is what the member sees, and a
         // failure after the node answered is not that.
         console.warn('[poll] failed', e);
-        failStreak += 1;
-        if (failStreak >= 2) nodeUp.set(false);
+        if (!answered && isUnanswered(e)) return 'unanswered';
+        pollFailed();
+        return 'failed';
     }
+}
+
+/** A read the node did not answer, a budget refusal aside: that is an answer. */
+function isUnanswered(e: unknown): boolean {
+    return e instanceof UnansweredRead && !isBudgetRefusal(e);
+}
+
+/**
+ * **Which of `urls` answer `/network` now**, asked all at once and each
+ * bounded by the read's time, so a network of many nodes waits no longer than
+ * one: those that did not answer fall silent, those that did are cleared of
+ * it at once. An answer that will not open is judged where answers are
+ * (`answerFault`) and answers nothing here. Returns the ones that answered.
+ */
+async function answering(urls: string[]): Promise<string[]> {
+    const chain = get(viewerChain);
+    const heardFrom = await Promise.all(
+        urls.map((url) =>
+            vouchedGet<api.NetworkView>(url, '/network', chain).then(
+                () => true,
+                (e: unknown) => {
+                    if (isUnanswered(e)) fallSilent(url);
+                    return false;
+                },
+            ),
+        ),
+    );
+    const now = Date.now();
+    const answered = urls.filter((_, i) => heardFrom[i]);
+    for (const url of answered) heard(url, now, true);
+    return answered;
 }
 
 /**
@@ -1143,12 +1282,15 @@ export async function recheckValidatorSet(chain: string): Promise<boolean> {
  * outside the poll — for a caller that must authenticate before the first
  * poll has run (the boot-time check that the held key is still this member's).
  * Returns the chain credentials may now be signed for, `''` for none.
+ * Bounded like the poll's own read of it (`READ_TIMEOUT_MS`): a node that
+ * takes the connection and never answers held this check, and the first
+ * screen with it, for as long as the node was silent.
  */
 export async function primeViewerChain(): Promise<string> {
     const base = get(activeBase);
     if (!base) return '';
     try {
-        const net = await api.network(base);
+        const net = await api.network(base, READ_TIMEOUT_MS);
         const chain = viewerChainFor(declaredChainId(get(networkId), get(customChainId)), net.chain_id);
         viewerChain.set(chain);
         return chain;
@@ -1200,7 +1342,29 @@ async function refreshNow(force: boolean): Promise<void> {
         firstLoadDone.set(true);
         return;
     }
-    await pollActive(base, force);
+    // **Another declared node when this one does not answer.** Only the
+    // network's declared nodes, never one a node named; one this device
+    // stopped reading from is not asked. A network of one node polls it as
+    // it always has, and is offline after two polls it does not answer.
+    const others = readableNodes().filter((u) => u !== base);
+    if (others.length === 0) {
+        if ((await pollActive(base, force)) === 'unanswered') pollFailed();
+        return;
+    }
+    // Every node it reads from fell silent at the last poll: all are asked
+    // at once, and the first in declared order that answers is read from.
+    if (get(silentNodes).includes(base)) {
+        if ((await answering([base, ...others])).length === 0) return pollFailed();
+        if ((await pollActive(get(activeBase), force)) === 'unanswered') pollFailed();
+        return;
+    }
+    if ((await pollActive(base, force)) !== 'unanswered') return;
+    // The node read from did not answer: the others are asked at once, and
+    // reads move to the first in declared order that answers, in this same
+    // poll, so the member never reads as offline while one does.
+    fallSilent(base);
+    if ((await answering(others)).length === 0) return pollFailed();
+    if ((await pollActive(get(activeBase), force)) === 'unanswered') pollFailed();
 }
 
 /** The poll's own tick: skipped while a refresh is in flight, never queued behind it. */

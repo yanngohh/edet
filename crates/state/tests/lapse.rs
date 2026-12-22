@@ -88,6 +88,7 @@ fn buy_for(c: &mut Chain, buyer: MemberId, seller: MemberId, amount: f64, term: 
             amount,
             maturity_epochs: term,
             arb: None,
+            offline: None,
         },
         &[key(seller as usize), key(buyer as usize)],
     );
@@ -149,7 +150,7 @@ fn conserved(c: &Chain) {
         c.st.contracts
             .values()
             .filter(|x| matches!(x.status, ContractStatus::Active | ContractStatus::Expired))
-            .map(Contract::community_part)
+            .map(|x| x.community_part())
             .sum();
     assert_eq!(held, owed, "negative debt and what is owed to the community are one quantity");
 }
@@ -391,6 +392,7 @@ fn what_nobody_is_owed_back_is_lent_first() {
     levy(&mut c);
     assert_eq!(c.st.members[&x].levied, State::to_minor(100.0), "the levy took from X alone");
     buy_for(&mut c, x, z, 100.0, 0);
+    c.ask_to_leave(x, &[key(x as usize)]);
     c.ok(Tx::Exit { member: x }, &[key(x as usize)]);
 
     buy_for(&mut c, b, d, 100.0, LONG);
@@ -669,6 +671,7 @@ fn a_member_holding_a_balance_cannot_exit() {
     c.back(0, a, 100.0);
     let made = c.st.epoch;
     buy_for(&mut c, b, a, 100.0, LONG);
+    c.ask_to_leave(a, &[key(a as usize)]);
     c.err(Tx::Exit { member: a }, &[key(a as usize)], ET_LIF_HOLDS_BALANCE);
     c.goto(made + END + 5);
     c.err(Tx::Exit { member: a }, &[key(a as usize)], ET_LIF_HOLDS_BALANCE);
@@ -699,7 +702,7 @@ fn a_season_of_trade_keeps_the_two_sides_equal() {
     // crossed write their legs at its end, a term out, so one more term.
     levy(&mut c);
     let positive: u64 = c.st.members.values().map(|m| m.pos).sum();
-    let community: u64 = c.st.contracts.values().map(Contract::community_part).sum();
+    let community: u64 = c.st.contracts.values().map(|x| x.community_part()).sum();
     assert_eq!(positive, community);
     let owed: u64 = legs(&c, 0).iter().map(|&(_, o)| o).sum();
     assert!(owed == 0 || positive == 0, "a leg of {owed} is owed beside a float of {positive}");
@@ -765,6 +768,7 @@ fn a_beneficiary_that_exits_leaves_the_relief_it_earned_kept_and_the_audit_clean
     assert_eq!(c.st.members[&b].debt_out, 0, "S's part ran down into B's debt");
     assert!(c.st.members[&s].relieved.get(&b).copied().unwrap_or(0) > 0, "what S relieved is kept for it");
 
+    c.ask_to_leave(b, &[key(b as usize)]);
     c.ok(Tx::Exit { member: b }, &[key(b as usize)]);
     assert_eq!(c.st.members[&b].status, MemberStatus::Exited);
     assert!(c.st.members[&s].beneficiaries.is_empty(), "the exit unwound S's listing");
@@ -826,6 +830,7 @@ fn a_community_founded_on_a_shorter_term_stamps_on_it() {
         amount: 100.0,
         maturity_epochs: term,
         arb: None,
+        offline: None,
     };
     c.err(sale(t - 1), &[key(a as usize), key(b as usize)], ET_CTR_MATURITY_TOO_SHORT);
     let made = c.st.epoch;
@@ -956,7 +961,14 @@ fn dodge(eves: &[u64]) -> Dodge {
         if dodges && held > 0 {
             let amount = State::from_minor(held);
             c.ok(
-                Tx::Sale { seller: Party::Member(q), buyer: Party::Member(h), amount, maturity_epochs: 0, arb: None },
+                Tx::Sale {
+                    seller: Party::Member(q),
+                    buyer: Party::Member(h),
+                    amount,
+                    maturity_epochs: 0,
+                    arb: None,
+                    offline: None,
+                },
                 &[key(q as usize), key(h as usize)],
             );
             assert_eq!(c.st.members[&h].pos, 0, "H holds nothing on the eve");

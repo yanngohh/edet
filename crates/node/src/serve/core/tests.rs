@@ -25,7 +25,14 @@ fn broke_pair(core: &mut NodeCore) -> (u64, u64) {
 fn broke_tx(a: u64, b: u64, n: u64) -> SignedTx {
     sign_tx(
         crate::block::DEV_CHAIN_ID,
-        Tx::Sale { seller: Party::Member(b), buyer: Party::Member(a), amount: 40.0, maturity_epochs: 30, arb: None },
+        Tx::Sale {
+            seller: Party::Member(b),
+            buyer: Party::Member(a),
+            amount: 40.0,
+            maturity_epochs: 30,
+            arb: None,
+            offline: None,
+        },
         crate::block::counter_nonce(n),
         30,
         &[dev_secret(90), dev_secret(91)],
@@ -36,7 +43,14 @@ fn broke_tx(a: u64, b: u64, n: u64) -> SignedTx {
 fn bonded_tx(n: u64) -> SignedTx {
     sign_tx(
         crate::block::DEV_CHAIN_ID,
-        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 40.0, maturity_epochs: 30, arb: None },
+        Tx::Sale {
+            seller: Party::Member(1),
+            buyer: Party::Member(0),
+            amount: 40.0,
+            maturity_epochs: 30,
+            arb: None,
+            offline: None,
+        },
         crate::block::counter_nonce(n),
         30,
         &[dev_secret(0), dev_secret(1)],
@@ -155,6 +169,7 @@ fn owing_seed_member() -> (NodeCore, u64) {
             amount: 10_000.0,
             maturity_epochs: 30,
             arb: None,
+            offline: None,
         },
         [0x51; 32],
         30,
@@ -223,7 +238,14 @@ fn served_capacity_is_the_ledgers_where_the_pool_reroutes() {
     let k1 = st.members[&1].keys[0];
     edet_state::apply(
         st,
-        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(y), amount: 50.0, maturity_epochs: 30, arb: None },
+        Tx::Sale {
+            seller: Party::Member(1),
+            buyer: Party::Member(y),
+            amount: 50.0,
+            maturity_epochs: 30,
+            arb: None,
+            offline: None,
+        },
         [0x5A; 32],
         30,
         &[k1, ky],
@@ -326,6 +348,7 @@ fn a_block_that_moves_a_reservation_drops_the_cached_capacities_and_an_empty_one
             amount: 100.0,
             maturity_epochs: 30,
             arb: None,
+            offline: None,
         },
         crate::block::counter_nonce(2),
         30,
@@ -417,7 +440,7 @@ fn moved_at_is_the_last_block_that_wrote_what_a_read_serves() {
         dry_run_permits: crate::serve::default_dry_run_permits(),
         recovered_from: None,
     };
-    let view = network_on(&core.read_base(), &[], &cfg, None);
+    let view = network_on(&core.read_base(), &cfg, None);
     assert_eq!((view["height"].as_u64(), view["moved_at"].as_u64()), (Some(5), Some(4)), "{view}");
 
     drop(core);
@@ -479,13 +502,20 @@ fn the_networks_sums_are_computed_once_per_generation() {
     let mut core = NodeCore::new(0, dev_genesis(2));
     let buyer = core.replica.state.new_account(vec![crate::block::pubkey_of(&dev_secret(9))]);
     core.replica.state.place_stake(0, buyer, 500.0);
-    let open = |core: &NodeCore| core.generation_copy().0.network_aggregates().contracts_open();
+    let open = |core: &NodeCore| core.read_base().copy.network_aggregates().contracts_open();
     assert_eq!(open(&core), 0);
 
     let purchase = |n: u64, amount: f64| {
         sign_tx(
             crate::block::DEV_CHAIN_ID,
-            Tx::Sale { seller: Party::Member(1), buyer: Party::Member(buyer), amount, maturity_epochs: 30, arb: None },
+            Tx::Sale {
+                seller: Party::Member(1),
+                buyer: Party::Member(buyer),
+                amount,
+                maturity_epochs: 30,
+                arb: None,
+                offline: None,
+            },
             crate::block::counter_nonce(n),
             30,
             &[dev_secret(1), dev_secret(9)],
@@ -507,6 +537,7 @@ fn the_networks_sums_are_computed_once_per_generation() {
             amount: 60.0,
             maturity_epochs: 30,
             arb: None,
+            offline: None,
         },
         [0x77; 32],
         30,
@@ -517,6 +548,81 @@ fn the_networks_sums_are_computed_once_per_generation() {
     assert_eq!(open(&core), 1, "served from the generation's sums, not a walk of the book");
     core.moved();
     assert_eq!(open(&core), 2, "and recomputed once the generation moves");
+}
+
+/// **`/network`'s seed headroom is one of those sums**: it folds over every
+/// seed member's rows through the live roll, and computed per request it was
+/// what grew `/network`'s cost with the ledger, 0.95 ms a read at 5,000 seed
+/// members against 0.14 ms at 1,000. Three reads at one generation compute
+/// it once; written behind the cache, the served figure moves once the
+/// generation does.
+///
+/// Mutation that bites: serve the headroom of the copy at each read again,
+/// and three reads compute it three times.
+#[test]
+fn the_networks_seed_headroom_is_computed_once_per_generation() {
+    use crate::serve::views::HEADROOM_READS;
+    let mut core = NodeCore::new(0, dev_genesis(2));
+    let served = |core: &NodeCore| network_on(&core.read_base(), &test_config(), None)["seed_headroom"].as_f64();
+    HEADROOM_READS.with(|r| r.set(0));
+    let before = served(&core).expect("served");
+    assert_eq!((served(&core), served(&core)), (Some(before), Some(before)));
+    assert_eq!(HEADROOM_READS.with(|r| r.get()), 1, "three reads at one generation compute it once");
+    assert!(before > 1.0, "the fixture must leave room to spend: {before}");
+    assert_eq!(core.read_base().copy.network_aggregates().seed_headroom(), before);
+    core.replica.state.seed_amended_this_epoch += edet_state::State::to_minor(1.0);
+    core.moved();
+    let after = served(&core).expect("served");
+    assert!(after < before, "and recomputed once the generation moves: {after} against {before}");
+}
+
+/// A node's configuration as the views read it, nothing listening.
+fn test_config() -> crate::serve::Config {
+    crate::serve::Config {
+        index: 0,
+        listen_port: 0,
+        peers: vec![],
+        allow_unsigned: false,
+        data_dir: None,
+        snapshot_interval: 0,
+        prune_margin_blocks: crate::replica::DEFAULT_PRUNE_MARGIN_BLOCKS,
+        bind_all: false,
+        cors_ports: vec![],
+        trust_forwarded_for: false,
+        ipv6_source_prefix: crate::serve::DEFAULT_IPV6_SOURCE_PREFIX,
+        ipv6_coarse_factor: COARSE_SOURCE_FACTOR,
+        dry_run_permits: crate::serve::default_dry_run_permits(),
+        recovered_from: None,
+    }
+}
+
+/// **A node says how far back it still serves a syncing peer**, on
+/// `/network` and on the metrics page, and both move as its store prunes. A
+/// node below every peer's floor cannot take the blocks it missed, and
+/// nothing said so but a height that stood still: its peers' floors were held
+/// inside the consensus engine's sync and no surface carried them.
+///
+/// Mutation that bites: serve the head, or a floor of one, and the pruned
+/// store reads otherwise.
+#[test]
+fn the_history_floor_is_served_and_moves_as_the_store_prunes() {
+    let dir = std::env::temp_dir().join(format!("edet-core-history-floor-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut core = NodeCore::open(0, dev_genesis(2), dir.to_str(), 4, 8).expect("open");
+    let cfg = crate::serve::Config { snapshot_interval: 4, prune_margin_blocks: 8, ..test_config() };
+    let floor = |core: &NodeCore| network_on(&core.read_base(), &cfg, None)["history_floor"].as_u64();
+    commit(&mut core, 1_000, Vec::new());
+    assert_eq!(floor(&core), Some(1), "a store that pruned nothing serves from the first block");
+    for t in 1_001..1_040 {
+        commit(&mut core, t, Vec::new());
+    }
+    core.replica.settle_history().expect("hand over the compaction in flight");
+    let held = core.replica.history_min_height();
+    assert!(held > 1 && held < core.head(), "the fixture must prune: floor {held}, head {}", core.head());
+    assert_eq!(floor(&core), Some(held), "/network serves the floor the engine answers its peers");
+    assert_eq!(core.gauges().history_floor, held, "and so does the metrics page");
+    drop(core);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// **A detail read owes its cut to the caller, never to an anonymous
@@ -538,6 +644,42 @@ fn a_member_read_computes_its_cut_on_the_copy_and_never_for_an_anonymous_caller(
     assert!(core.capacity_cached_only(newcomer).is_some(), "the cut is kept with the copy");
 }
 
+/// **A member's own read owes its operation-bond block to the permit, once a
+/// generation.** The block reads the graph (the seed's reach, the seat reach,
+/// a search per buyer), and built on the request's worker it cost every own
+/// read of a 500,000-account node 6 ms, unbounded by any permit. With the cut
+/// already banked the read still owes the block; once computed, a second
+/// read at the generation owes nothing and serves the same detail, as does a
+/// validator's; an anonymous caller is owed no block.
+///
+/// Mutations that bite: build the block in `member_view` again, and the
+/// banked cut leaves the read owing nothing; keep no block with the
+/// generation, and the second read owes it again.
+#[test]
+fn a_members_own_read_banks_its_operation_bond_block_with_the_generation() {
+    use crate::serve::views::member_detail;
+    let (core, newcomer) = owing_seed_member();
+    let base = core.read_base();
+    base.copy.capacity(newcomer);
+    let first = member_detail(&base, newcomer, Some(newcomer));
+    assert!(first.owes_cut(), "the cut is banked, and the read still owes the block");
+    let served = first.finish(&base.copy);
+    let exact = edet_view::disclose::member(&core.replica.state, newcomer, Some(newcomer));
+    assert_eq!(served["operation_bond"], exact["operation_bond"], "the block the ledger's own view builds");
+    assert!(served["operation_bond"]["seat_reach"].is_number(), "{served}");
+
+    let again = member_detail(&base, newcomer, Some(newcomer));
+    assert!(!again.owes_cut(), "a second read at the generation owes nothing");
+    assert_eq!(again.finish(&base.copy), served);
+
+    let anon = member_detail(&base, newcomer, None);
+    assert!(!anon.owes_cut(), "an anonymous caller is owed no block");
+    assert!(anon.finish(&base.copy).get("operation_bond").is_none(), "nor served one");
+    let validator = member_detail(&base, newcomer, Some(0));
+    assert!(!validator.owes_cut(), "a validator reads the block the member's read banked");
+    assert_eq!(validator.finish(&base.copy)["operation_bond"], served["operation_bond"]);
+}
+
 /// An envelope with the given window, claiming `signers` and carrying no
 /// signature — the proposer's batch reads keys, not signatures.
 fn claimed(tx: Tx, n: u64, not_after_epoch: u64, signers: Vec<edet_state::types::Key>) -> SignedTx {
@@ -554,8 +696,14 @@ fn an_outcome_is_keyed_by_the_envelope_id_as_well_as_by_its_hash() {
     let mut core = NodeCore::new(0, dev_genesis(5));
     let epoch = 10;
     core.replica.state.begin_block(edet_kernel::constants::epoch_start(epoch));
-    let sale =
-        || Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 5.0, maturity_epochs: 30, arb: None };
+    let sale = || Tx::Sale {
+        seller: Party::Member(1),
+        buyer: Party::Member(0),
+        amount: 5.0,
+        maturity_epochs: 30,
+        arb: None,
+        offline: None,
+    };
     let ok = sign_tx(
         crate::block::DEV_CHAIN_ID,
         sale(),
@@ -588,7 +736,7 @@ fn an_outcome_is_keyed_by_the_envelope_id_as_well_as_by_its_hash() {
     );
     assert_ne!(ok.hash().expect("hash"), ok.id(&chain).expect("id"), "two keys, one outcome");
     // The window counts keys, so it still holds OUTCOME_CAP / 2 transactions.
-    assert_eq!(core.outcome_order.len(), 4);
+    assert_eq!(core.reads.outcomes_len(), 4);
 }
 
 /// **A head of envelopes that can never pass does not stall proposals.**
@@ -604,8 +752,14 @@ fn a_head_of_dead_envelopes_is_evicted_and_does_not_stall_the_batch() {
     assert_eq!(core.replica.state.epoch, epoch);
     let (key0, key1) = (core.replica.state.members[&0].keys[0], core.replica.state.members[&1].keys[0]);
     let max = crate::block::MAX_TXS_PER_BLOCK;
-    let accept =
-        || Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 5.0, maturity_epochs: 30, arb: None };
+    let accept = || Tx::Sale {
+        seller: Party::Member(1),
+        buyer: Party::Member(0),
+        amount: 5.0,
+        maturity_epochs: 30,
+        arb: None,
+        offline: None,
+    };
     let mut n = 0;
     // A window that has closed.
     for _ in 0..max {
@@ -660,6 +814,7 @@ fn the_batch_scans_past_what_the_bond_screen_leaves_behind_without_dropping_it()
                 amount: 40.0,
                 maturity_epochs: 30,
                 arb: None,
+                offline: None,
             },
             n,
             30,
@@ -671,7 +826,14 @@ fn the_batch_scans_past_what_the_bond_screen_leaves_behind_without_dropping_it()
     }
     core.replica.state.params.bond_free_allowance = 32;
     let good = claimed(
-        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 5.0, maturity_epochs: 30, arb: None },
+        Tx::Sale {
+            seller: Party::Member(1),
+            buyer: Party::Member(0),
+            amount: 5.0,
+            maturity_epochs: 30,
+            arb: None,
+            offline: None,
+        },
         99_999,
         30,
         vec![core.replica.state.members[&0].keys[0], core.replica.state.members[&1].keys[0]],
@@ -717,7 +879,14 @@ fn each_screen_names_its_refusal() {
     let mut core = NodeCore::new(0, dev_genesis(5));
     let half = sign_tx(
         crate::block::DEV_CHAIN_ID,
-        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 40.0, maturity_epochs: 30, arb: None },
+        Tx::Sale {
+            seller: Party::Member(1),
+            buyer: Party::Member(0),
+            amount: 40.0,
+            maturity_epochs: 30,
+            arb: None,
+            offline: None,
+        },
         crate::block::counter_nonce(1),
         30,
         &[dev_secret(0)],
@@ -824,7 +993,14 @@ fn a_payers_budget_carries_its_envelopes_into_a_batch_once() {
     let max = crate::block::MAX_TXS_PER_BLOCK;
     let purchase = |n| {
         claimed(
-            Tx::Sale { seller: Party::Member(b), buyer: Party::Member(a), amount: 1.0, maturity_epochs: 30, arb: None },
+            Tx::Sale {
+                seller: Party::Member(b),
+                buyer: Party::Member(a),
+                amount: 1.0,
+                maturity_epochs: 30,
+                arb: None,
+                offline: None,
+            },
             n,
             epoch + 5,
             vec![ka, kb],
@@ -834,7 +1010,14 @@ fn a_payers_budget_carries_its_envelopes_into_a_batch_once() {
         assert!(core.mempool.push(purchase(n)));
     }
     let honest = claimed(
-        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 5.0, maturity_epochs: 30, arb: None },
+        Tx::Sale {
+            seller: Party::Member(1),
+            buyer: Party::Member(0),
+            amount: 5.0,
+            maturity_epochs: 30,
+            arb: None,
+            offline: None,
+        },
         99_999,
         epoch + 5,
         vec![k0, k1],
@@ -933,8 +1116,8 @@ fn the_decided_commit_path_runs_the_post_commit_bookkeeping() {
     // A credential signed and seen an hour ago, as a store last read then
     // holds it: its window closed long before this commit.
     let then = now_unix_secs() - 3_600;
-    assert_eq!(core.seen.admit([7u8; 64], Holder::Member(0), then, then, 60), Admission::Fresh);
-    assert_eq!(core.seen.len(), 1);
+    assert_eq!(core.reads.seen().admit([7u8; 64], Holder::Member(0), then, then, 60), Admission::Fresh);
+    assert_eq!(core.reads.seen().len(), 1);
     let validator = [9u8; 32];
     assert_eq!(
         core.gossip_seen
@@ -945,7 +1128,7 @@ fn the_decided_commit_path_runs_the_post_commit_bookkeeping() {
     let block = Block { height: 1, time_secs: 1_000, app_hash: core.replica.app_hash(), txs: Vec::new() };
     core.commit_decided(&block, b"certificate").expect("commit the decided block");
 
-    assert_eq!(core.seen.len(), 0, "the commit forgets what no window can admit any more");
+    assert_eq!(core.reads.seen().len(), 0, "the commit forgets what no window can admit any more");
     assert_eq!(core.gossip_seen.len(), 0, "and so does the store of validators' posts");
     assert_eq!(core.committed_count, 1, "and the commit must be counted (`/head`'s `committed`)");
 }
@@ -977,7 +1160,14 @@ impl Drop for Armed {
 fn sale_of(amount: f64, n: u64) -> SignedTx {
     sign_tx(
         crate::block::DEV_CHAIN_ID,
-        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount, maturity_epochs: 30, arb: None },
+        Tx::Sale {
+            seller: Party::Member(1),
+            buyer: Party::Member(0),
+            amount,
+            maturity_epochs: 30,
+            arb: None,
+            offline: None,
+        },
         crate::block::counter_nonce(n),
         30,
         &[dev_secret(0), dev_secret(1)],
@@ -1030,6 +1220,107 @@ fn a_proposer_leaves_out_the_envelope_that_would_trip_the_audit() {
     commit(&mut core, 1_000, batch);
     assert!(core.replica.halted().is_none(), "the block proposed commits");
     assert_eq!(core.submit(poison), Err(ET_ING_EXCLUDED), "and the poison stays refused for its window");
+}
+
+/// **A proposer after empty blocks starts from the published copy, replayed,
+/// and copies nothing under the lock.** A block that wrote publishes its copy
+/// and three empty blocks commit after it: the next proposal's parent is that
+/// copy with the three replayed (`NodeCore::published_parent`), held to the
+/// ledger itself in debug builds (`Replica::debug_hold`); its audit reads the
+/// rows written since rather than the whole ledger, since the cache taken with
+/// the copy came with it; and it keeps what a copy taken under the lock keeps.
+///
+/// Mutations that bite: refuse any replay (`published_parent`), and the parent
+/// is copied under the lock; replay nothing (`replica::replay_empty_blocks`),
+/// and the debug hold panics; hand the dry run the replica's audit cache in
+/// place of the copy's (`dry_run_copy`), and its audit is a whole one.
+#[test]
+fn a_proposer_after_empty_blocks_replays_them_on_the_published_copy() {
+    let mut core = NodeCore::new(0, dev_genesis(2));
+    commit(&mut core, 1_000, vec![sale_of(40.0, 1)]);
+    let whole = core.replica.audit_cache().full_audits();
+    for time in 1_001..=1_003 {
+        commit(&mut core, time, Vec::new());
+    }
+    let published = core.reads.published().copy.as_ref().map(|c| c.height);
+    assert_eq!((published, core.head()), (Some(1), 4), "fixture: the copy is the writing block's, three back");
+    assert_eq!(
+        core.replica.audit_cache().full_audits(),
+        whole,
+        "fixture: the empty blocks' audits read no whole ledger"
+    );
+
+    let batch = vec![sale_of(40.0, 2)];
+    let (source, deadline) = core.dry_run_copy();
+    let ParentSource::Shared(shared) = source else { panic!("the parent is the published copy, replayed") };
+    let first = shared.parent();
+    let audits = first.full_audits();
+    let (run, after) = crate::replica::dry_run(first, || shared.parent(), 1_004, &batch, deadline);
+    assert_eq!(after.full_audits(), audits, "its audit read the rows written since the copy");
+    let parent = || core.replica.parent();
+    let (copied, _) = crate::replica::dry_run(parent(), parent, 1_004, &batch, deadline);
+    assert_eq!((run.clone(), run.kept.len()), (copied, 1), "and kept what a copy taken under the lock keeps");
+}
+
+/// **Past `REPLAY_MAX` empty blocks the commit publishes a copy of its own**,
+/// so no proposer replays more than that inside its budget: every empty block
+/// up to the bound is replayed from the writing block's copy, and the next
+/// takes one under the lock.
+///
+/// Mutation that bites: no bound (`commit_decided` never fresh on an empty
+/// block); the copy stays the writing block's.
+#[test]
+fn past_the_replay_bound_the_commit_publishes_a_copy_of_its_own() {
+    let mut core = NodeCore::new(0, dev_genesis(2));
+    commit(&mut core, 1_000, vec![sale_of(40.0, 1)]);
+    let bound = REPLAY_MAX as u64;
+    for n in 1..=bound {
+        commit(&mut core, 1_000 + n, Vec::new());
+    }
+    let height = |core: &NodeCore| core.reads.published().copy.as_ref().map(|c| c.height);
+    assert_eq!(height(&core), Some(1), "every empty block up to the bound is replayed");
+    let copies = lock_probe::copies();
+    commit(&mut core, 1_001 + bound, Vec::new());
+    assert_eq!(height(&core), Some(core.head()), "the next publishes a copy of its own");
+    assert_eq!(lock_probe::copies() - copies, 1, "taken by its commit");
+}
+
+/// **A snapshot due at an empty block is the published copy, replayed**: on a
+/// store that writes beside the commit, the snapshot at a height two empty
+/// blocks after the last block that wrote is the file a store writing inside
+/// the commit writes there.
+///
+/// Mutation that bites: hand the writer the copy without its replay
+/// (`commit_decided`); the debug hold panics, and a release build writes the
+/// file of the older height.
+#[test]
+fn a_snapshot_due_at_an_empty_block_is_the_published_copy_replayed() {
+    let scratch = |tag: &str| {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        std::env::temp_dir().join(format!("edet-core-test-{tag}-{unique}-{:?}", std::thread::current().id()))
+    };
+    let (inline_dir, beside_dir) = (scratch("inline"), scratch("beside"));
+    let open = |dir: &std::path::Path| {
+        NodeCore::open(0, dev_genesis(2), Some(dir.to_str().expect("a path")), 3, 0).expect("open")
+    };
+    let (mut inline, mut beside) = (open(&inline_dir), open(&beside_dir));
+    beside.replica.write_snapshots_beside();
+    for core in [&mut inline, &mut beside] {
+        commit(core, 1_000, vec![sale_of(40.0, 1)]);
+        commit(core, 1_001, Vec::new());
+        commit(core, 1_002, Vec::new());
+    }
+    let published = beside.reads.published().copy.as_ref().map(|c| c.height);
+    assert_eq!((published, beside.head()), (Some(1), 3), "fixture: due two empty blocks after the copy");
+    beside.replica.wait_for_snapshot();
+    let file = |dir: &std::path::Path| std::fs::read(dir.join("snapshot.bin")).expect("a snapshot");
+    assert_eq!(file(&beside_dir), file(&inline_dir), "the same snapshot at 3");
+    drop((inline, beside));
+    std::fs::remove_dir_all(&inline_dir).ok();
+    std::fs::remove_dir_all(&beside_dir).ok();
 }
 
 thread_local! {
@@ -1091,12 +1382,12 @@ fn two_addresses_inside_one_64_share_a_bucket_and_distinct_64s_do_not() {
     let mut core = NodeCore::new(0, dev_genesis(1));
     core.freeze_limiters();
     let key = |s: &str| source_key(ip(s), DEFAULT_IPV6_SOURCE_PREFIX);
-    assert!(core.allow_read_cost(&key("2001:db8:1:2::1"), READ_BUCKET_CAPACITY), "a fresh source spends it all");
+    assert!(core.reads.allow_read_cost(&key("2001:db8:1:2::1"), READ_BUCKET_CAPACITY), "a fresh source spends it all");
     assert!(
-        !core.allow_read_cost(&key("2001:db8:1:2:ffff:ffff:ffff:fffe"), 1.0),
+        !core.reads.allow_read_cost(&key("2001:db8:1:2:ffff:ffff:ffff:fffe"), 1.0),
         "another address of the same /64 spends the same bucket"
     );
-    assert!(core.allow_read_cost(&key("2001:db8:1:3::1"), 1.0), "the next /64 is another source");
+    assert!(core.reads.allow_read_cost(&key("2001:db8:1:3::1"), 1.0), "the next /64 is another source");
     assert!(
         core.allow_gossip_cost(&key("2001:db8:7:7::1"), GOSSIP_BUCKET_CAPACITY),
         "and the gossip budget keys the same way"
@@ -1133,14 +1424,21 @@ fn a_48s_bucket_refuses_the_source_past_its_factor_before_that_one_spends_anythi
         core.freeze_limiters();
         for n in 1..=factor {
             let source = key(&format!("2001:db8:5:{n:x}::1"));
-            assert!(core.allow_read_cost(&source, READ_BUCKET_CAPACITY), "factor {named}: /64 {n} reads it all");
+            assert!(core.reads.allow_read_cost(&source, READ_BUCKET_CAPACITY), "factor {named}: /64 {n} reads it all");
             assert!(core.allow_gossip_cost(&source, GOSSIP_BUCKET_CAPACITY), "factor {named}: and gossips it");
         }
         let past = key(&format!("2001:db8:5:{:x}::1", factor + 1));
-        assert!(!core.allow_read_cost(&past, 1.0), "factor {named}: /64 {} spent nothing; its /48 is dry", factor + 1);
+        assert!(
+            !core.reads.allow_read_cost(&past, 1.0),
+            "factor {named}: /64 {} spent nothing; its /48 is dry",
+            factor + 1
+        );
         assert!(!core.allow_gossip_cost(&past, 1.0), "factor {named}: on the gossip surface too");
         let next = key("2001:db8:6:9::1");
-        assert!(core.allow_read_cost(&next, READ_BUCKET_CAPACITY), "factor {named}: the next /48 is another party");
+        assert!(
+            core.reads.allow_read_cost(&next, READ_BUCKET_CAPACITY),
+            "factor {named}: the next /48 is another party"
+        );
         assert!(core.allow_gossip_cost(&next, GOSSIP_BUCKET_CAPACITY));
     }
 }
@@ -1192,11 +1490,123 @@ fn a_coarser_prefix_merges_its_64s_and_nothing_finer_than_a_64_is_keyed() {
 /// mapped form is keyed as an IPv6 /64 and gets a bucket of its own.
 #[test]
 fn an_ipv4_mapped_address_spends_its_ipv4_bucket() {
-    let mut core = NodeCore::new(0, dev_genesis(1));
+    let core = NodeCore::new(0, dev_genesis(1));
     let key = |s: &str| source_key(ip(s), DEFAULT_IPV6_SOURCE_PREFIX);
     assert_eq!(key("::ffff:192.0.2.7"), key("192.0.2.7"));
     assert_ne!(key("192.0.2.7"), key("192.0.2.8"), "IPv4 is keyed per address");
-    assert!(core.allow_read_cost(&key("192.0.2.7"), 1.0e6));
-    assert!(!core.allow_read_cost(&key("::ffff:192.0.2.7"), 1.0), "the mapped form is the same source");
-    assert!(core.allow_read_cost(&key("192.0.2.8"), 1.0));
+    assert!(core.reads.allow_read_cost(&key("192.0.2.7"), 1.0e6));
+    assert!(!core.reads.allow_read_cost(&key("::ffff:192.0.2.7"), 1.0), "the mapped form is the same source");
+    assert!(core.reads.allow_read_cost(&key("192.0.2.8"), 1.0));
+}
+
+// ------------------------------------------- outcomes of copies --
+
+/// A purchase founder 1 sells founder 0, signed by both and by any `extra`
+/// secret, under nonce `n`: one more signature makes another envelope (another
+/// hash) of the same digest (the same id).
+fn founders_sale(n: u64, extra: &[[u8; 32]]) -> SignedTx {
+    let mut secrets = vec![dev_secret(0), dev_secret(1)];
+    secrets.extend_from_slice(extra);
+    sign_tx(
+        crate::block::DEV_CHAIN_ID,
+        Tx::Sale {
+            seller: Party::Member(1),
+            buyer: Party::Member(0),
+            amount: 40.0,
+            maturity_epochs: 30,
+            arb: None,
+            offline: None,
+        },
+        crate::block::counter_nonce(n),
+        30,
+        &secrets,
+    )
+    .expect("sign")
+}
+
+/// **An applied purchase keeps its outcome when a later block carries it
+/// again.** The ledger refuses the second application `ET-TX-001` and books
+/// nothing; the outcome a wallet reads still says the purchase applied, by
+/// the digest both parties signed and by the envelope's hash. An honest
+/// proposer leaves an applied id out of its batch (`proposable_batch`), but
+/// no validity rule refuses a block that carries one
+/// (`block::deterministic_validity`), so one proposer chooses this.
+///
+/// Mutation that bites: let an `ET-TX-001` replace a recorded outcome
+/// (`record_outcome`); both keys read the refusal.
+#[test]
+fn an_applied_purchase_keeps_its_outcome_when_a_later_block_carries_it_again() {
+    let mut core = NodeCore::new(0, dev_genesis(5));
+    let chain = core.replica.state.chain_id.clone();
+    let sale = founders_sale(1, &[]);
+    let (hash, id) = (sale.hash().expect("hash"), sale.id(&chain).expect("id"));
+    commit(&mut core, 1_000, vec![sale.clone()]);
+    assert_eq!(core.tx_outcome(&id), Some(Ok(())), "fixture: the purchase applied");
+    let rows = core.replica.state.contracts.len();
+
+    commit(&mut core, 1_001, vec![sale]);
+    assert_eq!(core.replica.state.contracts.len(), rows, "the ledger applied it once");
+    assert_eq!(core.tx_outcome(&id), Some(Ok(())), "the digest both signed still reads that it applied");
+    assert_eq!(core.tx_outcome(&hash), Some(Ok(())), "and so does the envelope's hash");
+}
+
+/// **An applied purchase keeps its outcome beside a copy carrying one more
+/// signature.** Anybody who sees the complete envelope may add a signature of
+/// its own key over the same digest: the copy has another hash, so the
+/// ingress queues it beside the genuine one, it authorises as much, and an
+/// honest proposer batches both. The block applies the first and refuses the
+/// second `ET-TX-001`; a co-signer asking by the digest it signed reads that
+/// the purchase applied.
+///
+/// Mutation that bites: let an `ET-TX-001` replace a recorded outcome
+/// (`record_outcome`); the shared id reads the copy's refusal.
+#[test]
+fn an_applied_purchase_keeps_its_outcome_beside_a_copy_carrying_one_more_signature() {
+    let mut core = NodeCore::new(0, dev_genesis(5));
+    let chain = core.replica.state.chain_id.clone();
+    let genuine = founders_sale(7, &[]);
+    let padded = founders_sale(7, &[dev_secret(77)]);
+    let id = genuine.id(&chain).expect("id");
+    assert_eq!(padded.id(&chain).expect("id"), id, "fixture: one digest, two envelopes");
+
+    core.submit(genuine.clone()).expect("the genuine envelope is queued");
+    core.submit(padded)
+        .expect("the copy with one more signature is queued beside it");
+    let batch = core.proposable_batch(crate::block::MAX_TXS_PER_BLOCK);
+    assert_eq!(batch.len(), 2, "an honest proposer batches both");
+    let rows = core.replica.state.contracts.len();
+    commit(&mut core, 1_000, batch);
+
+    assert_eq!(core.replica.state.contracts.len(), rows + 1, "the ledger applied the purchase once");
+    assert_eq!(core.tx_outcome(&genuine.hash().expect("hash")), Some(Ok(())), "the submitter's hash");
+    assert_eq!(core.tx_outcome(&id), Some(Ok(())), "the co-signer's digest reads that it applied");
+}
+
+/// **A copy sent ahead of the genuine envelope leaves the digest reading that
+/// the purchase applied.** The padded copy reaches the proposer first and is
+/// the one applied; the genuine envelope is refused `ET-TX-001` under its own
+/// hash, which is true of that envelope, but the digest both parties signed
+/// names the purchase, and the purchase applied.
+///
+/// Mutation that bites: let an `ET-TX-001` replace a recorded outcome
+/// (`record_outcome`); the shared id reads the genuine envelope's refusal.
+#[test]
+fn a_copy_sent_ahead_of_the_genuine_envelope_leaves_the_digest_reading_applied() {
+    let mut core = NodeCore::new(0, dev_genesis(5));
+    let chain = core.replica.state.chain_id.clone();
+    let genuine = founders_sale(8, &[]);
+    let padded = founders_sale(8, &[dev_secret(77)]);
+    let id = genuine.id(&chain).expect("id");
+
+    core.submit(padded).expect("the copy is queued first");
+    core.submit(genuine.clone()).expect("the genuine envelope is queued after it");
+    let batch = core.proposable_batch(crate::block::MAX_TXS_PER_BLOCK);
+    assert_eq!(batch.len(), 2, "an honest proposer batches both");
+    commit(&mut core, 1_000, batch);
+
+    assert!(
+        matches!(core.tx_outcome(&genuine.hash().expect("hash")), Some(Err(e)) if e.0 == "ET-TX-001"),
+        "fixture: the genuine envelope itself was the replay"
+    );
+    assert_eq!(core.tx_outcome(&id), Some(Ok(())), "the digest both signed reads that the purchase applied");
 }

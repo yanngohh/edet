@@ -158,7 +158,9 @@ fn a_stake_decays_alike_on_either_side_of_the_wide_product() {
             _ => rng.below(STAKE_SUB_UNITS) as u32,
         };
         // The largest stake whose product fits, for this numerator.
-        let edge = if num == 0 { u64::MAX } else { (u64::MAX / num).saturating_sub(below as u64) / STAKE_SUB_UNITS };
+        let edge = u64::MAX
+            .checked_div(num)
+            .map_or(u64::MAX, |q| q.saturating_sub(below as u64) / STAKE_SUB_UNITS);
         let w = match rng.below(6) {
             0 => edge.saturating_add(rng.below(5)).saturating_sub(2),
             1 => u64::MAX - rng.below(3),

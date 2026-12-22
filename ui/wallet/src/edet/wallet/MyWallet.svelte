@@ -33,6 +33,7 @@
     import { epochDate, epochsAsDays, joinedAtGenesis } from '../../lib/epoch';
     import { fadeDays, hasPartPastStamp, listsBeneficiaries, owedBack, partRows } from '../../lib/lapse';
     import { sectionRequest, SECTION } from '../../lib/nav';
+    import { offline } from '../../lib/offline';
     import { formatNumber } from '../../common/functions';
     import { errorStore } from '../../common/errorStore';
 
@@ -219,7 +220,8 @@
      * both: a receipt pays down what is owed before anything is held.
      *
      * Above zero, the card names the debt that falls due first
-     * (`due.ts::nextDue`), off the same record My contracts lists. Below
+     * (`due.ts::nextDue`), off the same record My contracts lists: every row
+     * falling due on that date, said with the date. Below
      * zero, it says what a negative debt does and what the levy lends of it,
      * and the list below it what each part holds, earliest stamp first
      * (`lib/lapse.ts`): a seed member's leg left unpaid past its date is lent
@@ -262,13 +264,13 @@
                   : ''
             : owedFirst?.past
               ? $_('myWallet.owedPast', {
-                    values: { amount: formatNumber(owedFirst.contract.outstanding), date: $epochDate(owedFirst.contract.maturity_epoch) },
-                    default: `${formatNumber(owedFirst.contract.outstanding)} of it fell due on ${$epochDate(owedFirst.contract.maturity_epoch)}`,
+                    values: { amount: formatNumber(owedFirst.dueTotal), date: $epochDate(owedFirst.contract.maturity_epoch) },
+                    default: `${formatNumber(owedFirst.dueTotal)} of it fell due on ${$epochDate(owedFirst.contract.maturity_epoch)}`,
                 })
               : owedFirst
                 ? $_('myWallet.owedNext', {
-                      values: { amount: formatNumber(owedFirst.contract.outstanding), date: $epochDate(owedFirst.contract.maturity_epoch) },
-                      default: `${formatNumber(owedFirst.contract.outstanding)} of it falls due on ${$epochDate(owedFirst.contract.maturity_epoch)}`,
+                      values: { amount: formatNumber(owedFirst.dueTotal), date: $epochDate(owedFirst.contract.maturity_epoch) },
+                      default: `${formatNumber(owedFirst.dueTotal)} of it falls due on ${$epochDate(owedFirst.contract.maturity_epoch)}`,
                   })
                 : '';
     $: debtHelp = [
@@ -367,9 +369,16 @@
           </Button>
         </div>
     </div>
-{:else if !loaded && !$firstLoadDone}
+{:else if !loaded && !$firstLoadDone && !$offline}
     <div class="center-container">
         <CircularProgress class="circular-progress" indeterminate/>
+    </div>
+{:else if !me && $offline}
+    <!-- No node is answering and nothing was kept of this account on the
+         device (`lib/kept.ts`): not read, which is not empty. A spinner here
+         waited for an answer nobody was going to give. -->
+    <div class="center-container">
+        <p>{$_('myWallet.notReadOffline', { default: 'Your account has not been read on this device yet. It is read as soon as a node answers.' })}</p>
     </div>
 {:else if !me && $memberMissing}
     <div class="center-container">

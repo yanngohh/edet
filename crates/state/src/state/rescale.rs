@@ -176,6 +176,7 @@ impl State {
         // two-arc holds at 2/3, and the ledger halted on the first
         // re-denomination that met one.
         for c in self.contracts.values_mut() {
+            let c = &mut **c;
             rescale_held(&mut c.held, c.debtor as usize, pi);
         }
         // The seat layer takes the same treatment for the same reason: each

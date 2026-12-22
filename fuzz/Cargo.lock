@@ -1291,8 +1291,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "edet-chunked"
+version = "0.8.3"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "edet-fuzz"
-version = "0.8.1"
+version = "0.8.3"
 dependencies = [
  "arbitrary",
  "arc-malachitebft-app-channel",
@@ -1315,15 +1322,16 @@ dependencies = [
 
 [[package]]
 name = "edet-kernel"
-version = "0.8.1"
+version = "0.8.3"
 dependencies = [
+ "edet-chunked",
  "libm",
  "serde",
 ]
 
 [[package]]
 name = "edet-node"
-version = "0.8.1"
+version = "0.8.3"
 dependencies = [
  "arc-malachitebft-app-channel",
  "arc-malachitebft-core-types",
@@ -1364,11 +1372,12 @@ dependencies = [
 
 [[package]]
 name = "edet-state"
-version = "0.8.1"
+version = "0.8.3"
 dependencies = [
  "arbitrary",
  "bincode",
  "ed25519-dalek",
+ "edet-chunked",
  "edet-kernel",
  "rayon",
  "serde",
@@ -1378,7 +1387,7 @@ dependencies = [
 
 [[package]]
 name = "edet-swarm"
-version = "0.8.1"
+version = "0.8.3"
 dependencies = [
  "edet-kernel",
  "edet-state",
@@ -1389,7 +1398,7 @@ dependencies = [
 
 [[package]]
 name = "edet-view"
-version = "0.8.1"
+version = "0.8.3"
 dependencies = [
  "edet-kernel",
  "edet-state",

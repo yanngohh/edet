@@ -71,6 +71,40 @@ describe('a buyer code', () => {
         });
     });
 
+    it('carries the offline terms inside what the buyer signs, and the pass beside them', () => {
+        const pass = { bytes: 'aa'.repeat(40), signers: [{ key: '11'.repeat(32), sig: '22'.repeat(64) }, { key: '33'.repeat(32), sig: '44'.repeat(64) }] };
+        const o = signed({ offline: { passEpoch: 20_690, lo: 1_500, hi: 4_000 }, notAfterEpoch: 20_700 });
+        const shown = { ...o, pass };
+        expect(parseOffer(encodeOffer(shown))).toEqual(shown);
+        expect(offerTx(o)).toEqual({
+            Sale: {
+                seller: asMember(3),
+                buyer: asKey(buyerKey),
+                amount: 50.25,
+                maturity_epochs: 30,
+                arb: null,
+                offline: { pass_epoch: 20_690, stretch: { lo: 1_500, hi: 4_000 } },
+            },
+        });
+        // The terms are signed: the same purchase with another stretch is another digest.
+        const other = offerTx({ ...o, offline: { passEpoch: 20_690, lo: 1_500, hi: 4_001 } });
+        expect(txDigestLocal(CHAIN, other, o.nonce, o.notAfterEpoch)).not.toEqual(txDigestLocal(CHAIN, offerTx(o), o.nonce, o.notAfterEpoch));
+        // An empty stretch is an offline purchase the community covers none of; still terms.
+        const empty = signed({ offline: { passEpoch: 20_690, lo: 4_000, hi: 4_000 } });
+        expect(parseOffer(encodeOffer(empty))?.offline).toEqual({ passEpoch: 20_690, lo: 4_000, hi: 4_000 });
+    });
+
+    it('reads no code whose terms or pass are malformed', () => {
+        const pass = { bytes: 'aa'.repeat(40), signers: [{ key: '11'.repeat(32), sig: '22'.repeat(64) }] };
+        const text = encodeOffer({ ...signed({ offline: { passEpoch: 20_690, lo: 0, hi: 10 } }), pass });
+        expect(parseOffer(text.replace(/o=[0-9.]+/, 'o=20690.0'))).toBeNull();
+        expect(parseOffer(text.replace(/o=[0-9.]+/, 'o=20690.-1.10'))).toBeNull();
+        expect(parseOffer(text.replace(/o=[0-9.]+/, 'o=20690.0.99999999999999999999'))).toBeNull();
+        // The signers are key then signature, 96 bytes each: one short is unreadable.
+        expect(parseOffer(text.replace(/w=([A-Za-z0-9_-]+)/, (_, w: string) => `w=${w.slice(0, -4)}`))).toBeNull();
+        expect(parseOffer(text.replace(/p=[A-Za-z0-9_-]+/, 'p=%%%'))).toBeNull();
+    });
+
     it('keeps an awkward chain id and an awkward amount exact', () => {
         const o = signed({ chainId: 'coöp ledger/2026&co', amount: 0.1 + 0.2 });
         const back = parseOffer(encodeOffer(o));
@@ -84,8 +118,8 @@ describe('a buyer code', () => {
         expect(parseOffer('https://example.com/?v=1')).toBeNull();
         const text = encodeOffer(signed());
         // A code in another format signs other bytes: unreadable, not unverified.
-        expect(parseOffer(text.replace('v=2', 'v=1'))).toBeNull();
-        expect(parseOffer(text.replace('v=2', 'v=3'))).toBeNull();
+        expect(parseOffer(text.replace('v=3', 'v=2'))).toBeNull();
+        expect(parseOffer(text.replace('v=3', 'v=4'))).toBeNull();
         expect(parseOffer(`${text}&arb=%%%`)).toBeNull();
         expect(parseOffer(text.replace(/g=[0-9a-f]+/, 'g=abc'))).toBeNull();
         expect(parseOffer(text.replace(/a=[0-9.]+/, 'a=-5'))).toBeNull();

@@ -2,7 +2,7 @@
 //! budget stops a relabel that would read past it, the certificate catches a wrong level, and a
 //! guided search answers what today's answers.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use crate::flow::index::{
     cover_figure_guided, read_budget, reserve_pooled_guided, CoverIndex, Guided, Maps, Moved, Overflow, UNREACHED,
@@ -28,7 +28,11 @@ fn community(rng: &mut Rng, n: usize, k: usize) -> (Edges, Vec<(usize, u64)>) {
 }
 
 /// Every key whose value differs between two maps: what a journal reports.
-fn moved_keys<K: Ord + Copy, V: PartialEq>(a: &BTreeMap<K, V>, b: &BTreeMap<K, V>, into: &mut BTreeSet<K>) {
+fn moved_keys<K: Ord + Copy, V: PartialEq>(
+    a: &edet_chunked::ChunkMap<K, V>,
+    b: &edet_chunked::ChunkMap<K, V>,
+    into: &mut BTreeSet<K>,
+) {
     for (k, v) in a {
         if b.get(k) != Some(v) {
             into.insert(*k);
@@ -50,6 +54,18 @@ fn moved_keys<K: Ord + Copy, V: PartialEq>(a: &BTreeMap<K, V>, b: &BTreeMap<K, V
 ///
 /// Mutation that bites: read a stake's residual without its reservation in
 /// `Maps::fwd` (the draws saturate arcs, which the test counts).
+/// The backers index built from the pairs sorted by debtor is the one
+/// written debtor by debtor in the arcs' order: the same debtors, each with
+/// the same creditors in the same order.
+#[test]
+fn the_backers_index_from_sorted_pairs_is_the_one_written_in_order() {
+    let mut rng = Rng(0x5EED_1DE5_0000_00B0);
+    for n in [1, 2, 40, 600, 3_000] {
+        let (e, _) = community(&mut rng, n, 1);
+        assert_eq!(crate::flow::backers_of(e.keys()), backers_of(&e), "{n} accounts");
+    }
+}
+
 #[test]
 fn the_index_is_the_whole_searchs_breadth_first_pass() {
     let mut rng = Rng(0x5EED_1DE5_0000_0001);

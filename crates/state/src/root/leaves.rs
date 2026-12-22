@@ -369,11 +369,15 @@ pub(super) fn section_leaves(state: &State, section: Section) -> Result<Leaves, 
     let marker = salt_marker(state);
     match section {
         Section::Members => {
-            record_leaves::<&Member>(salt, marker, section, state.members.iter().map(|(k, v)| (*k, v)), "member")
+            record_leaves::<&Member>(salt, marker, section, state.members.iter().map(|(k, v)| (*k, &**v)), "member")
         }
-        Section::Contracts => {
-            record_leaves::<&Contract>(salt, marker, section, state.contracts.iter().map(|(k, v)| (*k, v)), "contract")
-        }
+        Section::Contracts => record_leaves::<&Contract>(
+            salt,
+            marker,
+            section,
+            state.contracts.iter().map(|(k, v)| (*k, &**v)),
+            "contract",
+        ),
         Section::Proposals => {
             record_leaves::<&Proposal>(salt, marker, section, state.proposals.iter().map(|(k, v)| (*k, v)), "proposal")
         }

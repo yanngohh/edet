@@ -10,7 +10,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../actors', async () => {
     const { writable } = await import('svelte/store');
-    return { currentActorId: writable<number | null>(1), holdsSecret: () => true, heldSecret: () => new Uint8Array(32).fill(7) };
+    return {
+        currentActorId: writable<number | null>(1),
+        holdsSecret: () => true,
+        heldSecret: () => new Uint8Array(32).fill(7),
+        actingSecret: () => new Uint8Array(32).fill(7),
+    };
 });
 const vouched = {
     value: null as string | null,

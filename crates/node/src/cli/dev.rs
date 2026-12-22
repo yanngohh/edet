@@ -40,6 +40,7 @@ pub(crate) fn demo() -> Result<(), Box<dyn std::error::Error>> {
                     amount: 40.0,
                     maturity_epochs: 30,
                     arb: None,
+                    offline: None,
                 },
                 nonce: edet_node::block::counter_nonce(tx_seq),
                 not_after_epoch,

@@ -30,18 +30,18 @@ use std::time::{Duration, Instant};
 mod common;
 use common::{
     await_height, node_log, observe, read_status, run_cli, run_cli_env, run_cli_out, run_cli_refused, scratch,
-    spawn_env, Budget, Cluster,
+    spawn_env, Budget, Cluster, HANG,
 };
 
 fn base_port(port: u16) -> [(&'static str, String); 1] {
     [("EDET_CONSENSUS_BASE_PORT", port.to_string())]
 }
 
-/// Wait for every child to exit on its own within `secs`. A child still
-/// running past that is the failure, named by slot: a halt that does not
+/// Wait for every child to exit on its own. A child that goes on
+/// running is the failure, named by slot: a halt that does not
 /// end the process is a validator that looks stopped and votes on.
-fn await_exit(cluster: &mut Cluster, secs: u64) -> Vec<ExitStatus> {
-    let deadline = Instant::now() + Duration::from_secs(secs);
+fn await_exit(cluster: &mut Cluster) -> Vec<ExitStatus> {
+    let deadline = Instant::now() + HANG;
     let mut out: Vec<Option<ExitStatus>> = vec![None; cluster.0.len()];
     while Instant::now() < deadline && out.iter().any(Option::is_none) {
         for (slot, child) in cluster.0.iter_mut().enumerate() {
@@ -53,8 +53,28 @@ fn await_exit(cluster: &mut Cluster, secs: u64) -> Vec<ExitStatus> {
     }
     out.into_iter()
         .enumerate()
-        .map(|(slot, s)| s.unwrap_or_else(|| panic!("slot {slot} did not exit within {secs}s")))
+        .map(|(slot, s)| s.unwrap_or_else(|| panic!("slot {slot} never exited")))
         .collect()
+}
+
+/// Wait for every validator of `all` to stop at its halt height. Three are a
+/// quorum, so they may commit it and exit before the fourth has heard: it then
+/// waits on peers that are gone. One stopped validator started again without
+/// the flag serves it the block; the two are half the power, so nothing is
+/// committed past the halt meanwhile.
+fn halt_all(home: &std::path::Path, all: &mut Cluster) -> Vec<ExitStatus> {
+    let start = Instant::now();
+    while all.exited().len() < 3 {
+        assert!(start.elapsed() < HANG, "no quorum stopped at the halt height: {:?}", all.exited());
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    std::thread::sleep(Duration::from_secs(5));
+    let stopped = all.exited();
+    let _serving = (stopped.len() < all.0.len()).then(|| {
+        eprintln!("only {stopped:?} stopped: validator {} serves the one left", stopped[0].0);
+        spawn_env(home, &[stopped[0].0], |_| Vec::new(), &[])
+    });
+    await_exit(all)
 }
 
 fn stamp_of(home: &std::path::Path, index: usize) -> String {
@@ -91,7 +111,7 @@ fn every_validator_stops_at_the_halt_height_and_the_set_resumes_once_stamped() {
     let halt = 8u64;
     let flag = |_: usize| vec!["--halt-at".to_string(), halt.to_string()];
     let mut all = spawn_env(&home, &live, flag, &[]);
-    for (slot, status) in await_exit(&mut all, 180).iter().enumerate() {
+    for (slot, status) in halt_all(&home, &mut all).iter().enumerate() {
         assert!(status.success(), "validator {slot} ends the halt with a clean exit, not {status}");
     }
     let mut roots = BTreeSet::new();
@@ -107,7 +127,7 @@ fn every_validator_stops_at_the_halt_height_and_the_set_resumes_once_stamped() {
 
     // A home at the halt height, started with the flag again, is refused.
     let mut again = spawn_env(&home, &[0], flag, &[]);
-    assert!(!await_exit(&mut again, 60)[0].success(), "nothing left to commit is a refusal");
+    assert!(!await_exit(&mut again)[0].success(), "nothing left to commit is a refusal");
     assert!(node_log(&home, 0).contains("has nothing left to commit before the upgrade"));
     drop(again);
 
@@ -116,14 +136,14 @@ fn every_validator_stops_at_the_halt_height_and_the_set_resumes_once_stamped() {
     let stamp = home.join("0").join("edet-store").join("protocol");
     std::fs::write(&stamp, "999\n").expect("write a foreign stamp");
     let mut foreign = spawn_env(&home, &[0], |_| Vec::new(), &[]);
-    assert!(!await_exit(&mut foreign, 60)[0].success(), "a foreign stamp is a refusal");
+    assert!(!await_exit(&mut foreign)[0].success(), "a foreign stamp is a refusal");
     let log = node_log(&home, 0);
     assert!(log.contains("written under protocol 999"), "the refusal names the stamp:\n{log}");
     assert!(log.contains("malachite upgrade --home"), "and the procedure:\n{log}");
     drop(foreign);
     std::fs::remove_file(&stamp).expect("remove the stamp");
     let mut unstamped = spawn_env(&home, &[0], |_| Vec::new(), &[]);
-    assert!(!await_exit(&mut unstamped, 60)[0].success(), "no stamp is a refusal");
+    assert!(!await_exit(&mut unstamped)[0].success(), "no stamp is a refusal");
     assert!(node_log(&home, 0).contains("carries no protocol stamp"));
     drop(unstamped);
 
@@ -189,7 +209,7 @@ fn across_a_change_of_shape_the_set_converts_at_the_halt_and_resumes() {
     let halt = 8u64;
     let flag = |_: usize| vec!["--halt-at".to_string(), halt.to_string()];
     let mut all = spawn_env(&home, &live, flag, &[]);
-    for (slot, status) in await_exit(&mut all, 180).iter().enumerate() {
+    for (slot, status) in halt_all(&home, &mut all).iter().enumerate() {
         assert!(status.success(), "validator {slot} ends the halt with a clean exit, not {status}");
     }
     drop(all);

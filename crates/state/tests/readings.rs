@@ -96,6 +96,7 @@ fn a_seat_consumes_no_seedable_capacity_and_no_seed() {
             amount: 10.0,
             maturity_epochs: 30,
             arb: None,
+            offline: None,
         },
         &[k(s), newcomer],
     );
@@ -182,6 +183,7 @@ fn the_decay_dial_and_the_maturity_are_what_a_season_is_sized_with() {
             amount: 500.0,
             maturity_epochs: season,
             arb: None,
+            offline: None,
         },
         &[k(s), k(n)],
     );

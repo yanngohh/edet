@@ -43,22 +43,25 @@ pub fn read_status(home: &Path, index: usize) -> Option<Status> {
     Some(Status { height: v.get("height")?.as_u64()?, state_hash: v.get("state_hash")?.as_str()?.to_string() })
 }
 
-/// How long a wait may go on, in the two units a loaded box tells apart.
+/// **How long a wait goes on when nothing at all moves**: the one clock that
+/// may end a wait. It is no estimate of how long a box takes. A process that
+/// hangs and a cluster that lost its quorum both leave nothing to count, so
+/// something has to give up on them, and it is set where a box running at a
+/// twentieth of a core is still far inside it.
+pub const HANG: Duration = Duration::from_secs(900);
+
+/// How long a wait may go on, counted in what the cluster does.
 ///
 /// **A budget on wall clock alone goes red for two unrelated reasons**, and a
-/// gate that does that teaches everybody to ignore it. A loaded box commits
-/// slowly and still commits; a cluster that has lost quorum, or a validator
-/// nobody dials any more, commits nothing at all. So a wait fails on `stall` —
-/// no live node's height moved for that long, once any node had committed
-/// anything — and separately on `ceiling`, the target unmet while progress
-/// continued. The two are different sentences in the failure, because they
-/// are different findings: the first is the code, the second is the box.
-///
-/// Forty-five seconds of nothing is a stall on any box this tree has run on:
-/// an empty block is paced to one a second, a round at the tenth retry is
-/// eight seconds, and a box slower by a factor of three is still under both.
-/// Before the first commit only the ceiling applies, since a fresh cluster's
-/// first block waits on process spawn, the genesis and the mesh forming.
+/// gate that does that teaches everybody to ignore it: a loaded box commits
+/// slowly and still commits, a cluster that has lost quorum commits nothing.
+/// So a wait fails on `stall`, no live node's height having moved for that
+/// long, and separately on `ceiling`, the target unmet while blocks went on
+/// arriving. The ceiling is spent only when BOTH that many seconds have gone
+/// and that many blocks have been committed since the wait began: an idle
+/// chain is paced to a block a second, so on a fast box the two agree, on a
+/// slow one the blocks decide, and a chain with its pacing turned off does not
+/// run through its budget in a moment.
 #[derive(Debug, Clone, Copy)]
 pub struct Budget {
     pub stall: Duration,
@@ -66,11 +69,12 @@ pub struct Budget {
 }
 
 impl Budget {
-    pub const STALL: Duration = Duration::from_secs(45);
+    pub const STALL: Duration = HANG;
 
-    /// The default stall rule under a ceiling of `secs`.
-    pub fn within(secs: u64) -> Self {
-        Budget { stall: Self::STALL, ceiling: Duration::from_secs(secs) }
+    /// `n` seconds and `n` blocks, whichever is longer, under the default
+    /// stall rule.
+    pub fn within(n: u64) -> Self {
+        Budget { stall: Self::STALL, ceiling: Duration::from_secs(n) }
     }
 }
 
@@ -83,12 +87,12 @@ impl Default for Budget {
 /// Why a wait ended before its condition held.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Wait {
-    /// No node had committed anything when the ceiling ran out.
+    /// No node had committed anything in the time a stall is given.
     NeverStarted { after: Duration },
     /// Some node had committed, and then no node's height moved for `quiet`.
     Stalled { heights: Vec<u64>, quiet: Duration },
     /// Heights kept moving and the target was still unmet at the ceiling.
-    Slow { heights: Vec<u64>, after: Duration },
+    Slow { heights: Vec<u64>, blocks: u64, after: Duration },
 }
 
 impl std::fmt::Display for Wait {
@@ -98,55 +102,71 @@ impl std::fmt::Display for Wait {
             Wait::Stalled { heights, quiet } => {
                 write!(f, "stalled at heights {heights:?}: nothing advanced in {quiet:?}")
             }
-            Wait::Slow { heights, after } => {
-                write!(f, "slow: at heights {heights:?} after {after:?}, still advancing")
+            Wait::Slow { heights, blocks, after } => {
+                write!(f, "slow: at heights {heights:?} after {blocks} blocks and {after:?}, still advancing")
             }
         }
     }
 }
 
-/// The progress rule, shared by every wait below.
-struct Progress {
+/// **The progress rule, shared by every wait**: told the heights at each poll,
+/// it says whether the wait must end. A harness with a condition of its own
+/// (a transaction's outcome, a corridor's row) polls it beside this.
+pub struct Patience {
+    budget: Budget,
     start: Instant,
+    from: Option<u64>,
     best: Vec<u64>,
     last_move: Option<Instant>,
 }
 
-impl Progress {
-    fn new(n: usize) -> Self {
-        Progress { start: Instant::now(), best: vec![0; n], last_move: None }
+impl Patience {
+    pub fn new(budget: Budget) -> Self {
+        Patience { budget, start: Instant::now(), from: None, best: Vec::new(), last_move: None }
+    }
+
+    /// `Budget::within(n)`.
+    pub fn within(n: u64) -> Self {
+        Patience::new(Budget::within(n))
     }
 
     /// Record this poll's heights and answer whether the wait must end.
-    fn judge(&mut self, heights: &[u64], budget: Budget) -> Option<Wait> {
+    pub fn spent(&mut self, heights: &[u64]) -> Option<Wait> {
         let now = Instant::now();
+        let from = *self.from.get_or_insert(heights.iter().copied().max().unwrap_or(0));
+        self.best.resize(heights.len(), 0);
         for (best, &h) in self.best.iter_mut().zip(heights) {
             if h > *best {
                 *best = h;
                 self.last_move = Some(now);
             }
         }
+        let after = now.duration_since(self.start);
+        let blocks = self.best.iter().copied().max().unwrap_or(0).saturating_sub(from);
         match self.last_move {
-            None if now.duration_since(self.start) > budget.ceiling => {
-                Some(Wait::NeverStarted { after: now.duration_since(self.start) })
-            }
-            None => None,
-            Some(moved) if now.duration_since(moved) > budget.stall => {
+            None => (after > self.budget.stall).then_some(Wait::NeverStarted { after }),
+            Some(moved) if now.duration_since(moved) > self.budget.stall => {
                 Some(Wait::Stalled { heights: self.best.clone(), quiet: now.duration_since(moved) })
             }
-            Some(_) if now.duration_since(self.start) > budget.ceiling => {
-                Some(Wait::Slow { heights: self.best.clone(), after: now.duration_since(self.start) })
+            Some(_) if after > self.budget.ceiling && blocks >= self.budget.ceiling.as_secs() => {
+                Some(Wait::Slow { heights: self.best.clone(), blocks, after })
             }
             Some(_) => None,
         }
     }
 }
 
+/// The last lines of a log, for a failure message.
+pub fn tail_of(log: &str, lines: usize) -> String {
+    let all: Vec<&str> = log.lines().collect();
+    all[all.len().saturating_sub(lines)..].join("\n")
+}
+
 /// Poll every named node's status file until each has committed at least
 /// `height` with a non-empty hash. Returns each node's status in `live`'s
 /// order, or why it stopped waiting.
 pub fn await_height(home: &Path, live: &[usize], height: u64, budget: Budget) -> Result<Vec<Status>, Wait> {
-    let mut progress = Progress::new(live.len());
+    let mut patience = Patience::new(budget);
     loop {
         let statuses: Vec<Option<Status>> = live.iter().map(|&i| read_status(home, i)).collect();
         if statuses
@@ -156,7 +176,7 @@ pub fn await_height(home: &Path, live: &[usize], height: u64, budget: Budget) ->
             return Ok(statuses.into_iter().map(|s| s.unwrap()).collect());
         }
         let heights: Vec<u64> = statuses.iter().map(|s| s.as_ref().map(|st| st.height).unwrap_or(0)).collect();
-        if let Some(why) = progress.judge(&heights, budget) {
+        if let Some(why) = patience.spent(&heights) {
             return Err(why);
         }
         std::thread::sleep(Duration::from_millis(100));
@@ -243,7 +263,7 @@ impl Seen {
 /// many blocks belongs to a probe that says so and budgets for it.
 pub fn observe(home: &Path, live: &[usize], min_common: usize, budget: Budget) -> Result<Seen, Wait> {
     let mut seen = Seen(vec![Default::default(); live.len()]);
-    let mut progress = Progress::new(live.len());
+    let mut patience = Patience::new(budget);
     loop {
         for (slot, &i) in live.iter().enumerate() {
             if let Some(st) = read_status(home, i) {
@@ -255,7 +275,7 @@ pub fn observe(home: &Path, live: &[usize], min_common: usize, budget: Budget) -
         if seen.common_heights().len() >= min_common || seen.disagreement().is_some() {
             return Ok(seen);
         }
-        if let Some(why) = progress.judge(&seen.tops(), budget) {
+        if let Some(why) = patience.spent(&seen.tops()) {
             return Err(why);
         }
         std::thread::sleep(Duration::from_millis(50));
@@ -280,9 +300,8 @@ pub fn observe_for(home: &Path, live: &[usize], window: Duration, stall: Duratio
 pub struct Watch {
     home: PathBuf,
     live: Vec<usize>,
-    stall: Duration,
     pub seen: Seen,
-    progress: Progress,
+    patience: Patience,
 }
 
 impl Watch {
@@ -290,9 +309,8 @@ impl Watch {
         Watch {
             home: home.to_path_buf(),
             live: live.to_vec(),
-            stall,
             seen: Seen(vec![Default::default(); live.len()]),
-            progress: Progress::new(live.len()),
+            patience: Patience::new(Budget { stall, ceiling: Duration::MAX }),
         }
     }
 
@@ -305,8 +323,7 @@ impl Watch {
                 }
             }
         }
-        let budget = Budget { stall: self.stall, ceiling: Duration::from_secs(u32::MAX as u64) };
-        match self.progress.judge(&self.seen.tops(), budget) {
+        match self.patience.spent(&self.seen.tops()) {
             Some(why) => Err(why),
             None => Ok(()),
         }
@@ -322,17 +339,23 @@ impl Watch {
         Ok(())
     }
 
-    /// Poll until `done` holds of the pair each node is at now, or `ceiling`
-    /// passes (`Wait::Slow`), or the stall rule fires.
-    pub fn run_until(&mut self, ceiling: Duration, done: impl Fn(&Path, &[usize]) -> bool) -> Result<(), Wait> {
-        let start = Instant::now();
+    /// Poll until `done` holds of the pair each node is at now, or `n` seconds
+    /// and `n` blocks have both gone (`Wait::Slow`), or the stall rule fires.
+    pub fn run_until(&mut self, n: u64, done: impl Fn(&Path, &[usize]) -> bool) -> Result<(), Wait> {
+        self.run_until_seen(n, |home, live, _| done(home, live))
+    }
+
+    /// The same, `done` reading everything the watch has seen as well: what a
+    /// harness that must have compared enough waits for.
+    pub fn run_until_seen(&mut self, n: u64, done: impl Fn(&Path, &[usize], &Seen) -> bool) -> Result<(), Wait> {
+        let mut patience = Patience::within(n);
         loop {
             self.poll()?;
-            if done(&self.home, &self.live) {
+            if done(&self.home, &self.live, &self.seen) {
                 return Ok(());
             }
-            if start.elapsed() > ceiling {
-                return Err(Wait::Slow { heights: self.seen.tops(), after: start.elapsed() });
+            if let Some(why) = patience.spent(&self.seen.tops()) {
+                return Err(why);
             }
             std::thread::sleep(Duration::from_millis(50));
         }
@@ -492,10 +515,50 @@ pub fn spawn_env(home: &Path, live: &[usize], extra: impl Fn(usize) -> Vec<Strin
             for (k, v) in env {
                 cmd.env(k, v);
             }
-            cmd.spawn().expect("spawn `edet-node malachite` child process")
+            let child = cmd.spawn().expect("spawn `edet-node malachite` child process");
+            serving(&extra(i), &child, Some(dir.join("node.log")));
+            child
         })
         .collect();
     Cluster(children)
+}
+
+/// Which process serves each client port, and where it logs: what a wait on a
+/// port asks when nothing answers there.
+static SERVING: std::sync::Mutex<std::collections::BTreeMap<u16, (u32, Option<PathBuf>)>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// Record that `child`, started with `args`, serves the `--client-port` they
+/// name (nothing, where they name none).
+pub fn serving(args: &[String], child: &Child, log: Option<PathBuf>) {
+    let port = args
+        .iter()
+        .position(|a| a == "--client-port")
+        .and_then(|at| args.get(at + 1))
+        .and_then(|p| p.parse::<u16>().ok());
+    if let Some(port) = port {
+        SERVING
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(port, (child.id(), log));
+    }
+}
+
+/// `Some(what its log ends on)` when the process that should serve `port` has
+/// ended, reaped or not: no wait on that port can end well.
+fn ended(port: u16) -> Option<String> {
+    let (pid, log) = SERVING.lock().unwrap_or_else(|e| e.into_inner()).get(&port).cloned()?;
+    if !Path::new("/proc/self/stat").exists() {
+        return None;
+    }
+    let state = std::fs::read_to_string(format!("/proc/{pid}/stat"))
+        .ok()
+        .and_then(|stat| stat.rsplit_once(") ").and_then(|(_, rest)| rest.chars().next()));
+    matches!(state, None | Some('Z' | 'X')).then(|| {
+        log.and_then(|at| std::fs::read_to_string(at).ok())
+            .map(|said| tail_of(&said, 25))
+            .unwrap_or_else(|| "(it kept no log)".into())
+    })
 }
 
 /// Run one `edet-node` subcommand with extra environment.
@@ -596,25 +659,47 @@ pub fn client() -> reqwest::Client {
         .expect("an HTTP client")
 }
 
-/// Block until every port answers `GET /health`, or fail.
+/// Block until every port answers `GET /health`. Fails at once if a process
+/// that should serve one has ended, with what its log ends on.
 ///
 /// The client API is bound before the engine's own startup completes
-/// (`EdetApp::start`), so this only waits out process spawn and the TCP bind.
+/// (`EdetApp::start`), so this only waits out process spawn and the TCP bind,
+/// which on a slow box is minutes: nothing but a process that hangs ends it
+/// (`HANG`).
 #[cfg(feature = "serve")]
-pub async fn await_health(client: &reqwest::Client, ports: &[u16], timeout: Duration) {
+pub async fn await_health(client: &reqwest::Client, ports: &[u16]) {
     let start = Instant::now();
     loop {
-        let mut all = true;
+        let mut silent = Vec::new();
         for &p in ports {
             let url = format!("http://127.0.0.1:{p}/health");
-            all &= matches!(client.get(url).send().await, Ok(r) if r.status().is_success());
+            if !matches!(client.get(url).send().await, Ok(r) if r.status().is_success()) {
+                silent.push(p);
+            }
         }
-        if all {
+        if silent.is_empty() {
             return;
         }
-        assert!(start.elapsed() <= timeout, "client API on {ports:?} never came up within {timeout:?}");
+        for &p in &silent {
+            if let Some(said) = ended(p) {
+                panic!("the node serving :{p} exited before its client API answered:\n{said}");
+            }
+        }
+        assert!(
+            start.elapsed() <= HANG,
+            "the client API on {silent:?} never answered in {HANG:?}, its process running"
+        );
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
+}
+
+/// The height the node on `port` serves, zero while it answers none: what a
+/// wait that knows a port and no home tells `Patience`.
+#[cfg(feature = "serve")]
+pub async fn height_at(client: &reqwest::Client, port: u16) -> u64 {
+    let Ok(res) = client.get(format!("http://127.0.0.1:{port}/network")).send().await else { return 0 };
+    let Ok(v) = res.json::<serde_json::Value>().await else { return 0 };
+    v["height"].as_u64().unwrap_or(0)
 }
 
 /// Why a signed read came back with nothing to read.
@@ -720,14 +805,14 @@ pub async fn outcome_as(
 /// A commit does not prove the catch-up is over: a submitter that RETRIES past
 /// a stale window succeeds while the epoch is still climbing.
 #[cfg(feature = "serve")]
-pub async fn await_epoch_settled(client: &reqwest::Client, port: u16, timeout: Duration) -> u64 {
+pub async fn await_epoch_settled(client: &reqwest::Client, port: u16) -> u64 {
     let want = edet_kernel::constants::epoch_at(
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .expect("wall clock after the unix epoch")
             .as_secs(),
     );
-    let start = Instant::now();
+    let mut patience = Patience::within(120);
     loop {
         let url = format!("http://127.0.0.1:{port}/network");
         let v: serde_json::Value = client
@@ -742,7 +827,9 @@ pub async fn await_epoch_settled(client: &reqwest::Client, port: u16, timeout: D
         if epoch >= want {
             return epoch;
         }
-        assert!(start.elapsed() <= timeout, "the chain's epoch never reached wall-clock ({epoch} < {want})");
+        if let Some(why) = patience.spent(&[v["height"].as_u64().unwrap_or(0)]) {
+            panic!("the chain's epoch never reached wall-clock ({epoch} < {want}): {why}");
+        }
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
 }

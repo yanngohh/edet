@@ -21,8 +21,11 @@ pub(crate) fn malachite(args: &[String]) -> Result<(), Box<dyn std::error::Error
             let rest = &args[1..];
             let home = arg(rest, "--home").ok_or("malachite testnet needs --home DIR")?;
             let nodes: usize = arg(rest, "--nodes").unwrap_or("1").parse()?;
-            write_testnet(std::path::Path::new(home), nodes)?;
+            let fingerprint = write_testnet(std::path::Path::new(home), nodes)?;
             println!("wrote {nodes} node home(s) under {home}");
+            // What a wallet of this chain is declared beside its chain id
+            // (`EDET_VALSET`), as `genesis init` prints it for a real chain.
+            println!("validator set fingerprint {}", edet_node::block::hex32(&fingerprint));
             Ok(())
         }
         Some("seed-tx") => {
@@ -38,6 +41,7 @@ pub(crate) fn malachite(args: &[String]) -> Result<(), Box<dyn std::error::Error
                 amount,
                 maturity_epochs: 30,
                 arb: None,
+                offline: None,
             };
             // The malachite engine runs on real wall-clock time (`EdetApp::
             // start`'s `time_source`), so by the time this seed tx is

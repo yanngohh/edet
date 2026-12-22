@@ -113,6 +113,7 @@ fn clear_book(c: &mut Chain) {
                 amount: State::from_minor(minor.min(held)),
                 maturity_epochs: 0,
                 arb: None,
+                offline: None,
             },
             &[key(debtor as usize), key(holder as usize)],
         );
@@ -245,6 +246,7 @@ fn curing_all_but_one_cent_never_breaks_conservation() {
                 amount: batch,
                 maturity_epochs: 300,
                 arb: None,
+                offline: None,
             },
             &[key(0), key(w as usize)],
         );
@@ -282,6 +284,7 @@ fn netting_all_but_one_cent_never_breaks_conservation() {
                 amount: amount - 0.01,
                 maturity_epochs: MATURITY,
                 arb: None,
+                offline: None,
             },
             &[key(seller as usize), key(buyer as usize)],
         );
@@ -309,6 +312,7 @@ fn a_sale_whose_proceeds_clear_all_but_one_cent_never_breaks_conservation() {
                 amount: amount - 0.01,
                 maturity_epochs: MATURITY,
                 arb: None,
+                offline: None,
             },
             &[key(seller as usize), key(buyer as usize)],
         );
@@ -798,6 +802,7 @@ fn an_amount_above_the_representable_ceiling_is_refused_at_every_ingress() {
                 amount: bad,
                 maturity_epochs: MATURITY,
                 arb: None,
+                offline: None,
             },
             &signers,
             ET_CTR_BAD_AMOUNT,
@@ -809,6 +814,7 @@ fn an_amount_above_the_representable_ceiling_is_refused_at_every_ingress() {
                 amount: bad,
                 maturity_epochs: MATURITY,
                 arb: None,
+                offline: None,
             },
             &signers,
             ET_CTR_BAD_AMOUNT,
@@ -838,6 +844,7 @@ fn an_amount_above_the_representable_ceiling_is_refused_at_every_ingress() {
             amount: 100.0,
             maturity_epochs: MATURITY,
             arb: Some(panel),
+            offline: None,
         },
         &signers,
     );
@@ -853,6 +860,7 @@ fn an_amount_above_the_representable_ceiling_is_refused_at_every_ingress() {
                 amount: 100.0,
                 maturity_epochs: MATURITY,
                 arb: Some(ArbTermsWire { arbiters: [3, 4].into(), quorum: 2, window_epochs: 10, award_cap: bad }),
+                offline: None,
             },
             &signers,
             ET_ARB_BAD_TERMS,
@@ -892,6 +900,7 @@ fn an_even_panel_attesting_the_ceiling_mints_an_award_without_overflowing() {
             amount: ceiling(),
             maturity_epochs: MATURITY,
             arb: Some(terms),
+            offline: None,
         },
         &[key(cr as usize), key(d as usize)],
     );
@@ -994,6 +1003,7 @@ fn a_book_too_large_for_a_u64_sum_is_still_audited() {
             amount: 100.0,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[key(cr as usize), key(d1 as usize)],
         ET_CTR_BAD_AMOUNT,
@@ -1150,6 +1160,7 @@ fn a_redenomination_moves_every_bound_an_award_is_held_to() {
                 window_epochs: 60,
                 award_cap: 300.0,
             }),
+            offline: None,
         },
         &[key(d as usize), key(cr as usize)],
     );
@@ -1199,6 +1210,7 @@ fn a_redenomination_moves_a_minted_award_with_its_terms() {
                     window_epochs: 60,
                     award_cap: 300.0,
                 }),
+                offline: None,
             },
             &[key(d as usize), key(cr as usize)],
         );
@@ -1242,6 +1254,10 @@ fn a_forfeit_floored_to_nothing_leaves_no_entry_and_its_row_retires() {
     );
     assert_eq!(c.st.forfeit_reserve.get(&kept), Some(&2), "a forfeit that survives the floor stays");
     c.goto(c.st.members[&gone].joined_epoch + k::ROW_RETENTION_EPOCHS + 1);
+    let found = c.st.members[&gone]
+        .empty_since
+        .expect("nothing pins the row, and it is found empty");
+    c.goto(found + edet_state::count::EXIT_DELAY_EPOCHS);
     assert!(!c.st.members.contains_key(&gone), "nothing pins the row, and it retires");
     assert!(c.st.members.contains_key(&kept), "the forfeit that stands still pins its own");
 }
@@ -1282,6 +1298,7 @@ fn sell(c: &mut Chain, seller: MemberId, buyer: MemberId, amount: f64, term: u64
             amount,
             maturity_epochs: term,
             arb: None,
+            offline: None,
         },
         &[key(seller as usize), key(buyer as usize)],
     );
@@ -1452,6 +1469,7 @@ fn what_a_debtor_has_in_default_is_counted_from_its_rows_at_a_re_denomination() 
     c.ok(Tx::repayment(d, y, 0.01), &[key(d as usize), key(y as usize)]);
     assert_eq!(c.st.members[&d].rep.open_default, 0, "repaid in kind, nothing is left in default");
     c.goto(c.st.epoch + 2);
+    c.ask_to_leave(d, &[key(d as usize)]);
     c.ok(Tx::Exit { member: d }, &[key(d as usize)]);
     assert_eq!(c.st.members[&d].status, MemberStatus::Exited, "and the debtor leaves");
 }
@@ -1578,8 +1596,14 @@ fn a_pooled_claim_the_pool_does_not_deliver_keeps_what_it_says_it_draws() {
     assert_eq!(c.st.contracts[&row].pooled, State::to_minor(100.0), "drawn on the pool");
     c.st.pool_reserved.clear();
     c.st.pool_committed.clear();
-    let pay =
-        Tx::Sale { seller: Party::Member(d), buyer: Party::Member(s), amount: 50.0, maturity_epochs: 0, arb: None };
+    let pay = Tx::Sale {
+        seller: Party::Member(d),
+        buyer: Party::Member(s),
+        amount: 50.0,
+        maturity_epochs: 0,
+        arb: None,
+        offline: None,
+    };
     let epoch = c.st.epoch;
     edet_state::apply(
         &mut c.st,
@@ -1804,10 +1828,12 @@ fn a_ledger_holding_every_fact_the_audit_asks_after() -> Chain {
             amount: 100.0,
             maturity_epochs: end + 30,
             arb: None,
+            offline: None,
         },
         &[key(s as usize), key(b as usize)],
     );
     c.goto(made + end);
+    c.ask_to_leave(b, &[key(b as usize)]);
     c.ok(Tx::Exit { member: b }, &[key(b as usize)]);
     assert!(c.st.members[&s].relieved.contains_key(&b), "a relief kept for a member that left");
     // A minted award.
@@ -1826,6 +1852,7 @@ fn a_ledger_holding_every_fact_the_audit_asks_after() -> Chain {
                 window_epochs: 60,
                 award_cap: 300.0,
             }),
+            offline: None,
         },
         &[key(d as usize), key(cr as usize)],
     );

@@ -45,6 +45,7 @@ fn a_first_trade_is_what_seats_an_account() {
             amount: 400.0,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[newcomer, key(0)],
     );
@@ -64,6 +65,7 @@ fn a_first_trade_is_what_seats_an_account() {
             amount: 10.0,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[newcomer, key(0)],
     );
@@ -79,6 +81,7 @@ fn a_first_trade_is_what_seats_an_account() {
             amount: 10.0,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[key(0)],
         ET_MEM_NOT_SIGNER,
@@ -109,6 +112,7 @@ fn a_refused_trade_seats_nobody() {
                 amount: 0.0,
                 maturity_epochs: MATURITY,
                 arb: None,
+                offline: None,
             },
             ET_CTR_BAD_AMOUNT,
         ),
@@ -119,6 +123,7 @@ fn a_refused_trade_seats_nobody() {
                 amount: 10.0,
                 maturity_epochs: 0,
                 arb: None,
+                offline: None,
             },
             ET_CTR_NO_TERM_BOOKS,
         ),
@@ -129,6 +134,7 @@ fn a_refused_trade_seats_nobody() {
                 amount: 10.0,
                 maturity_epochs: k::MAX_HORIZON_EPOCHS + 1,
                 arb: None,
+                offline: None,
             },
             ET_CTR_MATURITY_TOO_LONG,
         ),
@@ -139,6 +145,7 @@ fn a_refused_trade_seats_nobody() {
                 amount: 10.0,
                 maturity_epochs: MATURITY,
                 arb: Some(ArbTermsWire { arbiters: [1].into(), quorum: 3, window_epochs: 10, award_cap: 1.0 }),
+                offline: None,
             },
             ET_ARB_BAD_TERMS,
         ),
@@ -149,6 +156,7 @@ fn a_refused_trade_seats_nobody() {
                 amount: 0.0,
                 maturity_epochs: MATURITY,
                 arb: None,
+                offline: None,
             },
             ET_CTR_BAD_AMOUNT,
         ),
@@ -159,6 +167,7 @@ fn a_refused_trade_seats_nobody() {
                 amount: 10.0,
                 maturity_epochs: 0,
                 arb: None,
+                offline: None,
             },
             ET_CTR_NO_TERM_BOOKS,
         ),
@@ -189,6 +198,7 @@ fn a_refused_trade_seats_nobody() {
             amount: 10.0,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[fresh, key(1), key(0)],
         ET_MEM_SUSPENDED_NO_ORIGINATION,
@@ -220,7 +230,14 @@ fn naming_a_key_is_never_a_second_identity_for_its_holder() {
         (Party::Key(fresh), Party::Key(fresh)),
     ] {
         c.err(
-            Tx::Sale { seller: creditor, buyer: debtor, amount: 10.0, maturity_epochs: MATURITY, arb: None },
+            Tx::Sale {
+                seller: creditor,
+                buyer: debtor,
+                amount: 10.0,
+                maturity_epochs: MATURITY,
+                arb: None,
+                offline: None,
+            },
             &[key(1), fresh, key(0)],
             ET_CTR_SELF_DEAL,
         );
@@ -229,6 +246,7 @@ fn naming_a_key_is_never_a_second_identity_for_its_holder() {
 
     // An exited account's key still resolves to THEM, so it cannot seat a fresh
     // account with a clean slate — it is refused as the account it is.
+    c.ask_to_leave(2, &[key(2)]);
     c.ok(Tx::Exit { member: 2 }, &[key(2)]);
     assert_eq!(c.status(2), MemberStatus::Exited);
     let rows = c.st.members.len();
@@ -239,6 +257,7 @@ fn naming_a_key_is_never_a_second_identity_for_its_holder() {
             amount: 10.0,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[key(2), key(1)],
         ET_MEM_NOT_ACTIVE,
@@ -275,6 +294,7 @@ fn a_ring_of_free_keys_seats_no_accounts_and_censors_nobody() {
                 amount: 10.0,
                 maturity_epochs: MATURITY,
                 arb: None,
+                offline: None,
             },
             &[a, b],
             ET_BOND_NO_PAYER,
@@ -292,6 +312,7 @@ fn a_ring_of_free_keys_seats_no_accounts_and_censors_nobody() {
             amount: 400.0,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[honest, key(0)],
     );
@@ -341,6 +362,7 @@ fn seating_an_account_is_bounded_by_what_the_seater_can_pay_for() {
                 amount: 1.0,
                 maturity_epochs: MATURITY,
                 arb: None,
+                offline: None,
             },
             &[fresh, key(1)],
         ) {
@@ -370,6 +392,7 @@ fn seating_an_account_is_bounded_by_what_the_seater_can_pay_for() {
                 amount: 1.0,
                 maturity_epochs: MATURITY,
                 arb: None,
+                offline: None,
             },
             &[*s, next],
             ET_BOND_EXHAUSTED,
@@ -419,6 +442,7 @@ fn a_transition_naming_an_unknown_account_is_refused() {
             amount: 10.0,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[key(0)],
         ET_MEM_UNKNOWN,
@@ -441,6 +465,7 @@ fn nobody_may_owe_themselves() {
             amount: 10.0,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[key(1)],
         ET_CTR_SELF_DEAL,
@@ -462,6 +487,7 @@ fn a_discharge_is_bounded_by_what_is_owed() {
                 amount: bad,
                 maturity_epochs: MATURITY,
                 arb: None,
+                offline: None,
             },
             &[key(1), key(2)],
             ET_CTR_BAD_AMOUNT,
@@ -498,6 +524,7 @@ fn a_sale_that_nets_entirely_is_a_repayment_and_pays_what_falls_due_first() {
             amount: 100.0,
             maturity_epochs: MATURITY + 20,
             arb: None,
+            offline: None,
         },
         &[key(1), key(2)],
     );
@@ -532,8 +559,14 @@ fn a_sale_that_nets_entirely_is_a_repayment_and_pays_what_falls_due_first() {
     c.err(Tx::repayment(1, 2, 110.02), &signers, ET_CTR_NO_TERM_BOOKS);
     c.err(Tx::repayment(2, 1, 10.0), &signers, ET_CTR_NO_TERM_BOOKS);
     let stranger = stranger_key(1);
-    let to_a_stranger =
-        Tx::Sale { seller: Party::Member(1), buyer: Party::Key(stranger), amount: 10.0, maturity_epochs: 0, arb: None };
+    let to_a_stranger = Tx::Sale {
+        seller: Party::Member(1),
+        buyer: Party::Key(stranger),
+        amount: 10.0,
+        maturity_epochs: 0,
+        arb: None,
+        offline: None,
+    };
     assert_eq!(quote(&c, &to_a_stranger), 1.0, "a party with no account makes it an ordinary sale");
     assert!(c.apply(to_a_stranger, &[key(1), stranger]).is_err());
     assert_eq!(owing(&c), booked, "and nothing was booked");
@@ -613,6 +646,7 @@ fn no_epoch_passes_with_a_default_left_uncranked() {
                 amount: 100.0,
                 maturity_epochs: MATURITY + i as u64,
                 arb: None,
+                offline: None,
             },
             &[key(d as usize), key(0)],
         );
@@ -807,6 +841,7 @@ fn an_arbitration_award_is_the_capped_median_minted_once() {
             amount: 400.0,
             maturity_epochs: MATURITY,
             arb: Some(terms),
+            offline: None,
         },
         &[key(1), key(2)],
     );
@@ -861,6 +896,7 @@ fn arbitration_is_shut_without_terms_and_after_the_window() {
             amount: 400.0,
             maturity_epochs: MATURITY,
             arb: Some(terms),
+            offline: None,
         },
         &[key(1), key(2)],
     );
@@ -890,6 +926,7 @@ fn an_attestation_off_the_panel_reads_nothing_of_the_row() {
             amount: 400.0,
             maturity_epochs: MATURITY,
             arb: Some(panel_terms(vec![3, 4, 5], 500.0)),
+            offline: None,
         },
         &[key(1), key(2)],
     );
@@ -922,6 +959,7 @@ fn arbitration_terms_are_validated_where_both_parties_consent_to_them() {
                 amount: 100.0,
                 maturity_epochs: MATURITY,
                 arb: Some(terms),
+                offline: None,
             },
             &[key(1), key(2)],
             ET_ARB_BAD_TERMS,
@@ -1033,6 +1071,7 @@ fn awarded_scene(seller_backing: f64) -> (Chain, ContractId) {
             amount: 100.0,
             maturity_epochs: MATURITY,
             arb: Some(terms),
+            offline: None,
         },
         &[key(1), key(2)],
     );
@@ -1061,6 +1100,7 @@ fn leaving_requires_clean_books() {
     c.back(0, 2, SEED);
     let cid = c.lend(2, 1, 100.0);
 
+    c.ask_to_leave(1, &[key(1)]);
     c.err(Tx::Exit { member: 1 }, &[key(1)], ET_LIF_OUTSTANDING_DEBT);
     c.err(Tx::Exit { member: 1 }, &[key(2)], ET_MEM_NOT_SIGNER);
     c.repay(cid, 100.0);
@@ -1089,6 +1129,7 @@ fn an_exited_account_can_no_longer_originate() {
     let mut c = Chain::founded(1, 2);
     c.back(0, 1, SEED);
     c.back(0, 2, SEED);
+    c.ask_to_leave(1, &[key(1)]);
     c.ok(Tx::Exit { member: 1 }, &[key(1)]);
     c.err(
         Tx::Sale {
@@ -1097,6 +1138,7 @@ fn an_exited_account_can_no_longer_originate() {
             amount: 10.0,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[key(1), key(2)],
         ET_MEM_NOT_ACTIVE,
@@ -1313,6 +1355,7 @@ fn identical_content_under_distinct_ids_applies_twice() {
         amount: 10.0,
         maturity_epochs: MATURITY,
         arb: None,
+        offline: None,
     };
     for _ in 0..2 {
         let id = c.tx_id();
@@ -1370,6 +1413,7 @@ fn a_random_soup_of_transitions_never_breaks_an_invariant() {
                 amount: 10.0 + rng.pick(400) as f64,
                 maturity_epochs: MATURITY + rng.pick(20),
                 arb: None,
+                offline: None,
             },
             1 => Tx::ListBeneficiaries { supporter: a, entries: vec![(b, 0.5)] },
             2 => Tx::repayment(a, b, 1.0 + rng.pick(200) as f64),
@@ -1382,6 +1426,7 @@ fn a_random_soup_of_transitions_never_breaks_an_invariant() {
                 amount: 10.0 + rng.pick(300) as f64,
                 maturity_epochs: MATURITY,
                 arb: None,
+                offline: None,
             },
             7 => Tx::ListBeneficiaries { supporter: a, entries: vec![(b, 1.0)] },
             _ => Tx::Extend { contract: rng.pick(last), new_maturity_epoch: c.st.epoch + 40 + rng.pick(40) },
@@ -1506,6 +1551,8 @@ fn every_transition_states_who_must_sign_it() {
             // is at stake.
             Tx::SetConsensusKey { .. } => &["member"],
             Tx::RegisterGuardians { .. } | Tx::RotateVeto { .. } => &["member"],
+            // A pending exit called off: the member's own, as the exit is.
+            Tx::Stay { .. } => &["member"],
             Tx::ListBeneficiaries { .. } => &["supporter"],
             Tx::Propose { .. } => &["author"],
             Tx::Assent { .. } => &["member"],
@@ -1540,10 +1587,24 @@ fn every_transition_states_who_must_sign_it() {
         Tx::RotateFinalize { member: 0 },
         Tx::Exit { member: 0 },
         Tx::ListBeneficiaries { supporter: 0, entries: vec![] },
-        Tx::Sale { seller: Party::Member(0), buyer: Party::Member(1), amount: 1.0, maturity_epochs: 30, arb: None },
+        Tx::Sale {
+            seller: Party::Member(0),
+            buyer: Party::Member(1),
+            amount: 1.0,
+            maturity_epochs: 30,
+            arb: None,
+            offline: None,
+        },
         Tx::DeclareSeed { member: 0, seed: 1.0 },
         Tx::SetConsensusKey { member: 0, key: Some([9u8; 32]), proof: [0u8; 64] },
-        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 1.0, maturity_epochs: 30, arb: None },
+        Tx::Sale {
+            seller: Party::Member(1),
+            buyer: Party::Member(0),
+            amount: 1.0,
+            maturity_epochs: 30,
+            arb: None,
+            offline: None,
+        },
         Tx::repayment(0, 1, 1.0),
         Tx::Extend { contract: 0, new_maturity_epoch: 99 },
         Tx::MarkExpired { contract: 0 },
@@ -1573,8 +1634,9 @@ fn every_transition_states_who_must_sign_it() {
         Tx::CorridorSetUpdate { partner: "p".into(), evidence: evidence() },
         Tx::CorridorPartnerUnit { partner: "p".into(), evidence: evidence() },
         Tx::CorridorForward { partner: "p".into(), n: 0, evidence: evidence() },
+        Tx::Stay { member: 0 },
     ];
-    assert_eq!(alphabet.len(), 25, "the alphabet is twenty-three transitions, the sale listed in three forms");
+    assert_eq!(alphabet.len(), 26, "the alphabet is twenty-four transitions, the sale listed in three forms");
 
     let st = edet_state::state::State::default();
     for tx in &alphabet {
@@ -1628,7 +1690,14 @@ fn a_consensus_key_cannot_become_a_member_key() {
     c.ok(Tx::RegisterGuardians { member: 1, guardians: vec![0, 2], threshold: 2, veto_window_epochs: 30 }, &[key(1)]);
     c.err(Tx::RotateRequest { member: 1, new_keys: vec![ck] }, &[key(0), key(2), ck], ET_ADM_DUP_KEY);
     c.err(
-        Tx::Sale { seller: Party::Member(1), buyer: Party::Key(ck), amount: 1.0, maturity_epochs: 30, arb: None },
+        Tx::Sale {
+            seller: Party::Member(1),
+            buyer: Party::Key(ck),
+            amount: 1.0,
+            maturity_epochs: 30,
+            arb: None,
+            offline: None,
+        },
         &[ck, key(1)],
         ET_ADM_DUP_KEY,
     );

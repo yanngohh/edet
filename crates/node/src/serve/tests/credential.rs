@@ -196,7 +196,10 @@ async fn a_credential_for_one_node_is_refused_at_another() {
         .try_into()
         .expect("64 bytes");
     for node in [&b, &follower] {
-        assert!(!node.lock().seen.holds(&sig), "a credential for another node is not entered in this one's cache");
+        assert!(
+            !node.lock().reads.seen().holds(&sig),
+            "a credential for another node is not entered in this one's cache"
+        );
     }
     let unbound: Vec<_> = headers.iter().filter(|(k, _)| *k != "x-edet-viewer-node").cloned().collect();
     assert_eq!(

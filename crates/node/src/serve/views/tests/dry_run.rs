@@ -33,7 +33,7 @@ fn check_tx_quotes_the_bond_from_the_same_schedule_the_gate_enforces() {
         author: 0,
         kind: edet_state::types::ProposalKind::ParamChange { key: ParamKey::RiskK, value: 0.6 },
     };
-    let v = check_tx(&mut core, &unsigned(propose(), vec![key0]), 60, Some(0));
+    let v = check_tx(&core, &unsigned(propose(), vec![key0]), 60, Some(0));
     assert_eq!(
         v["bond"]["amount"].as_f64(),
         Some(edet_state::bond::bond_multiple(&core.replica.state, &propose()) * unit),
@@ -53,6 +53,7 @@ fn check_tx_quotes_the_bond_from_the_same_schedule_the_gate_enforces() {
             amount: 40.0,
             maturity_epochs: 30,
             arb: None,
+            offline: None,
         },
         [41u8; 32],
         30,
@@ -72,7 +73,7 @@ fn check_tx_quotes_the_bond_from_the_same_schedule_the_gate_enforces() {
     // would read back on a sealed chain.
     //
     // Mutation that bites: quote `bond_multiple` to every caller.
-    let stranger = check_tx(&mut core, &unsigned(edet_state::Tx::repayment(0, 1, 40.0), vec![key0]), 60, None);
+    let stranger = check_tx(&core, &unsigned(edet_state::Tx::repayment(0, 1, 40.0), vec![key0]), 60, None);
     assert_eq!(stranger["bond"]["amount"].as_f64(), Some(unit), "a stranger is not told the sale is free");
 }
 
@@ -85,7 +86,7 @@ fn check_tx_quotes_the_bond_from_the_same_schedule_the_gate_enforces() {
 /// one write the ledger is about to refuse.
 #[test]
 fn check_tx_says_when_the_allowance_cannot_cover_a_seating_trade() {
-    let mut core = NodeCore::new(0, dev_genesis(5));
+    let core = NodeCore::new(0, dev_genesis(5));
     let key0 = core.replica.state.members[&0].keys[0];
     let seated = edet_state::types::Party::Member(1);
     let fresh = edet_state::types::Party::Key([0xF3; 32]);
@@ -100,8 +101,9 @@ fn check_tx_says_when_the_allowance_cannot_cover_a_seating_trade() {
         amount: 10.0,
         maturity_epochs: 40,
         arb: None,
+        offline: None,
     };
-    let v = check_tx(&mut core, &unsigned(between_members, vec![key0]), 60, Some(0));
+    let v = check_tx(&core, &unsigned(between_members, vec![key0]), 60, Some(0));
     assert_eq!(
         v["bond"]["allowance_applies"].as_bool(),
         Some(true),
@@ -114,8 +116,9 @@ fn check_tx_says_when_the_allowance_cannot_cover_a_seating_trade() {
         amount: 10.0,
         maturity_epochs: 40,
         arb: None,
+        offline: None,
     };
-    let v = check_tx(&mut core, &unsigned(seats_a_row, vec![key0]), 60, Some(0));
+    let v = check_tx(&core, &unsigned(seats_a_row, vec![key0]), 60, Some(0));
     assert_eq!(
         v["bond"]["allowance_applies"].as_bool(),
         Some(false),
@@ -125,7 +128,7 @@ fn check_tx_says_when_the_allowance_cannot_cover_a_seating_trade() {
     // The position stays private: this says what the DRAFT is, never what
     // the payer can afford, and an unauthenticated caller is told neither.
     let seats = unsigned(seats_a_row_of(&core), vec![key0]);
-    let v = check_tx(&mut core, &seats, 60, None);
+    let v = check_tx(&core, &seats, 60, None);
     assert!(v["bond"]["allowance_applies"].is_null(), "only a party is told");
     assert!(v["bond"]["amount"].is_number(), "the public half is still served");
 }
@@ -138,6 +141,7 @@ fn seats_a_row_of(_core: &NodeCore) -> edet_state::Tx {
         amount: 10.0,
         maturity_epochs: 40,
         arb: None,
+        offline: None,
     }
 }
 
@@ -148,13 +152,14 @@ fn seats_a_row_of(_core: &NodeCore) -> edet_state::Tx {
 /// with a signature over this envelope.
 #[test]
 fn check_tx_executes_as_the_signers_who_signed_and_no_one_else() {
-    let mut core = NodeCore::new(0, dev_genesis(5));
+    let core = NodeCore::new(0, dev_genesis(5));
     let tx = edet_state::Tx::Sale {
         seller: Party::Member(1),
         buyer: Party::Member(0),
         amount: 30.0,
         maturity_epochs: 30,
         arb: None,
+        offline: None,
     };
     let signed = crate::block::sign_tx(
         crate::block::DEV_CHAIN_ID,
@@ -167,17 +172,17 @@ fn check_tx_executes_as_the_signers_who_signed_and_no_one_else() {
 
     // Member 0 names member 1 and holds no signature of theirs.
     let claimed = crate::block::SignedTx { signatures: vec![], ..signed.clone() };
-    let v = check_tx(&mut core, &claimed, 60, Some(0));
+    let v = check_tx(&core, &claimed, 60, Some(0));
     assert_eq!(v["ok"].as_bool(), Some(false), "a named co-signer who did not sign is not a signer: {v}");
     assert_eq!(v["code"].as_str(), Some(edet_state::errors::ET_MEM_NOT_SIGNER));
 
     // A signature that is not member 1's over THIS envelope is no better.
     let mut forged = signed.clone();
     forged.signatures[1] = forged.signatures[0].clone();
-    assert_eq!(check_tx(&mut core, &forged, 60, Some(0))["ok"].as_bool(), Some(false));
+    assert_eq!(check_tx(&core, &forged, 60, Some(0))["ok"].as_bool(), Some(false));
 
     // Member 1's own signature in the request is.
-    let v = check_tx(&mut core, &signed, 60, Some(0));
+    let v = check_tx(&core, &signed, 60, Some(0));
     assert_eq!(v["ok"].as_bool(), Some(true), "{v}");
 
     // So is one this node's pending pool already verified over the same
@@ -194,9 +199,9 @@ fn check_tx_executes_as_the_signers_who_signed_and_no_one_else() {
         invite: None,
     };
     let state = core.replica.state.clone();
-    let _ = core.pending.sign(&Ed25519, &state, req, 1_000);
-    assert!(core.pending.holds_signature(&digest, &signed.signers[1]));
-    let v = check_tx(&mut core, &claimed, 60, Some(0));
+    let _ = core.pending().sign(&Ed25519, &state, req, 1_000);
+    assert!(core.pending().holds_signature(&digest, &signed.signers[1]));
+    let v = check_tx(&core, &claimed, 60, Some(0));
     assert_eq!(v["ok"].as_bool(), Some(true), "a signature the pool holds counts: {v}");
 }
 
@@ -222,6 +227,7 @@ fn balance_fixture() -> (NodeCore, u64, f64) {
         amount,
         maturity_epochs: 30,
         arb: None,
+        offline: None,
     };
     apply(&mut st, sale(1, 3, 300.0), [61u8; 32], 30, &[key(1), key(3)], 60).expect("member 1 is paid");
     apply(&mut st, sale(2, prober, 1_000.0), [62u8; 32], 30, &[key(2), key(5)], 60).expect("an IOU");
@@ -256,6 +262,7 @@ fn a_sale_quote_does_not_read_a_balance_its_owner_did_not_sign_for() {
         amount,
         maturity_epochs: 30,
         arb: None,
+        offline: None,
     };
     let (below, above) = (pos / 2.0, pos * 2.0);
     // The schedule itself flips at the buyer's balance: what a probe reads.
@@ -328,6 +335,7 @@ fn a_seed_lowering_quote_does_not_read_the_committed_flow_its_owner_did_not_sign
             amount: 199.4,
             maturity_epochs: 30,
             arb: None,
+            offline: None,
         },
         [9u8; 32],
         30,
@@ -352,7 +360,7 @@ fn a_seed_lowering_quote_does_not_read_the_committed_flow_its_owner_did_not_sign
     for (who, viewer, signers) in [("anonymous", None, vec![]), ("a prober", Some(prober), vec![own])] {
         let reads: Vec<Value> = wants
             .iter()
-            .map(|&w| check_tx(&mut core, &unsigned(declare(w), signers.clone()), 60, viewer))
+            .map(|&w| check_tx(&core, &unsigned(declare(w), signers.clone()), 60, viewer))
             .collect();
         for r in &reads {
             assert_eq!(r["bond"], reads[0]["bond"], "{who}: the quote does not move at the floor: {r}");
@@ -366,7 +374,7 @@ fn a_seed_lowering_quote_does_not_read_the_committed_flow_its_owner_did_not_sign
         assert_eq!(reads[0]["bond"]["at_most"].as_bool(), Some(true), "{who}: and says it is a ceiling");
     }
     // A step is free for everybody, exactly.
-    let step = check_tx(&mut core, &unsigned(declare(current / 2), vec![]), 60, None);
+    let step = check_tx(&core, &unsigned(declare(current / 2), vec![]), 60, None);
     assert_eq!(step["bond"]["amount"].as_f64(), Some(0.0), "{step}");
     assert!(step["bond"].get("at_most").is_none(), "{step}");
 
@@ -384,12 +392,12 @@ fn a_seed_lowering_quote_does_not_read_the_committed_flow_its_owner_did_not_sign
 
 #[test]
 fn check_tx_quotes_the_bond_on_rejection_too_and_never_leaks_the_payers_position() {
-    let mut core = NodeCore::new(0, dev_genesis(5));
+    let core = NodeCore::new(0, dev_genesis(5));
     // A transaction that fails for an ordinary reason: the quote must
     // still be there, so a refusal can explain the cost it fell short of
     // rather than only naming a code.
     let v = check_tx(
-        &mut core,
+        &core,
         &unsigned(edet_state::Tx::DeclareSeed { member: 4242, seed: 1.0 }, vec![[9u8; 32]]),
         60,
         Some(0),
@@ -487,6 +495,7 @@ fn a_dry_run_reports_what_the_sale_would_book_and_only_to_a_party() {
         amount: 1_500.0,
         maturity_epochs: 30,
         arb: None,
+        offline: None,
     };
     let signed = crate::block::sign_tx(
         crate::block::DEV_CHAIN_ID,
@@ -516,23 +525,23 @@ fn a_dry_run_reports_what_the_sale_would_book_and_only_to_a_party() {
     assert_eq!(row.covered_part() + row.uncovered, row.original, "what the row owes");
     assert_eq!(real.members[&2].pos, row.covered_part(), "the seller is paid the whole cover");
 
-    let mut core = NodeCore::new(0, st.clone());
+    let core = NodeCore::new(0, st.clone());
     for viewer in [0u64, 2, 3] {
-        let v = check_tx(&mut core, &signed, 60, Some(viewer));
+        let v = check_tx(&core, &signed, 60, Some(viewer));
         assert_eq!(v["ok"].as_bool(), Some(true), "{viewer}: {v}");
         assert_eq!(v["booked"], want, "{viewer}: what the dry run booked is what the ledger books: {v}");
     }
     for viewer in [None, Some(1)] {
-        let v = check_tx(&mut core, &signed, 60, viewer);
+        let v = check_tx(&core, &signed, 60, viewer);
         assert!(v.get("ok").is_none() && v.get("booked").is_none(), "{viewer:?} is told neither: {v}");
     }
-    let alone = check_tx(&mut core, &unsigned(sale, vec![key(2), key(0)]), 60, Some(2));
+    let alone = check_tx(&core, &unsigned(sale, vec![key(2), key(0)]), 60, Some(2));
     assert_eq!(alone["code"].as_str(), Some(edet_state::errors::ET_MEM_NOT_SIGNER), "{alone}");
     assert!(alone.get("booked").is_none(), "a refusal books nothing: {alone}");
 
     // The buyer repays the IOU in kind: a sale that only nets, and books
     // nothing.
-    let mut core = NodeCore::new(0, real);
+    let core = NodeCore::new(0, real);
     let repay = crate::block::sign_tx(
         crate::block::DEV_CHAIN_ID,
         edet_state::Tx::repayment(0, 2, 100.0),
@@ -541,7 +550,59 @@ fn a_dry_run_reports_what_the_sale_would_book_and_only_to_a_party() {
         &[crate::block::dev_secret(0), crate::block::dev_secret(2)],
     )
     .expect("sign");
-    let v = check_tx(&mut core, &repay, 60, Some(0));
+    let v = check_tx(&core, &repay, 60, Some(0));
     assert_eq!(v["ok"].as_bool(), Some(true), "{v}");
     assert!(v.get("booked").is_none(), "a repayment books nothing: {v}");
+}
+
+/// **A dry run of a purchase made with no node answering tells the split its
+/// buyer's count orders**: what committing it books, which no further than
+/// what its stretch claims, and none of the cut the buyer's own offline
+/// promises below it hold. Member 0, backed for 1,000.00, buys 1,500.00
+/// offline twice over: a stretch of 400.00 from its top is told 400.00
+/// covered though its cut reaches further; a stretch starting 300.00 above
+/// its top, the 300.00 below held by promises not ordered, is told the cut
+/// less those 300.00.
+///
+/// Mutation that bites: apply the dry run's copy with the offline terms
+/// dropped in `Checked::finish`; both are told the whole cut covered.
+#[test]
+fn a_dry_run_tells_the_split_an_offline_purchase_s_count_orders() {
+    let st = booking_fixture();
+    let key = |i: u8| crate::block::pubkey_of(&crate::block::dev_secret(i));
+    let cut = st.capacity_raw_minor(0);
+    assert!(cut > 70_000 && cut < 150_000, "fixture: a cut past 700.00 and short of the purchase ({cut})");
+    let sale = |lo, hi| edet_state::Tx::Sale {
+        seller: Party::Member(2),
+        buyer: Party::Member(0),
+        amount: 1_500.0,
+        maturity_epochs: 30,
+        arb: None,
+        offline: Some(edet_state::types::OfflineTerms {
+            pass_epoch: st.epoch,
+            stretch: edet_state::types::Stretch { lo, hi },
+        }),
+    };
+    let from = edet_state::State::from_minor;
+    for ((lo, hi), covered) in [((0, 40_000), 40_000), ((30_000, 150_000), cut - 30_000)] {
+        let tx = sale(lo, hi);
+        let mut real = st.clone();
+        apply(&mut real, tx.clone(), [77u8; 32], 30, &[key(2), key(0)], 60).expect("the purchase");
+        let row = real.contracts.values().find(|c| c.owed == Owed::Purchase).expect("the row");
+        assert_eq!(row.covered_part(), covered, "({lo}, {hi}]: the cover committing it books");
+        let signed = crate::block::sign_tx(
+            crate::block::DEV_CHAIN_ID,
+            tx,
+            [11u8; 16],
+            30,
+            &[crate::block::dev_secret(2), crate::block::dev_secret(0)],
+        )
+        .expect("sign");
+        let v = check_tx(&NodeCore::new(0, st.clone()), &signed, 60, Some(0));
+        assert_eq!(
+            v["booked"],
+            json!({ "covered": from(covered), "uncovered": from(150_000 - covered) }),
+            "({lo}, {hi}]: {v}"
+        );
+    }
 }

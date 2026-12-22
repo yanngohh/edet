@@ -86,10 +86,8 @@ pub struct Load {
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
-/// How long an outcome is awaited before the transaction counts as lost: a
-/// block a second on an idle chain, and a node that was killed and restarted
-/// in between is a handful of seconds more.
-const LOST_AFTER: Duration = Duration::from_secs(120);
+/// How long an outcome is awaited before the transaction counts as lost.
+const LOST_AFTER: Duration = super::HANG;
 /// How long after its submission an outcome is first asked for.
 const ASK_AFTER: Duration = Duration::from_secs(4);
 
@@ -249,6 +247,7 @@ async fn drive(
                     amount,
                     maturity_epochs: 30,
                     arb: None,
+                    offline: None,
                 };
                 pending_second = Some(sale(b, a));
                 second_signers = vec![dev_secret(b as u8), dev_secret(a as u8)];

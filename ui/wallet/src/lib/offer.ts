@@ -7,31 +7,56 @@
  * `PendingPool::awaits`): keys are free, so the pool's occupancy is paid by a
  * member, and a signer with no account may only co-sign an entry a member
  * already opened naming that exact key. A newcomer who wants to buy first has
- * nowhere on the node to put their half.
+ * nowhere on the node to put their half. Nor has a member whose wallet reads
+ * no node at all (`offline.ts`): it buys the same way, naming itself by its
+ * key, which the ledger resolves to its account.
  *
  * So it does not go through the node. The wallet signs the purchase here and
  * hands the seller a CODE — a QR, or the same text pasted into a chat — that
  * carries the trade, the envelope fields and the buyer's signature. The
  * seller's wallet rebuilds the envelope, recomputes the digest itself (never
  * trusting the code's word for it), checks the signature, shows the trade for
- * review, co-signs and submits both signatures to `/tx` in one envelope. On
- * the ledger it is the trade the pool would have assembled; only the transport
- * differs, and the seller sees an ordinary purchase request.
+ * review, co-signs and submits both signatures to `/tx` in one envelope — or,
+ * reading no node, keeps that envelope and shows it back as a signed code
+ * (`cosigned.ts`) until one of the two reaches a node. On the ledger it is the
+ * trade the pool would have assembled; only the transport differs, and the
+ * seller sees an ordinary purchase request.
  *
  * What a code cannot do: it names ONE seller, so nobody else can complete it;
  * it expires with `not_after_epoch`, which reaches no further than the
  * ledger's longest window (`NOT_AFTER_WINDOW_EPOCHS`); and the buyer's
  * signature covers exactly the fields it carries, so a code altered in transit
  * fails verification rather than booking something else.
+ *
+ * **A member's code made with no node answering** carries the offline terms
+ * the ledger reads (`OfflineTerms`: the epoch of the buyer's pass and the
+ * stretch of its count the purchase claims, `pass.ts`), inside what the buyer
+ * signs, and beside them the pass itself with the validators' signatures,
+ * which the buyer does not sign and the seller checks on its own
+ * (`pass.ts::judgePass`). The signed code the seller shows back leaves the
+ * pass out: the buyer holds it.
  */
 
 import { writable } from 'svelte/store';
 
+import { formatNumber } from '../common/functions';
 import type { ArbTermsView, Party, SignedTx, Tx } from './api';
 import { asKey, asMember, partyKeyHex, partyMember } from './api';
-import { hexToBytes, verifyDigest } from './crypto';
+import { bytesToHex, hexToBytes, verifyDigest } from './crypto';
 import { actingKeyFiling, filedUnder, fileUnder, keyFilingNow, type KeyFiling } from './filing';
+import type { ShownPass } from './pass';
 import { toHex, txDigestLocal, windowTooLong } from './txdigest';
+
+/**
+ * **What a purchase made with no node answering adds**, as the buyer signs it
+ * (`OfflineTerms`): the epoch of the pass it was made under, then the
+ * stretch `(lo, hi]` of the buyer's count it claims, minor units.
+ */
+export interface OfflineTerms {
+    passEpoch: number;
+    lo: number;
+    hi: number;
+}
 
 /** A signed purchase, as the code carries it. */
 export interface Offer {
@@ -48,6 +73,12 @@ export interface Offer {
     notAfterEpoch: number;
     /** The buyer's Ed25519 signature over the envelope digest. */
     signature: number[];
+    /** The offline terms the buyer signed, or absent for a code made while a
+     *  node answered: an ordinary purchase. */
+    offline?: OfflineTerms | null;
+    /** The buyer's pass, shown beside the code and signed by validators, not
+     *  by the buyer (`pass.ts`); absent where the buyer held none. */
+    pass?: ShownPass | null;
 }
 
 const SCHEME = /^edet:\/\/buy\?(.*)$/i;
@@ -64,11 +95,59 @@ function unb64url(s: string): string | null {
         return null;
     }
 }
+const bytesB64url = (b: Uint8Array) => b64url(String.fromCharCode(...b));
+function unb64urlBytes(s: string): Uint8Array | null {
+    if (!/^[A-Za-z0-9_-]*$/.test(s)) return null;
+    const raw = unb64url(s);
+    return raw === null ? null : Uint8Array.from(raw, (c) => c.charCodeAt(0));
+}
 
-/** The transaction a code stands for, rebuilt field by field. */
+/** One validator's signature on a shown pass, as the code carries it: its key, then the signature. */
+const SIGNER_BYTES = 32 + 64;
+
+/** The pass as the code carries it: its bytes (`p`), and the signers end to end (`w`). */
+function encodePass(pass: ShownPass, q: URLSearchParams): void {
+    q.set('p', bytesB64url(hexToBytes(pass.bytes)));
+    q.set('w', bytesB64url(Uint8Array.from(pass.signers.flatMap((s) => [...hexToBytes(s.key), ...hexToBytes(s.sig)]))));
+}
+
+/** The pass a code carries, null where it carries none, undefined where what it carries is malformed. */
+function parsePassParams(q: URLSearchParams): ShownPass | null | undefined {
+    const p = q.get('p');
+    const w = q.get('w');
+    if (p === null && w === null) return null;
+    if (p === null || w === null) return undefined;
+    const bytes = unb64urlBytes(p);
+    const signers = unb64urlBytes(w);
+    if (bytes === null || signers === null || bytes.length === 0 || signers.length === 0 || signers.length % SIGNER_BYTES !== 0) {
+        return undefined;
+    }
+    const list: { key: string; sig: string }[] = [];
+    for (let at = 0; at < signers.length; at += SIGNER_BYTES) {
+        list.push({ key: bytesToHex(signers.subarray(at, at + 32)), sig: bytesToHex(signers.subarray(at + 32, at + SIGNER_BYTES)) });
+    }
+    return { bytes: bytesToHex(bytes), signers: list };
+}
+
+/** The offline terms a code carries (`o=<pass epoch>.<lo>.<hi>`), null where
+ *  it carries none, undefined where they are malformed or past what this
+ *  device signs exactly. */
+function parseTerms(raw: string | null): OfflineTerms | null | undefined {
+    if (raw === null) return null;
+    const m = raw.match(/^(\d{1,16})\.(\d{1,19})\.(\d{1,19})$/);
+    if (!m) return undefined;
+    const [passEpoch, lo, hi] = [m[1], m[2], m[3]].map(Number);
+    return [passEpoch, lo, hi].every(Number.isSafeInteger) ? { passEpoch, lo, hi } : undefined;
+}
+
+/** The transaction a code stands for, rebuilt field by field: the offline
+ *  terms where the buyer signed some, and none otherwise. */
 export function offerTx(o: Offer): Tx {
     const buyer = asKey(Array.from(hexToBytes(o.buyerKeyHex)));
-    return { Sale: { seller: o.seller, buyer, amount: o.amount, maturity_epochs: o.maturityEpochs, arb: o.arb } };
+    const sale = { seller: o.seller, buyer, amount: o.amount, maturity_epochs: o.maturityEpochs, arb: o.arb };
+    return o.offline
+        ? { Sale: { ...sale, offline: { pass_epoch: o.offline.passEpoch, stretch: { lo: o.offline.lo, hi: o.offline.hi } } } }
+        : { Sale: sale };
 }
 
 /**
@@ -76,7 +155,7 @@ export function offerTx(o: Offer): Tx {
  * transaction, so a code in another format is not one this device can check:
  * it is refused as unreadable rather than verified against the wrong bytes.
  */
-const FORMAT = '2';
+const FORMAT = '3';
 
 /** `edet://buy?…`: the text behind the QR, and what a chat message carries. */
 export function encodeOffer(o: Offer): string {
@@ -95,6 +174,8 @@ export function encodeOffer(o: Offer): string {
     q.set('e', String(o.notAfterEpoch));
     q.set('k', o.buyerKeyHex.toLowerCase());
     q.set('g', toHex(Uint8Array.from(o.signature)));
+    if (o.offline) q.set('o', `${o.offline.passEpoch}.${o.offline.lo}.${o.offline.hi}`);
+    if (o.pass) encodePass(o.pass, q);
     return `edet://buy?${q.toString()}`;
 }
 
@@ -149,6 +230,9 @@ export function parseOffer(raw: string): Offer | null {
     if (!HEX(32).test(n) || !/^\d{1,12}$/.test(e) || !HEX(64).test(k) || !HEX(128).test(g)) return null;
     const arb = parseArb(q.get('arb'));
     if (arb === undefined) return null;
+    const offline = parseTerms(q.get('o'));
+    const pass = parsePassParams(q);
+    if (offline === undefined || pass === undefined) return null;
     return {
         chainId,
         seller,
@@ -159,6 +243,8 @@ export function parseOffer(raw: string): Offer | null {
         nonce: Array.from(hexToBytes(n)),
         notAfterEpoch: Number(e),
         signature: Array.from(hexToBytes(g)),
+        ...(offline ? { offline } : {}),
+        ...(pass ? { pass } : {}),
     };
 }
 
@@ -247,6 +333,69 @@ export function offerEnvelope(v: VerifiedOffer, myKey: number[], mySignature: nu
     };
 }
 
+/**
+ * **How a purchase made with no node answering is expected to be paid**, as
+ * the device that signed it worked it out, in major units: covered by the
+ * community and as an IOU, beside the epoch of the pass it rests on (null:
+ * no pass) and the last epoch it is covered in (`pass.ts::coverUntilOf`).
+ */
+export interface ExpectedSplit {
+    covered: number;
+    iou: number;
+    passEpoch: number | null;
+    coverUntil: number | null;
+}
+
+/**
+ * **An `ExpectedSplit`, in one line**, told from the side that signed it: the
+ * buyer's figures and the day it must reach the ledger by for them to hold, or
+ * the seller's "up to"; none covered where it rests on no pass or the pass left
+ * no room. One wording for every screen that lists such a purchase: the codes
+ * a buyer has shown (`OpenOffers.svelte`) and the purchases waiting for the
+ * ledger (`WaitingForLedger.svelte`).
+ */
+export function expectedPhrase(
+    e: ExpectedSplit,
+    role: 'buyer' | 'seller',
+    name: string,
+    t: (key: string, opts?: { values?: Record<string, any>; default?: string }) => string,
+    dateOf: (epoch: number) => string,
+): string {
+    const covered = formatNumber(e.covered);
+    const iou = formatNumber(e.iou);
+    if (e.coverUntil === null || e.passEpoch === null) {
+        return t('cosigned.expectedNone', {
+            default: 'Expected: none of it covered by the community, since it was signed with no pass to count on.',
+        });
+    }
+    const date = dateOf(e.coverUntil);
+    if (role === 'buyer') {
+        // A buyer whose pass left no room for it is told so, and not
+        // "0.00 covered".
+        if (e.covered <= 0) {
+            return t('cosigned.expectedBuyNone', {
+                values: { iou },
+                default: `Expected: none of it covered by the community, since your pass leaves no room for it; ${iou} as an IOU.`,
+            });
+        }
+        return t('cosigned.expectedBuy', {
+            values: { covered, iou, date },
+            default: `Expected: ${covered} covered by the community and ${iou} as an IOU, if it reaches the ledger by ${date}.`,
+        });
+    }
+    // A seller that expected nothing of it covered — the pass left none to
+    // claim — is told so, and not "up to 0.00".
+    return e.covered > 0
+        ? t('cosigned.expectedSell', {
+              values: { covered, name, date },
+              default: `Expected: up to ${covered} covered by the community, the rest from ${name}'s negative debt or as an IOU you hold, if it reaches the ledger by ${date}.`,
+          })
+        : t('cosigned.expectedSellNone', {
+              values: { name },
+              default: `Expected: none of it covered by the community; all of it from ${name}'s negative debt or as an IOU you hold.`,
+          });
+}
+
 // ------------------------------------------------------------- stores ------
 
 /** A code this device produced and may need to show again. */
@@ -257,6 +406,9 @@ export interface OpenOffer {
     maturityEpochs: number;
     notAfterEpoch: number;
     createdSecs: number;
+    /** Made with no node answering: how it was expected to be paid when it
+     *  was signed (`pass.ts`), what it rests on, kept for the screens. */
+    expected?: ExpectedSplit;
     /** True when the pool took it on the seller's invitation, so their app
      *  already shows it and the code is only a fallback. */
     sent?: boolean;
@@ -343,7 +495,9 @@ export function settledOffers(
     return out;
 }
 
-/** Drop the codes whose window has closed; nothing can complete them now. */
+/** Drop the codes whose window has closed; nothing can complete them now.
+ *  Only the buyer's unsigned code: a purchase both parties signed is kept
+ *  past its window until dismissed (`cosigned.ts`). */
 export function pruneOffers(epoch: number): void {
     changeOffers((list) => (list.some((o) => o.notAfterEpoch < epoch) ? list.filter((o) => o.notAfterEpoch >= epoch) : list));
 }

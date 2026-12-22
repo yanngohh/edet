@@ -229,3 +229,19 @@ describe('the longest term the rule signs', () => {
     });
 });
 
+describe('the ceiling on one buyer while no node answers', () => {
+    it('is none by default: only a figure the member writes sets one', () => {
+        expect(DEFAULT_POLICY.offlineMax).toBeNull();
+        expect(normalizePolicy(DEFAULT_POLICY).offlineMax).toBeNull();
+        expect(normalizePolicy({ offlineMax: 0 }).offlineMax).toBe(0);
+    });
+
+    it('reads a stored figure that is not an amount as none, the default', () => {
+        expect(normalizePolicy({}).offlineMax).toBeNull();
+        expect(normalizePolicy({ offlineMax: 75.5 }).offlineMax).toBe(75.5);
+        for (const bad of [-1, Number.NaN, Number.POSITIVE_INFINITY, '50', null]) {
+            expect(normalizePolicy({ offlineMax: bad } as any).offlineMax).toBeNull();
+        }
+    });
+});
+

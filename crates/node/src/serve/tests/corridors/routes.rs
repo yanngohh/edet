@@ -383,8 +383,11 @@ async fn a_route_search_is_charged_what_it_executes() {
     // price: what is left is the capacity less every price charged.
     let left = READ_BUCKET_CAPACITY - price * queries.len() as f64;
     assert!(left >= 1.0);
-    assert!(node.lock().allow_read_cost(&source, left), "each search took its price, and the bucket holds the rest");
-    assert!(!node.lock().allow_read_cost(&source, 0.5), "and nothing is left of it");
+    assert!(
+        node.lock().reads.allow_read_cost(&source, left),
+        "each search took its price, and the bucket holds the rest"
+    );
+    assert!(!node.lock().reads.allow_read_cost(&source, 0.5), "and nothing is left of it");
 }
 
 /// **A partner validator's page read spends a bucket of its own, not the
@@ -405,7 +408,7 @@ async fn a_partner_validators_page_read_has_a_bucket_of_its_own() {
     let page = sends_page_path(OURS, 0, 5);
     node.lock().freeze_limiters();
     let source = source_key(std::net::IpAddr::from([127, 0, 0, 1]), 64);
-    assert!(node.lock().allow_read_cost(&source, READ_BUCKET_CAPACITY));
+    assert!(node.lock().reads.allow_read_cost(&source, READ_BUCKET_CAPACITY));
     assert_eq!(get_bytes(&client, port, &page).await.0, reqwest::StatusCode::TOO_MANY_REQUESTS, "anonymous");
     let stranger = SigningKey::from_bytes(&[0x56; 32]);
     let res = read_signed(&client, port, PARTNER, &page, &stranger, None, None).await;
@@ -437,7 +440,7 @@ async fn a_hubs_duty_reads_at_a_partner_are_its_validators_not_its_address() {
     let source = source_key(std::net::IpAddr::from([127, 0, 0, 1]), 64);
     let spend = |node: &Arc<Node>| {
         node.lock().freeze_limiters();
-        assert!(node.lock().allow_read_cost(&source, READ_BUCKET_CAPACITY));
+        assert!(node.lock().reads.allow_read_cost(&source, READ_BUCKET_CAPACITY));
     };
     let (partner, port) = start_solo(partner_with_traffic()).await;
     spend(&partner);
@@ -509,7 +512,7 @@ async fn a_forged_claim_of_a_partners_key_costs_the_partner_nothing() {
     let page = sends_page_path(OURS, 0, 5);
     node.lock().freeze_limiters();
     let source = source_key(std::net::IpAddr::from([127, 0, 0, 1]), 64);
-    assert!(node.lock().allow_read_cost(&source, READ_BUCKET_CAPACITY));
+    assert!(node.lock().reads.allow_read_cost(&source, READ_BUCKET_CAPACITY));
     for _ in 0..CLAIM_ALLOWANCE_CAPACITY as u64 / 2 {
         let res = read_signed(&client, port, "edet-elsewhere", &page, &validator, None, None).await;
         assert_ne!(res.status(), reqwest::StatusCode::OK, "a signature that fails reads nothing");
@@ -536,7 +539,7 @@ async fn a_flood_of_forged_claims_holds_the_partner_off_only_while_it_lasts() {
     let page = sends_page_path(OURS, 0, 5);
     node.lock().freeze_limiters();
     let source = source_key(std::net::IpAddr::from([127, 0, 0, 1]), 64);
-    assert!(node.lock().allow_read_cost(&source, READ_BUCKET_CAPACITY));
+    assert!(node.lock().reads.allow_read_cost(&source, READ_BUCKET_CAPACITY));
     for _ in 0..3 * CLAIM_ALLOWANCE_CAPACITY as u64 {
         read_signed(&client, port, "edet-elsewhere", &page, &validator, None, None).await;
     }
@@ -568,7 +571,7 @@ async fn forged_claims_from_a_spent_source_are_refused_unchecked_past_a_few() {
     let page = sends_page_path(OURS, 0, 5);
     node.lock().freeze_limiters();
     let source = source_key(std::net::IpAddr::from([127, 0, 0, 1]), 64);
-    assert!(node.lock().allow_read_cost(&source, READ_BUCKET_CAPACITY));
+    assert!(node.lock().reads.allow_read_cost(&source, READ_BUCKET_CAPACITY));
     let allowance = CLAIM_ALLOWANCE_CAPACITY as u64;
     let forged = 5 * allowance;
     for _ in 0..forged {
@@ -576,14 +579,17 @@ async fn forged_claims_from_a_spent_source_are_refused_unchecked_past_a_few() {
         assert_eq!(res.status(), reqwest::StatusCode::TOO_MANY_REQUESTS, "a forged claim from a spent source");
     }
     assert_eq!(
-        node.lock().claims_verified,
+        node.lock().reads.claims_verified(),
         allowance,
         "{forged} forged claims were checked only as many times as the allowance holds"
     );
     let capacity = READ_BUCKET_CAPACITY;
-    assert!(node.lock().allow_partner_cost(&key, capacity - 1.0), "the partner's bucket admits all but one token");
-    assert!(node.lock().allow_partner_cost(&key, 1.0), "and its last token is there: the claims spent none");
-    assert!(!node.lock().allow_partner_cost(&key, 1.0));
+    assert!(
+        node.lock().reads.allow_partner_cost(&key, capacity - 1.0),
+        "the partner's bucket admits all but one token"
+    );
+    assert!(node.lock().reads.allow_partner_cost(&key, 1.0), "and its last token is there: the claims spent none");
+    assert!(!node.lock().reads.allow_partner_cost(&key, 1.0));
 }
 
 /// **The partner's genuine read from a spent source spends none of the
@@ -602,13 +608,13 @@ async fn the_partners_genuine_reads_spend_none_of_the_claim_allowance() {
     let page = sends_page_path(OURS, 0, 5);
     node.lock().freeze_limiters();
     let source = source_key(std::net::IpAddr::from([127, 0, 0, 1]), 64);
-    assert!(node.lock().allow_read_cost(&source, READ_BUCKET_CAPACITY));
+    assert!(node.lock().reads.allow_read_cost(&source, READ_BUCKET_CAPACITY));
     let reads = 3 * CLAIM_ALLOWANCE_CAPACITY as u64;
     for n in 0..reads {
         let res = read_signed(&client, port, PARTNER, &page, &validator, None, None).await;
         assert_eq!(res.status(), reqwest::StatusCode::OK, "the partner's read {n} from a spent source");
     }
-    assert!(!node.lock().allow_read_cost(&source, 1.0), "and the source's bucket is as spent as it was");
+    assert!(!node.lock().reads.allow_read_cost(&source, 1.0), "and the source's bucket is as spent as it was");
 }
 
 /// **A forward draws on a bucket of its own kind and partner**: a flood of

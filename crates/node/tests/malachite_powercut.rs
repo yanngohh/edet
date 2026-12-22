@@ -189,8 +189,8 @@ fn settle(port: u16) {
         .expect("a runtime");
     rt.block_on(async {
         let client = common::client();
-        common::await_health(&client, &[port], Duration::from_secs(120)).await;
-        common::await_epoch_settled(&client, port, Duration::from_secs(240)).await;
+        common::await_health(&client, &[port]).await;
+        common::await_epoch_settled(&client, port).await;
     });
 }
 
@@ -317,12 +317,12 @@ fn a_validator_cut_off_at_any_moment_restarts_and_agrees() {
     let mut watch = Watch::new(&home, &live, Budget::STALL);
     let reach = |height: u64| move |home: &Path, live: &[usize]| live.iter().all(|&i| height_of(home, i) >= height);
     watch
-        .run_until(Duration::from_secs(300), reach(5))
+        .run_until(300, reach(5))
         .unwrap_or_else(|why| panic!("the cluster never reached height 5: {why}"));
     settle(ports[0]);
     let load = Load::start(ports.clone(), every_pair(4), Duration::from_millis(400), 1_000_000);
     watch
-        .run_until(Duration::from_secs(300), reach(PRUNE_MARGIN + 16))
+        .run_until(300, reach(PRUNE_MARGIN + 16))
         .unwrap_or_else(|why| panic!("the cluster never grew past the log it keeps: {why}"));
 
     let mut rng = XorShift::new(0x9C07_0001);
@@ -363,7 +363,7 @@ fn a_validator_cut_off_at_any_moment_restarts_and_agrees() {
         let tip = heights(&home, &others).into_iter().max().unwrap_or(0);
         loop {
             watch
-                .run_until(Duration::from_secs(300), |home, _| {
+                .run_until(300, |home, _| {
                     height_of(home, VICTIM) > tip || said_since(home, VICTIM, from).contains(HALTED_ON_ITS_LOG)
                 })
                 .unwrap_or_else(|why| {
@@ -396,7 +396,7 @@ fn a_validator_cut_off_at_any_moment_restarts_and_agrees() {
 
     let tip = heights(&home, &live).into_iter().max().unwrap_or(0);
     watch
-        .run_until(Duration::from_secs(300), reach(tip + 5))
+        .run_until(300, reach(tip + 5))
         .unwrap_or_else(|why| panic!("the four did not all go on past {tip} after the last restart: {why}"));
     let (submitted, queued, ok, rejected, lost) = load.stats.counts();
     let codes = load.stats.codes_line();

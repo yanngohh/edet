@@ -25,15 +25,15 @@ pub(crate) fn debt_after(state: &State, debtor: MemberId, amount: u64) -> Res<u6
 }
 
 pub(crate) fn member(state: &State, id: MemberId) -> Res<&Member> {
-    state.members.get(&id).ok_or(Error(ET_MEM_UNKNOWN))
+    state.members.get(&id).map(|m| &**m).ok_or(Error(ET_MEM_UNKNOWN))
 }
 
 pub(crate) fn member_mut(state: &mut State, id: MemberId) -> Res<&mut Member> {
-    state.members.get_mut(&id).ok_or(Error(ET_MEM_UNKNOWN))
+    state.members.get_mut(&id).map(|m| &mut **m).ok_or(Error(ET_MEM_UNKNOWN))
 }
 
 pub(crate) fn contract(state: &State, id: ContractId) -> Res<Contract> {
-    state.contracts.get(&id).cloned().ok_or(Error(ET_CTR_UNKNOWN))
+    state.contracts.get(&id).map(|c| (**c).clone()).ok_or(Error(ET_CTR_UNKNOWN))
 }
 
 pub(crate) fn contract_mut(state: &mut State, id: ContractId) -> Res<&mut Contract> {
@@ -80,6 +80,22 @@ pub(crate) fn require_signed(state: &State, id: MemberId, signers: &[Key]) -> Re
         Ok(())
     } else {
         member(state, id)?;
+        Err(Error(ET_MEM_NOT_SIGNER))
+    }
+}
+
+/// `require_signed` for the buyer of a purchase, which signs with any key the
+/// pass it was made under named when it was made with no node answering
+/// (`signer::signs_as_buyer`).
+pub(crate) fn require_buyer_signed(
+    state: &State,
+    id: MemberId,
+    signers: &[Key],
+    offline: Option<OfflineTerms>,
+) -> Res<()> {
+    if super::signs_as_buyer(member(state, id)?, signers, offline) {
+        Ok(())
+    } else {
         Err(Error(ET_MEM_NOT_SIGNER))
     }
 }

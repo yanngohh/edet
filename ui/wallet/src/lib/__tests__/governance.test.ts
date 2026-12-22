@@ -461,15 +461,25 @@ describe('how far one enactment moves a dial', () => {
         expect(stepAllows(g('StakeFraction', 0.5, 0.0625, 1), 1.01)).toBe(false);
     });
 
+    it('moves the cover window within a factor of two, inside its range', () => {
+        expect(dialStep(g('CoverWindow', 7, 7, 30))).toEqual({ kind: 'step', low: 7, high: 14 });
+        expect(dialStep(g('CoverWindow', 20, 7, 30))).toEqual({ kind: 'step', low: 10, high: 30 });
+        expect(stepAllows(g('CoverWindow', 7, 7, 30), 14)).toBe(true);
+        expect(stepAllows(g('CoverWindow', 7, 7, 30), 15)).toBe(false);
+    });
+
     it('moves the decay ten per thousand and the window one term', () => {
         expect(dialStep(g('StakeDecay', 998, 900, 999))).toEqual({ kind: 'step', low: 988, high: 999 });
         expect(dialStep(g('FadeTerms', 3, 1, 4))).toEqual({ kind: 'step', low: 2, high: 4 });
         expect(stepAllows(g('FadeTerms', 3, 1, 4), 1)).toBe(false);
     });
 
-    it('leaves the advisory midpoint and the amendment rate free, and the visibility a switch', () => {
+    it('leaves the advisory midpoint, the amendment rate and the pass life free, and the visibility a switch', () => {
         expect(dialStep(g('RiskK', 0.75, 0.25, 5))).toEqual({ kind: 'free' });
         expect(dialStep(g('SeedRate', 0.02, 0.001, 0.05))).toEqual({ kind: 'free' });
+        expect(dialStep(g('PassLife', 3, 1, 7))).toEqual({ kind: 'free' });
+        expect(stepAllows(g('PassLife', 3, 1, 7), 7)).toBe(true);
+        expect(stepAllows(g('PassLife', 3, 1, 7), 8)).toBe(false);
         expect(dialStep(g('SealAmounts', 1, 0, 1))).toEqual({ kind: 'switch' });
         expect(stepAllows(g('RiskK', 0.75, 0.25, 5), 5)).toBe(true);
         expect(stepAllows(g('RiskK', 0.75, 0.25, 5), 6)).toBe(false);

@@ -39,6 +39,7 @@ fn an_unbounded_maturity_is_refused_rather_than_overflowing_the_epoch() {
                     amount: 40.0,
                     maturity_epochs: horizon,
                     arb: None,
+                    offline: None,
                 },
                 &[key(0), key(1)],
             ),
@@ -68,6 +69,7 @@ fn a_sale_refuses_an_unbounded_maturity_too() {
                 amount: 10.0,
                 maturity_epochs: u64::MAX,
                 arb: None,
+                offline: None,
             },
             &[key(1), key(2)]
         ),
@@ -88,6 +90,7 @@ fn a_maturity_at_the_ceiling_is_still_accepted() {
             amount: 40.0,
             maturity_epochs: k::MAX_HORIZON_EPOCHS,
             arb: None,
+            offline: None,
         },
         &[key(0), key(1)],
     );
@@ -101,7 +104,14 @@ fn a_maturity_below_the_floor_is_refused() {
     let mut c = Chain::founded(1, 1);
     c.back(0, 1, 400.0);
     c.err(
-        Tx::Sale { seller: Party::Member(0), buyer: Party::Member(1), amount: 40.0, maturity_epochs: 1, arb: None },
+        Tx::Sale {
+            seller: Party::Member(0),
+            buyer: Party::Member(1),
+            amount: 40.0,
+            maturity_epochs: 1,
+            arb: None,
+            offline: None,
+        },
         &[key(0), key(1)],
         ET_CTR_MATURITY_TOO_SHORT,
     );
@@ -209,6 +219,7 @@ fn a_refusal_at_the_gate_leaves_no_durable_trace() {
                     amount: 10.0 + i as f64,
                     maturity_epochs: MATURITY,
                     arb: None,
+                    offline: None,
                 },
                 &[stranger_key(1), stranger_key(2)],
             ),
@@ -244,6 +255,7 @@ fn an_unauthorised_envelope_returns_the_bond_it_was_billed() {
         amount: 10.0,
         maturity_epochs: MATURITY,
         arb: None,
+        offline: None,
     };
     for _ in 0..16 {
         assert_eq!(c.apply(tx.clone(), &[key(2)]), Err(Error(ET_MEM_NOT_SIGNER)));
@@ -306,6 +318,7 @@ fn a_crank_that_finds_nothing_to_do_spends_nothing() {
 fn lifting_a_suspension_cannot_resurrect_a_member_who_left() {
     let mut c = Chain::founded(4, 1);
     c.back(0, 4, 100.0);
+    c.ask_to_leave(4, &[key(4)]);
     c.ok(Tx::Exit { member: 4 }, &[key(4)]);
     assert_eq!(c.status(4), MemberStatus::Exited);
 
@@ -337,6 +350,7 @@ fn a_suspended_member_cannot_originate_credit_on_either_side() {
             amount: 40.0,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[key(4), key(5)],
         ET_MEM_NOT_ACTIVE,
@@ -350,6 +364,7 @@ fn a_suspended_member_cannot_originate_credit_on_either_side() {
             amount: 40.0,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[key(4), key(6), key(5)],
         ET_MEM_SUSPENDED_NO_ORIGINATION,
@@ -362,6 +377,7 @@ fn a_suspended_member_cannot_originate_credit_on_either_side() {
             amount: 40.0,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[key(4), key(5)],
     );
@@ -452,6 +468,7 @@ fn a_key_awaiting_rotation_cannot_be_claimed_by_a_new_account() {
             amount: 10.0,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[pending, key(2)],
         ET_ADM_DUP_KEY,
@@ -501,6 +518,7 @@ fn a_claimed_key_is_refused_like_a_free_one_to_whoever_cannot_sign_for_it() {
             amount: 10.0,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         };
         assert_eq!(c.apply(accept, &[key(3)]), Err(Error(ET_MEM_NOT_SIGNER)), "a trade naming it, unsigned");
         assert_eq!(
@@ -626,6 +644,7 @@ fn validator_power_is_bounded_so_the_consensus_sum_cannot_overflow() {
 fn the_last_validator_cannot_be_drained_away() {
     let mut c = Chain::founded(1, 1);
     c.validator(1);
+    c.ask_to_leave(1, &[key(1)]);
     c.err(Tx::Exit { member: 1 }, &[key(1)], ET_VAL_LAST_VALIDATOR);
     assert!(c.st.validators.contains_key(&1), "the set must stay untouched, not emptied then rejected");
 }
@@ -771,7 +790,7 @@ fn a_member_proof_matches_the_vector_the_client_verifier_pins() {
     );
     assert_eq!(
         hexs(&root::state_root(&st).expect("root")),
-        "63265706ef6875f99f8b17ca7dbbe9c10ed13d18267131addae9b46e694b1525",
+        "dddd362688d7ba857fcd76d32d89b230c098fc977e33a3f565e0737eb08fba1d",
         "RUST_ROOT in proof.test.ts"
     );
 
@@ -780,7 +799,7 @@ fn a_member_proof_matches_the_vector_the_client_verifier_pins() {
     assert_eq!(hexs(&p.key), "0000000000000002");
     assert_eq!(
         hexs(&p.leaf_salt),
-        "544a84ccf7d6f80f34e111954468040382d8c549804b33fb9318fe485f02a1ab",
+        "cc0546e9f536c835816425bc8a55ab6ff12d953249e3bd5ffae80d52645b03ce",
         "RUST_MEMBER_2_OF_5.leaf_salt"
     );
     assert_eq!(
@@ -788,7 +807,7 @@ fn a_member_proof_matches_the_vector_the_client_verifier_pins() {
         vec![
             "de93f7e4fc9b745907e8ddc11f92a9345f0fa5fa733df3c5a38a64cbb6787fa8",
             "5db2e061c36fed6c6c67cb93a71ef23ba6819d806158915058a75bc32aec8371",
-            "e114a8fe9a51b5bc76ec6c32ff8ee94e8c9dc2b52f3161418846ed1344ce1c10",
+            "583174d4aee4b5bbd34a2af42c005f443b252bcf45f30ee03a9eada451755593",
         ],
         "RUST_MEMBER_2_OF_5.section_path — the half that breaks, and the half a \
          leaf-only pin is blind to"
@@ -851,6 +870,7 @@ fn a_covered_obligation_cannot_be_shed_onto_a_free_key() {
             amount: 200.0,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[key(1), key(2)],
     );
@@ -998,7 +1018,14 @@ fn a_debt_cannot_be_laundered_through_a_hollow_backed_sybil() {
     // The payment takes two signatures — S's purchase IS covered — and the
     // question is what it is covered BY.
     c.ok(
-        Tx::Sale { seller: Party::Member(d), buyer: Party::Member(s), amount: 2500.0, maturity_epochs: 30, arb: None },
+        Tx::Sale {
+            seller: Party::Member(d),
+            buyer: Party::Member(s),
+            amount: 2500.0,
+            maturity_epochs: 30,
+            arb: None,
+            offline: None,
+        },
         &[key(d as usize), key(s as usize)],
     );
     let purchase =
@@ -1032,6 +1059,7 @@ fn a_debt_cannot_be_laundered_through_a_hollow_backed_sybil() {
             amount: 2500.0,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[key(y as usize), key(d as usize)],
     );
@@ -1045,6 +1073,7 @@ fn a_debt_cannot_be_laundered_through_a_hollow_backed_sybil() {
     let legs: Vec<&Contract> =
         c.st.contracts
             .values()
+            .map(|k| &**k)
             .filter(|k| k.owed == Owed::Community && k.outstanding > 0)
             .collect();
     assert_eq!(legs.len(), 1, "one share of the loss, on the seed member behind it");
@@ -1099,6 +1128,7 @@ fn a_minority_that_attests_first_does_not_decide_the_award() {
             amount: 1000.0,
             maturity_epochs: MATURITY,
             arb: Some(terms),
+            offline: None,
         },
         &[key(buyer as usize), key(seller as usize)],
     );
@@ -1123,6 +1153,7 @@ fn a_minority_that_attests_first_does_not_decide_the_award() {
     let award: Vec<&Contract> =
         c.st.contracts
             .values()
+            .map(|k| &**k)
             .filter(|k| k.debtor == seller && k.creditor == buyer)
             .collect();
     assert!(award.is_empty(), "the median of five 1000s and eleven zeros is zero, so nothing is minted");
@@ -1171,6 +1202,7 @@ fn a_quorum_below_a_majority_of_the_panel_is_decided_by_whoever_answers() {
             amount: 1000.0,
             maturity_epochs: MATURITY,
             arb: Some(terms),
+            offline: None,
         },
         &[key(buyer as usize), key(seller as usize)],
     );

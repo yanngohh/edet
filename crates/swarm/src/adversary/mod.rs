@@ -23,6 +23,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use edet_kernel::constants as k;
 use edet_state::errors::Res;
+use edet_state::shared::Shared;
 use edet_state::state::State;
 use edet_state::tx::Tx;
 use edet_state::types::*;
@@ -40,7 +41,7 @@ const BASE: u64 = 0xEDE7_F022;
 
 /// Every variant, so the tally prints one line for each even when a run drew
 /// none of it.
-pub const VARIANTS: [&str; 23] = [
+pub const VARIANTS: [&str; 24] = [
     "RegisterGuardians",
     "RotateRequest",
     "RotateVeto",
@@ -64,6 +65,7 @@ pub const VARIANTS: [&str; 23] = [
     "CorridorSetUpdate",
     "CorridorPartnerUnit",
     "CorridorForward",
+    "Stay",
 ];
 
 /// The name of `tx`'s variant, one of [`VARIANTS`].
@@ -96,6 +98,7 @@ pub fn variant(tx: &Tx) -> &'static str {
         Tx::CorridorSetUpdate { .. } => VARIANTS[20],
         Tx::CorridorPartnerUnit { .. } => VARIANTS[21],
         Tx::CorridorForward { .. } => VARIANTS[22],
+        Tx::Stay { .. } => VARIANTS[23],
     }
 }
 
@@ -210,8 +213,9 @@ impl Seen {
         // The recourse shapes' scenes: a piece beside its leg, one that holds
         // nothing, and one whose holder owes its debtor back — a ring through
         // the piece.
-        let live =
-            |c: &&Contract| c.outstanding > 0 && matches!(c.status, ContractStatus::Active | ContractStatus::Expired);
+        let live = |c: &&Shared<Contract>| {
+            c.outstanding > 0 && matches!(c.status, ContractStatus::Active | ContractStatus::Expired)
+        };
         for m in st.members.values() {
             for &(leg, piece) in &m.legs {
                 let (Some(_), Some(p)) = (st.contracts.get(&leg).filter(live), st.contracts.get(&piece).filter(live))
@@ -268,6 +272,7 @@ fn lend(d: &mut Driver, creditor: MemberId, debtor: MemberId, amount: f64) -> Co
             amount,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[key(creditor as usize), key(debtor as usize)],
     );
@@ -340,6 +345,7 @@ pub fn founded(lapse: bool) -> Driver {
             amount: 400.0,
             maturity_epochs: MATURITY,
             arb: Some(ArbTermsWire { arbiters: [3, 4, 5].into(), quorum: 2, window_epochs: 20, award_cap: 500.0 }),
+            offline: None,
         },
         &[key(6), key(7)],
     );
@@ -349,7 +355,7 @@ pub fn founded(lapse: bool) -> Driver {
     // The sentence above, checked rather than believed: a fuzz started from a
     // fixture that lost one of these would pass for the wrong reason.
     let st = &c.st;
-    let live = |r: &&Contract| r.status == ContractStatus::Active;
+    let live = |r: &&Shared<Contract>| r.status == ContractStatus::Active;
     assert!(st.contracts.values().filter(live).any(|r| r.covered && r.covered_part() > 0), "a covered purchase");
     assert!(st.contracts.values().filter(live).any(|r| r.uncovered > 0), "an IOU");
     assert!(st.members.values().any(|m| m.pos > 0), "negative debt");

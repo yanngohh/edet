@@ -390,7 +390,7 @@ impl Driver {
         // And whether a key is spoken for leans on the claimed-keys index
         // only while it is fresh, and a fresh index must name every member
         // holding a consensus key or a parked one (`journal::ClaimedKeys`).
-        if !self.st.claimed.index_covers(self.st.members.values()) {
+        if !self.st.claimed.index_covers(self.st.members.values().map(|m| &**m)) {
             return Err(format!("the claimed-keys index left a holder out {when}"));
         }
         // **The cached root is the definition.** Both forms are computed on

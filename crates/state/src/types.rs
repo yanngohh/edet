@@ -80,6 +80,21 @@ pub struct PendingRotation {
     pub opened_epoch: u64,
 }
 
+/// **The last guardian rotation that moved an account's keys**: the epoch it
+/// was asked for in and the keys it retired (`apply::rotate_finalize`). A
+/// pass is not issued while a rotation waits, so a pass that named one of
+/// those keys was read no later than that epoch, and the buyer's side of a
+/// purchase made under it with no node answering is still signed by that key
+/// (`Member::signs_under_pass`). One is enough: a second rotation is asked for
+/// no earlier than the first is finalized, at least `k::VETO_WINDOW_EPOCHS`
+/// after the first was asked for, and so finalized past the window of every
+/// purchase a pass read before the first could carry.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct LastRotation {
+    pub opened_epoch: u64,
+    pub retired: Vec<Key>,
+}
+
 /// Consented arbitration terms as a transaction carries them.
 ///
 /// This is a WIRE type: `award_cap` is in major units and is an `f64`, like
@@ -126,6 +141,48 @@ pub struct ArbTerms {
     /// The obligation's original amount, minor units: the third bound on an
     /// award, beside the median and the ceiling.
     pub amount: u64,
+}
+
+/// **The stretch `(lo, hi]` of its buyer's count an offline purchase
+/// claims**, in minor units: the part of the running total of cover the
+/// buyer has promised offline that this purchase may draw, from where the
+/// buyer's wallet stands as far as the part it expects covered. A purchase
+/// draws no more cover than the stretch is long, and nothing of the capacity
+/// the buyer's earlier offline promises, not yet ordered, may still need
+/// (`sale::count`). An empty stretch (`lo == hi`) claims nothing: an IOU from
+/// the start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "arbitrary", derive(arbitrary::Arbitrary))]
+pub struct Stretch {
+    pub lo: u64,
+    pub hi: u64,
+}
+
+impl Stretch {
+    /// How much of the count the stretch claims.
+    pub fn len(&self) -> u64 {
+        self.hi.saturating_sub(self.lo)
+    }
+
+    /// Whether it claims nothing.
+    pub fn is_empty(&self) -> bool {
+        self.hi <= self.lo
+    }
+}
+
+/// **What a purchase signed with no node answering carries**: the ledger
+/// epoch of the pass its seller read, and the stretch of the buyer's count it
+/// claims. The ledger verifies no pass; the epoch is the one figure of it the
+/// ledger reads: it bounds the purchase's window (`k::MAX_TX_LIFETIME_EPOCHS`
+/// past it), dates its cover window (`Params::cover_window_epochs`), and
+/// admits a purchase whose buyer was suspended after the pass was read
+/// (`sale::count`). A purchase made with a node answering carries none and
+/// draws cover as any purchase does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "arbitrary", derive(arbitrary::Arbitrary))]
+pub struct OfflineTerms {
+    pub pass_epoch: u64,
+    pub stretch: Stretch,
 }
 
 impl ArbTermsWire {
@@ -261,6 +318,81 @@ pub struct Stood {
     pub up_to: u64,
 }
 
+/// **What the ledger records of a member's count**: the running total of
+/// cover its offline purchases have claimed, in minor units, each purchase a
+/// stretch of it (`Stretch`). Below `settled` every point is booked or past
+/// its cover window, and nothing is kept of it; above it, each stretch an
+/// offline purchase booked inside its cover window, disjoint, keyed by where
+/// it starts, with the epoch of the pass it was signed under. What lies above
+/// `settled` and is recorded by none is claimed by an offline promise not yet
+/// ordered: the cover a later stretch of the member may not draw while that
+/// promise may still be inside its window (`sale::count`).
+///
+/// A count is a tally of claims, not an amount anybody holds, so a
+/// re-denomination leaves it as it stands.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Count {
+    /// The settled floor: every point below it is booked or past its cover
+    /// window.
+    pub settled: u64,
+    /// The stretches recorded above the floor, by where each starts.
+    pub stretches: BTreeMap<u64, Recorded>,
+}
+
+/// A stretch the ledger recorded: where it ends, and the epoch of the pass it
+/// was signed under, the latest of its pieces'. Pieces whose passes were read
+/// in one checkpoint (`sale::count::CHECKPOINT_EPOCHS`) and that meet are kept
+/// as one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Recorded {
+    pub hi: u64,
+    pub pass_epoch: u64,
+}
+
+impl Count {
+    /// **The highest point of the count the ledger has recorded**: where an
+    /// honest single device's next stretch starts when none of its own
+    /// offline promises is still inside its cover window.
+    pub fn top(&self) -> u64 {
+        self.stretches
+            .last_key_value()
+            .map_or(self.settled, |(_, r)| r.hi.max(self.settled))
+    }
+
+    /// How much of `(lo, hi]` no recorded stretch covers.
+    pub fn free(&self, lo: u64, hi: u64) -> u64 {
+        if hi <= lo {
+            return 0;
+        }
+        hi - lo - self.recorded_within(lo, hi)
+    }
+
+    /// Whether a recorded stretch claims a point of `(lo, hi]`.
+    pub fn overlaps(&self, lo: u64, hi: u64) -> bool {
+        hi > lo && self.stretches.range(..hi).next_back().is_some_and(|(_, r)| r.hi > lo)
+    }
+
+    /// **How much of `[floor, lo)` no recorded stretch covers**: what the
+    /// member's offline promises below `lo`, not yet ordered, may still
+    /// claim.
+    pub fn held(&self, floor: u64, lo: u64) -> u64 {
+        if lo <= floor {
+            return 0;
+        }
+        lo - floor - self.recorded_within(floor, lo)
+    }
+
+    /// The length of the recorded stretches inside `(lo, hi]`.
+    fn recorded_within(&self, lo: u64, hi: u64) -> u64 {
+        self.stretches
+            .range(..hi)
+            .rev()
+            .take_while(|(_, r)| r.hi > lo)
+            .map(|(&a, r)| r.hi.min(hi) - a.max(lo))
+            .fold(0u64, u64::saturating_add)
+    }
+}
+
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Member {
     pub id: MemberId,
@@ -278,7 +410,9 @@ pub struct Member {
     /// they were retired: each still claimed by this account on this ledger
     /// (`key_index` names it), so nobody can seat it again and take the
     /// account's address or be paid in its name, and none of them signs
-    /// (`has_key` reads `keys` alone). A row holding one is never retired
+    /// (`has_key` reads `keys` alone), but for the buyer's side of a purchase
+    /// made with no node answering under a pass read no later than the epoch
+    /// the rotation was asked for in (`signs_under_pass`). A row holding one is never retired
     /// (`apply::retire_empty_rows`), so a key once rotated away stays spoken
     /// for as long as the ledger runs.
     #[serde(default)]
@@ -452,6 +586,42 @@ pub struct Member {
     /// authority.
     #[serde(default)]
     pub corridor: Option<String>,
+    /// **What the ledger records of this member's count** (`Count`): the
+    /// stretches its offline purchases claimed inside their cover windows,
+    /// and the floor they settle under. Read and written by its own offline
+    /// purchases only (`sale::count`).
+    #[serde(default)]
+    pub count: Count,
+    /// **The epoch the community's vote suspended this member in**, while it
+    /// is suspended (`apply::enact`). A purchase it signed with no node
+    /// answering, under a pass read at or before this epoch, is booked as an
+    /// IOU with no cover rather than refused. Cleared by the reinstatement
+    /// and by an exit; `None` for a member suspended before the ledger kept
+    /// it.
+    #[serde(default)]
+    pub suspended_at: Option<u64>,
+    /// **The epoch this member's exit falls due at**, while one is pending:
+    /// its first `Exit` asked to leave, and the second leaves no earlier than
+    /// this (`apply::exit`), `sale::count::EXIT_DELAY_EPOCHS` past the epoch
+    /// it asked in, so every purchase a pass read before the request can
+    /// still carry reaches the ledger first. Cleared by the exit and by a
+    /// `Stay`.
+    #[serde(default)]
+    pub exit_at: Option<u64>,
+    /// **The epoch the ledger found this active row empty in**, while it
+    /// stays so: holding nothing, owing nothing and named by nothing, past
+    /// its retention window (`apply::retire_empty_rows`). No pass is issued
+    /// to a row so marked, and the row is retired no earlier than
+    /// `sale::count::EXIT_DELAY_EPOCHS` past this epoch, as an exit waits, so
+    /// every purchase a pass read before it can still carry reaches the
+    /// ledger first. Cleared at the first sweep that finds the row named or
+    /// holding something again.
+    #[serde(default)]
+    pub empty_since: Option<u64>,
+    /// **The last guardian rotation that moved this account's keys**
+    /// (`LastRotation`), kept until the next one replaces it.
+    #[serde(default)]
+    pub last_rotation: Option<LastRotation>,
 }
 
 impl Member {
@@ -463,9 +633,24 @@ impl Member {
         self.keys.iter().any(|x| x == k)
     }
     /// A key this account holds or held: one it signs with, or one a
-    /// rotation retired, which still names it and signs nothing.
+    /// rotation retired, which still names it and signs nothing but what
+    /// `signs_under_pass` takes.
     pub fn holds_key(&self, k: &Key) -> bool {
         self.has_key(k) || self.retired_keys.iter().any(|x| x == k)
+    }
+    /// **Whether `k` signs for this account as the buyer of a purchase made
+    /// with no node answering under a pass read at `pass_epoch`**: a key it
+    /// signs with, or one its last rotation retired when the pass was read no
+    /// later than the epoch that rotation was asked for in (`LastRotation`).
+    /// Such a pass named the key, and every purchase it carries reaches the
+    /// ledger within `sale::count::OFFLINE_WINDOW_EPOCHS` of it. The buyer's
+    /// side alone: a seller signs again with its new key.
+    pub fn signs_under_pass(&self, k: &Key, pass_epoch: u64) -> bool {
+        self.has_key(k)
+            || self
+                .last_rotation
+                .as_ref()
+                .is_some_and(|r| pass_epoch <= r.opened_epoch && r.retired.contains(k))
     }
 }
 
@@ -956,6 +1141,19 @@ pub enum ParamKey {
     /// after it and none standing. Moved within `k::DIAL_STEP_FACTOR` of the
     /// value in force an enactment.
     StakeFraction,
+    /// The pass life, in epochs (`k::PASS_LIFE_EPOCHS`): how long past its
+    /// reading a pass the validators sign stays good for an offline seller.
+    /// Read by no transition: a validator writes it into the pass it signs,
+    /// so it moves freely within its range. Appended, so no earlier key moves
+    /// in the consensus encoding.
+    PassLife,
+    /// The cover window, in epochs (`k::COVER_WINDOW_EPOCHS`): how long past
+    /// the epoch its pass was read an offline purchase still draws cover in
+    /// the order of its buyer's count and holds back what it claims
+    /// (`sale::count`). Moved within `k::DIAL_STEP_FACTOR` of the value in
+    /// force an enactment. Appended, so no earlier key moves in the consensus
+    /// encoding.
+    CoverWindow,
 }
 
 // ------------------------------------------------------------- corridors --

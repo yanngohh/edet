@@ -314,6 +314,48 @@ fn assembled(rest: &[u8]) {
     }
 }
 
+/// The key a pass is signed with in this target.
+fn pass_signer() -> SigningKey {
+    SigningKey::from_bytes(&[5u8; 32])
+}
+
+/// **A pass's bytes, as a seller's wallet is handed them** (`edet_node::pass`):
+/// the parser and the verifier never panic, and what they take is what an
+/// honest validator writes.
+///
+/// The input is read three ways: whole, as a pass; whole, as a pass signed by
+/// this target's key, where one parses exactly when it verifies, a pass that
+/// parses writes back to the same bytes, and its signature verifies over
+/// nothing but them; and as 32 bytes of key, 64 of signature and the pass, a
+/// stranger's answer, which verifies only over bytes that parse.
+pub fn pass_bytes(data: &[u8]) {
+    use ed25519_dalek::Signer;
+    use edet_node::pass::{digest, verify, Pass};
+
+    let signer = pass_signer();
+    let key = signer.verifying_key().to_bytes();
+    let signature = signer.sign(&digest(data)).to_bytes();
+    match Pass::from_bytes(data) {
+        Ok(pass) => {
+            assert_eq!(pass.to_bytes(), data, "a pass that parses writes back to the bytes it was read from");
+            assert_eq!(verify(data, &key, &signature), Ok(pass), "a pass signed by its key verifies");
+            if let Some((last, rest)) = data.split_last() {
+                let mut other = rest.to_vec();
+                other.push(last ^ 1);
+                assert!(verify(&other, &key, &signature).is_err(), "the signature binds the last byte");
+            }
+        }
+        Err(e) => assert_eq!(verify(data, &key, &signature), Err(e), "bytes that do not parse verify as nothing"),
+    }
+    if data.len() >= 96 {
+        let stranger: [u8; 32] = data[..32].try_into().expect("32 bytes");
+        let sig: [u8; 64] = data[32..96].try_into().expect("64 bytes");
+        if let Ok(pass) = verify(&data[96..], &stranger, &sig) {
+            assert_eq!(Pass::from_bytes(&data[96..]), Ok(pass), "what verifies parses");
+        }
+    }
+}
+
 /// The key a sealed envelope is made to in this target.
 fn recipient() -> SigningKey {
     SigningKey::from_bytes(&[7u8; 32])

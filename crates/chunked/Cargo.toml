@@ -1,0 +1,17 @@
+[package]
+name = "edet-chunked"
+description = "An ordered map whose copy shares its chunks until one is written"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+
+[dev-dependencies]
+bincode = { workspace = true }
+serde_json = { workspace = true }
+# **The map against `BTreeMap` on sequences that shrink** (`tests/model.rs`):
+# every operation, every copy taken along the way, at a chunk size small
+# enough to split and merge at every few writes. Tests only.
+proptest = { version = "1", default-features = false, features = ["std"] }

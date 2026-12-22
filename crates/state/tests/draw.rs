@@ -38,6 +38,7 @@ fn sell_to_newcomer(c: &mut Chain, seller: MemberId, k: Key) -> Res<()> {
             amount: 1.0,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[k, key(seller as usize)],
     )
@@ -144,7 +145,14 @@ fn a_signer_with_reach_pays_before_a_buyer_is_drawn() {
     c.lend(2, 1, 10.0);
     let k = stranger(0x54, 0);
     c.ok(
-        Tx::Sale { seller: Party::Member(2), buyer: Party::Key(k), amount: 1.0, maturity_epochs: MATURITY, arb: None },
+        Tx::Sale {
+            seller: Party::Member(2),
+            buyer: Party::Key(k),
+            amount: 1.0,
+            maturity_epochs: MATURITY,
+            arb: None,
+            offline: None,
+        },
         &[k, key(2), key(3)],
     );
     let row = c.st.next_member - 1;
@@ -169,8 +177,9 @@ fn a_drawn_row_seats_nobody() {
 }
 
 /// **Retiring a drawn row gives the buyer its seat and its room back.** The
-/// newcomer repays the shop, the row stands empty for the retention window,
-/// and the sweep takes the record with the seat.
+/// newcomer repays the shop, the row stands empty for the retention window
+/// and is found empty, and the sweep a whole exit delay later takes the
+/// record with the seat.
 ///
 /// Mutation that bites: drop the `drawn.remove` in `apply::retire_row`;
 /// invariant 7 halts the sweep, because the buyer's record names a row that
@@ -186,6 +195,8 @@ fn retiring_a_drawn_row_gives_the_buyer_its_room_back() {
     assert_eq!(c.st.contracts[&contract].status, ContractStatus::Settled);
 
     c.goto(c.st.epoch + k::ROW_RETENTION_EPOCHS + 1);
+    let found = c.st.members[&row].empty_since.expect("the row is found empty");
+    c.goto(found + edet_state::count::EXIT_DELAY_EPOCHS);
     assert!(!c.st.members.contains_key(&row), "the empty row is retired");
     assert!(c.st.members[&1].drawn.is_empty(), "and the buyer's record with it");
 }

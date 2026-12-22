@@ -17,7 +17,7 @@ use crate::serve::refusal::ET_ING_RATE;
 
 use super::{
     cfg, free_listener, get_json, next_nonce, now_secs, opened, post_json, sign_as_validator, sign_pending, start_on,
-    start_solo, viewer_headers, viewer_nonce, TEST_NOT_AFTER_EPOCH,
+    start_solo, viewer_headers, viewer_nonce, within, TEST_NOT_AFTER_EPOCH,
 };
 
 // --- the pending-signature pool --------------------------------------------
@@ -31,8 +31,14 @@ async fn a_completed_request_the_ingress_refuses_names_the_screen() {
     let (node, port) = start_solo(dev_genesis(5)).await;
     node.lock().freeze_limiters();
     let client = reqwest::Client::new();
-    let tx =
-        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 30.0, maturity_epochs: 30, arb: None };
+    let tx = Tx::Sale {
+        seller: Party::Member(1),
+        buyer: Party::Member(0),
+        amount: 30.0,
+        maturity_epochs: 30,
+        arb: None,
+        offline: None,
+    };
     let nonce = next_nonce();
     let r = post_json(&client, port, "/pending/sign", &sign_pending(0, &tx, nonce, TEST_NOT_AFTER_EPOCH)).await;
     assert_eq!(r["completed"], false, "{r}");
@@ -45,6 +51,7 @@ async fn a_completed_request_the_ingress_refuses_names_the_screen() {
             amount: 1.0 + spent as f64,
             maturity_epochs: 30,
             arb: None,
+            offline: None,
         };
         let stx = sign_tx(DEV_CHAIN_ID, other, next_nonce(), TEST_NOT_AFTER_EPOCH, &[dev_secret(0), dev_secret(1)])
             .expect("sign");
@@ -84,8 +91,14 @@ async fn pending_pool_collects_signatures_across_nodes() {
     let client = reqwest::Client::new();
 
     // Member 0 (on node 0) proposes; only their signature so far.
-    let tx =
-        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 30.0, maturity_epochs: 30, arb: None };
+    let tx = Tx::Sale {
+        seller: Party::Member(1),
+        buyer: Party::Member(0),
+        amount: 30.0,
+        maturity_epochs: 30,
+        arb: None,
+        offline: None,
+    };
     let nonce1 = next_nonce();
     let r = post_json(&client, ports[0], "/pending/sign", &sign_pending(0, &tx, nonce1, TEST_NOT_AFTER_EPOCH)).await;
     assert_eq!(r["ok"], true);
@@ -94,21 +107,21 @@ async fn pending_pool_collects_signatures_across_nodes() {
     // Gossip must surface it on node 1 as awaiting member 1's signature.
     // `/pending/:member` is gated to `viewer == member` (or a validator) —
     // authenticate as member 1 asking about their own queue.
-    let mut seen = false;
-    for _ in 0..100 {
-        let ts = now_secs();
-        let mut req = client.get(format!("http://127.0.0.1:{}/pending/1", ports[1]));
-        for (k, v) in viewer_headers(1, 1, "GET", "/pending/1", ts) {
-            req = req.header(k, v);
+    within("the pending proposal gossips to node 1", async {
+        loop {
+            let ts = now_secs();
+            let mut req = client.get(format!("http://127.0.0.1:{}/pending/1", ports[1]));
+            for (k, v) in viewer_headers(1, 1, "GET", "/pending/1", ts) {
+                req = req.header(k, v);
+            }
+            let p = opened(req.send().await.expect("get"), &dev_secret(1)).await;
+            if p["awaiting_me"].as_array().map(|a| a.len()) == Some(1) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        let p = opened(req.send().await.expect("get"), &dev_secret(1)).await;
-        if p["awaiting_me"].as_array().map(|a| a.len()) == Some(1) {
-            seen = true;
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    assert!(seen, "pending proposal did not gossip to node 1");
+    })
+    .await;
 
     // Member 1 co-signs on that OTHER node; threshold reached → submitted.
     let r = post_json(&client, ports[1], "/pending/sign", &sign_pending(1, &tx, nonce1, TEST_NOT_AFTER_EPOCH)).await;
@@ -117,8 +130,14 @@ async fn pending_pool_collects_signatures_across_nodes() {
     assert_eq!(r["queued"], true, "completed tx should pass the verified ingress");
 
     // A second proposal, declined by the counterparty, disappears.
-    let tx2 =
-        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 12.0, maturity_epochs: 31, arb: None };
+    let tx2 = Tx::Sale {
+        seller: Party::Member(1),
+        buyer: Party::Member(0),
+        amount: 12.0,
+        maturity_epochs: 31,
+        arb: None,
+        offline: None,
+    };
     let nonce2 = next_nonce();
     post_json(&client, ports[0], "/pending/sign", &sign_pending(0, &tx2, nonce2, TEST_NOT_AFTER_EPOCH)).await;
     let digest2 = tx_digest(DEV_CHAIN_ID, &tx2, &nonce2, TEST_NOT_AFTER_EPOCH).expect("digest");
@@ -167,6 +186,7 @@ async fn a_newcomer_co_signs_the_trade_that_seats_them() {
         amount: 400.0,
         maturity_epochs: 30,
         arb: None,
+        offline: None,
     };
     let nonce = next_nonce();
     let digest = tx_digest(DEV_CHAIN_ID, &tx, &nonce, TEST_NOT_AFTER_EPOCH).expect("digest");
@@ -275,6 +295,7 @@ async fn a_key_with_no_account_cannot_open_a_pending_proposal() {
         amount: 400.0,
         maturity_epochs: 30,
         arb: None,
+        offline: None,
     };
     let nonce = next_nonce();
     let digest = tx_digest(DEV_CHAIN_ID, &tx, &nonce, TEST_NOT_AFTER_EPOCH).expect("digest");

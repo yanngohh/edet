@@ -77,6 +77,7 @@ fn pay_legs(c: &mut Chain, seed_member: MemberId, buyer: MemberId) {
             amount: owed,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[key(seed_member as usize), key(buyer as usize)],
     );
@@ -108,7 +109,14 @@ fn cure(c: &mut Chain, cid: ContractId, amount: f64) {
             .next()
             .expect("a member holding enough negative debt to buy the cure");
     c.ok(
-        Tx::Sale { seller: Party::Member(debtor), buyer: Party::Member(holder), amount, maturity_epochs: 0, arb: None },
+        Tx::Sale {
+            seller: Party::Member(debtor),
+            buyer: Party::Member(holder),
+            amount,
+            maturity_epochs: 0,
+            arb: None,
+            offline: None,
+        },
         &[key(debtor as usize), key(holder as usize)],
     );
 }
@@ -268,6 +276,7 @@ fn a_seed_members_loss_is_netted_once_per_default() {
             amount: 1500.0,
             maturity_epochs: between,
             arb: None,
+            offline: None,
         },
         &[key(f as usize), key(u as usize)],
     );
@@ -283,6 +292,7 @@ fn a_seed_members_loss_is_netted_once_per_default() {
             amount: 1000.0,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[key(u as usize), key(h as usize)],
     );
@@ -842,6 +852,7 @@ fn netting_a_subrogated_claim_repays_the_same_seed_member() {
             amount: 100.0,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[key(2), key(1)],
     );
@@ -937,7 +948,7 @@ fn a_shrunk_hold_never_claims_more_seed_than_its_arcs_deliver() {
         cure(&mut c, cid, amount);
 
         let ct = &c.st.contracts[&cid];
-        let mut arcs: std::collections::BTreeMap<(usize, usize), u64> = Default::default();
+        let mut arcs = edet_kernel::flow::Edges::new();
         for &(k, a) in &ct.held.edges {
             *arcs.entry(k).or_insert(0) += a;
         }
@@ -1195,7 +1206,14 @@ fn a_seed_is_held_only_to_the_cover_horizon_from_acceptance() {
     let h = c.st.params.cover_horizon_epochs();
     let cid = c.st.next_contract;
     c.ok(
-        Tx::Sale { seller: Party::Member(cr), buyer: Party::Member(d), amount: 500.0, maturity_epochs: h, arb: None },
+        Tx::Sale {
+            seller: Party::Member(cr),
+            buyer: Party::Member(d),
+            amount: 500.0,
+            maturity_epochs: h,
+            arb: None,
+            offline: None,
+        },
         &[key(d as usize), key(cr as usize)],
     );
     assert!(c.st.contracts[&cid].covered, "within the horizon, covered");
@@ -1213,6 +1231,7 @@ fn a_seed_is_held_only_to_the_cover_horizon_from_acceptance() {
             amount: 10.0,
             maturity_epochs: h + 1,
             arb: None,
+            offline: None,
         },
         &[key(d as usize), key(cr as usize)],
     );
@@ -1259,12 +1278,13 @@ mod final_review_panel {
                     window_epochs: 90,
                     award_cap: 300.0,
                 }),
+                offline: None,
             },
             &[key(d as usize), key(cr as usize)],
         );
         assert!(c.st.contracts[&cid].covered);
         c.default_on(cid);
-        let row = c.st.contracts[&cid].clone();
+        let row = (*c.st.contracts[&cid]).clone();
         assert_eq!(row.creditor, u, "the row is the seed member's claim now");
         let terms = row.arb.expect("the panel survives the change of creditor");
         assert_eq!((terms.debtor, terms.creditor, terms.amount), (d, cr, State::to_minor(300.0)));
@@ -1373,6 +1393,7 @@ fn a_seed_members_own_key_cannot_ride_the_float() {
                 amount: 100_000.0,
                 maturity_epochs: 300,
                 arb: None,
+                offline: None,
             },
             &[key(h as usize), key(b as usize)],
         );
@@ -1573,6 +1594,7 @@ fn sell(c: &mut Chain, seller: MemberId, buyer: MemberId, amount: f64, term: u64
             amount,
             maturity_epochs: term,
             arb: None,
+            offline: None,
         },
         &[key(seller as usize), key(buyer as usize)],
     );
@@ -1688,6 +1710,7 @@ fn an_inviter_cannot_draw_its_capacity_every_term_through_a_diverted_cure() {
                 amount: 500.0,
                 maturity_epochs: MATURITY,
                 arb: None,
+                offline: None,
             },
             &[nk, key(i as usize)],
         );
@@ -1723,6 +1746,7 @@ fn an_inviter_cannot_draw_its_capacity_every_term_through_a_diverted_cure() {
                 amount: State::from_minor(got),
                 maturity_epochs: 0,
                 arb: None,
+                offline: None,
             },
             &[nk, key(holder as usize)],
         );
@@ -1849,6 +1873,7 @@ fn a_pooled_default_lands_on_the_seed_its_booking_drew_whatever_reroutes_the_poo
                     amount: 100.0,
                     maturity_epochs: 0,
                     arb: None,
+                    offline: None,
                 },
                 &[key(a as usize), key(y as usize)],
             );

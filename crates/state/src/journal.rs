@@ -37,6 +37,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::{Deref, DerefMut};
 
+use edet_chunked::ChunkMap;
+
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// Where `Keys` collapses to `All`.
@@ -118,7 +120,7 @@ pub type IndexDrain<K> = Option<(Dirty<K>, u64, u64)>;
 /// and marks itself wholly dirty for every mutation it cannot.
 #[derive(Debug)]
 pub struct Journal<K: Ord, V, const BEFORE: bool = false> {
-    map: BTreeMap<K, V>,
+    map: ChunkMap<K, V>,
     dirty: Dirty<K>,
     delta: Delta<K, V>,
     token: u64,
@@ -127,7 +129,7 @@ pub struct Journal<K: Ord, V, const BEFORE: bool = false> {
 
 impl<K: Ord, V, const B: bool> Default for Journal<K, V, B> {
     fn default() -> Self {
-        Journal { map: BTreeMap::new(), dirty: Dirty::Clean, delta: Delta::Clean, token: 0, index: None }
+        Journal { map: ChunkMap::new(), dirty: Dirty::Clean, delta: Delta::Clean, token: 0, index: None }
     }
 }
 
@@ -169,19 +171,27 @@ impl<K: Ord + Serialize, V: Serialize, const B: bool> Serialize for Journal<K, V
 /// Deserialised as `All`, which is the only honest reading: a state read
 /// back from a snapshot arrives with no history, and the cache that meets
 /// it is cold.
-impl<'de, K: Ord + Deserialize<'de>, V: Deserialize<'de>, const B: bool> Deserialize<'de> for Journal<K, V, B> {
+impl<'de, K: Ord + Clone + Deserialize<'de>, V: Clone + Deserialize<'de>, const B: bool> Deserialize<'de>
+    for Journal<K, V, B>
+{
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        Ok(Journal { map: BTreeMap::deserialize(d)?, dirty: Dirty::All, delta: Delta::All, token: 0, index: None })
+        Ok(Journal { map: ChunkMap::deserialize(d)?, dirty: Dirty::All, delta: Delta::All, token: 0, index: None })
     }
 }
 
-impl<K: Ord, V, const B: bool> From<BTreeMap<K, V>> for Journal<K, V, B> {
+impl<K: Ord + Clone, V: Clone, const B: bool> From<BTreeMap<K, V>> for Journal<K, V, B> {
     fn from(map: BTreeMap<K, V>) -> Self {
+        Journal { map: map.into(), dirty: Dirty::All, delta: Delta::All, token: 0, index: None }
+    }
+}
+
+impl<K: Ord, V, const B: bool> From<ChunkMap<K, V>> for Journal<K, V, B> {
+    fn from(map: ChunkMap<K, V>) -> Self {
         Journal { map, dirty: Dirty::All, delta: Delta::All, token: 0, index: None }
     }
 }
 
-impl<K: Ord, V, const B: bool> FromIterator<(K, V)> for Journal<K, V, B> {
+impl<K: Ord + Clone, V: Clone, const B: bool> FromIterator<(K, V)> for Journal<K, V, B> {
     fn from_iter<I: IntoIterator<Item = (K, V)>>(iter: I) -> Self {
         Journal { map: iter.into_iter().collect(), dirty: Dirty::All, delta: Delta::All, token: 0, index: None }
     }
@@ -191,8 +201,8 @@ impl<K: Ord, V, const B: bool> FromIterator<(K, V)> for Journal<K, V, B> {
 /// indexing, and the coercion that lets `&state.edges` stand where a
 /// `&flow::Edges` is expected.
 impl<K: Ord, V, const B: bool> Deref for Journal<K, V, B> {
-    type Target = BTreeMap<K, V>;
-    fn deref(&self) -> &BTreeMap<K, V> {
+    type Target = ChunkMap<K, V>;
+    fn deref(&self) -> &ChunkMap<K, V> {
         &self.map
     }
 }
@@ -200,8 +210,8 @@ impl<K: Ord, V, const B: bool> Deref for Journal<K, V, B> {
 /// **The guarantee.** Any `&mut` to the map that is not one of the methods
 /// below arrives through here, and marks everything — so a mutation this
 /// type cannot attribute can only ever cost a rebuild, never a stale leaf.
-impl<K: Ord, V, const B: bool> DerefMut for Journal<K, V, B> {
-    fn deref_mut(&mut self) -> &mut BTreeMap<K, V> {
+impl<K: Ord + Clone, V: Clone, const B: bool> DerefMut for Journal<K, V, B> {
+    fn deref_mut(&mut self) -> &mut ChunkMap<K, V> {
         self.mark_all();
         &mut self.map
     }
@@ -209,15 +219,15 @@ impl<K: Ord, V, const B: bool> DerefMut for Journal<K, V, B> {
 
 impl<'a, K: Ord, V, const B: bool> IntoIterator for &'a Journal<K, V, B> {
     type Item = (&'a K, &'a V);
-    type IntoIter = std::collections::btree_map::Iter<'a, K, V>;
+    type IntoIter = edet_chunked::Iter<'a, K, V>;
     fn into_iter(self) -> Self::IntoIter {
         self.map.iter()
     }
 }
 
-impl<K: Ord, V, const B: bool> IntoIterator for Journal<K, V, B> {
+impl<K: Ord + Clone, V: Clone, const B: bool> IntoIterator for Journal<K, V, B> {
     type Item = (K, V);
-    type IntoIter = std::collections::btree_map::IntoIter<K, V>;
+    type IntoIter = std::vec::IntoIter<(K, V)>;
     fn into_iter(self) -> Self::IntoIter {
         self.map.into_iter()
     }
@@ -253,7 +263,7 @@ impl<K: Ord + Clone, V: Clone, const B: bool> Journal<K, V, B> {
     /// Marks unconditionally, for the reason `get_mut` does: the entry may
     /// be inserted, replaced or merely read, and only the first two need the
     /// mark. Over-marking is one leaf recomputed.
-    pub fn entry(&mut self, key: K) -> std::collections::btree_map::Entry<'_, K, V> {
+    pub fn entry(&mut self, key: K) -> edet_chunked::Entry<'_, K, V> {
         self.mark(key.clone());
         self.map.entry(key)
     }
@@ -338,12 +348,12 @@ impl<K: Ord, V> Journal<K, V, false> {
     /// [`Journal::touch`] calls covering exactly those keys. Anywhere else,
     /// take `&mut` and let `DerefMut` mark the map. Absent from a `BEFORE`
     /// journal, whose image of a row must be taken before the write lands.
-    pub fn raw_mut(&mut self) -> &mut BTreeMap<K, V> {
+    pub fn raw_mut(&mut self) -> &mut ChunkMap<K, V> {
         &mut self.map
     }
 }
 
-impl<K: Ord, V, const B: bool> Journal<K, V, B> {
+impl<K: Ord + Clone, V: Clone, const B: bool> Journal<K, V, B> {
     fn mark_all(&mut self) {
         self.dirty = Dirty::All;
         self.delta = Delta::All;
@@ -354,12 +364,12 @@ impl<K: Ord, V, const B: bool> Journal<K, V, B> {
 
     /// Iterate every value mutably — attributable to no key, so everything
     /// is marked.
-    pub fn values_mut(&mut self) -> std::collections::btree_map::ValuesMut<'_, K, V> {
+    pub fn values_mut(&mut self) -> edet_chunked::ValuesMut<'_, K, V> {
         self.mark_all();
         self.map.values_mut()
     }
 
-    pub fn iter_mut(&mut self) -> std::collections::btree_map::IterMut<'_, K, V> {
+    pub fn iter_mut(&mut self) -> edet_chunked::IterMut<'_, K, V> {
         self.mark_all();
         self.map.iter_mut()
     }
@@ -367,6 +377,17 @@ impl<K: Ord, V, const B: bool> Journal<K, V, B> {
     pub fn retain<F: FnMut(&K, &mut V) -> bool>(&mut self, f: F) {
         self.mark_all();
         self.map.retain(f);
+    }
+
+    /// Write `write` into every row `wants` names: attributable to no key
+    /// before the pass, so everything is marked, as `values_mut` marks it.
+    /// What it spares is the copy: a chunk with no row to write goes on being
+    /// shared with every copy of the ledger that holds it
+    /// (`ChunkMap::update_where`), where `values_mut` takes every chunk to
+    /// write.
+    pub fn update_where(&mut self, wants: impl FnMut(&K, &V) -> bool, write: impl FnMut(&K, &mut V)) {
+        self.mark_all();
+        self.map.update_where(wants, write);
     }
 
     pub fn clear(&mut self) {
@@ -437,7 +458,7 @@ mod tests {
             ("retain", |j| j.retain(|k, _| *k > 0)),
             ("clear", |j| j.clear()),
             ("deref_mut", |j| {
-                let m: &mut BTreeMap<u64, u64> = j;
+                let m: &mut ChunkMap<u64, u64> = j;
                 m.insert(99, 99);
             }),
         ];
@@ -613,14 +634,14 @@ impl From<BTreeMap<(usize, usize), u64>> for Stakes {
 }
 
 impl Deref for Stakes {
-    type Target = BTreeMap<(usize, usize), u64>;
-    fn deref(&self) -> &BTreeMap<(usize, usize), u64> {
+    type Target = ChunkMap<(usize, usize), u64>;
+    fn deref(&self) -> &ChunkMap<(usize, usize), u64> {
         &self.journal
     }
 }
 
 impl DerefMut for Stakes {
-    fn deref_mut(&mut self) -> &mut BTreeMap<(usize, usize), u64> {
+    fn deref_mut(&mut self) -> &mut ChunkMap<(usize, usize), u64> {
         self.fresh = false;
         &mut self.journal
     }
@@ -628,7 +649,7 @@ impl DerefMut for Stakes {
 
 impl<'a> IntoIterator for &'a Stakes {
     type Item = (&'a (usize, usize), &'a u64);
-    type IntoIter = std::collections::btree_map::Iter<'a, (usize, usize), u64>;
+    type IntoIter = edet_chunked::Iter<'a, (usize, usize), u64>;
     fn into_iter(self) -> Self::IntoIter {
         self.journal.iter()
     }
@@ -665,7 +686,7 @@ impl Stakes {
 
     /// The stake at `key`, to be written whole: what is below it goes, since
     /// the entry may set any value.
-    pub fn entry(&mut self, key: (usize, usize)) -> std::collections::btree_map::Entry<'_, (usize, usize), u64> {
+    pub fn entry(&mut self, key: (usize, usize)) -> edet_chunked::Entry<'_, (usize, usize), u64> {
         self.back(&key);
         self.parts.remove(&key);
         self.journal.entry(key)
@@ -675,7 +696,7 @@ impl Stakes {
     /// index takes before the write, as the journal's `touch` must cover it.
     /// Only a RAISE comes this way (`State::record_stake`), to a whole number
     /// of minor units, so what was below the old stake goes with it.
-    pub fn raw_mut_at(&mut self, key: &(usize, usize)) -> &mut BTreeMap<(usize, usize), u64> {
+    pub fn raw_mut_at(&mut self, key: &(usize, usize)) -> &mut ChunkMap<(usize, usize), u64> {
         self.back(key);
         self.parts.remove(key);
         self.journal.touch(key);
@@ -687,7 +708,7 @@ impl Stakes {
     /// journal records it whole; the index still covers what is left, so it
     /// stays fresh and the boundary does not rebuild it (0.7 s at a million
     /// accounts, measured).
-    pub fn shrink_mut(&mut self) -> (&mut BTreeMap<(usize, usize), u64>, &mut edet_kernel::flow::Remainders) {
+    pub fn shrink_mut(&mut self) -> (&mut ChunkMap<(usize, usize), u64>, &mut edet_kernel::flow::Remainders) {
         (&mut self.journal, &mut self.parts)
     }
 
@@ -775,12 +796,10 @@ impl Stakes {
         !self.fresh || self.entries > 2 * self.journal.len() + 1024
     }
 
-    /// Rebuild the index from the edges: exact, and fresh.
+    /// Rebuild the index from the edges: exact, and fresh, from the pairs
+    /// sorted by debtor (`flow::backers_of`).
     pub fn reindex(&mut self) {
-        self.backers = Default::default();
-        for &(c, d) in self.journal.keys() {
-            self.backers.entry(d).or_default().push(c);
-        }
+        self.backers = edet_kernel::flow::backers_of(self.journal.keys());
         self.entries = self.journal.len();
         self.fresh = true;
     }
@@ -802,6 +821,10 @@ impl Stakes {
     }
 }
 
+/// **A row of the book, shared between copies of the ledger until one
+/// writes it** (`crate::shared`).
+pub type BookRow = crate::shared::Shared<crate::types::Contract>;
+
 /// The contract book: the contracts journal, the rows each member owes, and
 /// the rows that carry an arbitration panel.
 ///
@@ -814,8 +837,8 @@ impl Stakes {
 /// exact, and the driver holds that after every transition (`index_covers`).
 #[derive(Debug)]
 pub struct Book {
-    journal: Journal<crate::types::ContractId, crate::types::Contract, true>,
-    owes: BTreeMap<crate::types::MemberId, BTreeSet<crate::types::ContractId>>,
+    journal: Journal<crate::types::ContractId, BookRow, true>,
+    owes: ChunkMap<crate::types::MemberId, BTreeSet<crate::types::ContractId>>,
     /// Rows written with a panel: a panel is fixed when its row is booked and
     /// never added after, so this moves only with the rows themselves.
     panels: BTreeSet<crate::types::ContractId>,
@@ -839,7 +862,7 @@ impl Default for Book {
     fn default() -> Self {
         Book {
             journal: Journal::default(),
-            owes: BTreeMap::new(),
+            owes: ChunkMap::new(),
             panels: BTreeSet::new(),
             guarantors: BTreeSet::new(),
             community: BTreeSet::new(),
@@ -872,7 +895,7 @@ impl<'de> Deserialize<'de> for Book {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         Ok(Book {
             journal: Journal::deserialize(d)?,
-            owes: BTreeMap::new(),
+            owes: ChunkMap::new(),
             panels: BTreeSet::new(),
             guarantors: BTreeSet::new(),
             community: BTreeSet::new(),
@@ -882,7 +905,7 @@ impl<'de> Deserialize<'de> for Book {
 }
 
 impl Deref for Book {
-    type Target = BTreeMap<crate::types::ContractId, crate::types::Contract>;
+    type Target = ChunkMap<crate::types::ContractId, BookRow>;
     fn deref(&self) -> &Self::Target {
         &self.journal
     }
@@ -896,19 +919,15 @@ impl DerefMut for Book {
 }
 
 impl<'a> IntoIterator for &'a Book {
-    type Item = (&'a crate::types::ContractId, &'a crate::types::Contract);
-    type IntoIter = std::collections::btree_map::Iter<'a, crate::types::ContractId, crate::types::Contract>;
+    type Item = (&'a crate::types::ContractId, &'a BookRow);
+    type IntoIter = edet_chunked::Iter<'a, crate::types::ContractId, BookRow>;
     fn into_iter(self) -> Self::IntoIter {
         self.journal.iter()
     }
 }
 
 impl Book {
-    pub fn insert(
-        &mut self,
-        key: crate::types::ContractId,
-        value: crate::types::Contract,
-    ) -> Option<crate::types::Contract> {
+    pub fn insert(&mut self, key: crate::types::ContractId, value: crate::types::Contract) -> Option<BookRow> {
         let debtor = value.debtor;
         if value.arb.is_some() {
             self.panels.insert(key);
@@ -923,7 +942,7 @@ impl Book {
         if owed_to_the_community(&value) {
             self.community.insert(key);
         }
-        let old = self.journal.insert(key, value);
+        let old = self.journal.insert(key, value.into());
         if let Some(o) = old.as_ref().filter(|o| o.debtor != debtor) {
             if let Some(rows) = self.owes.get_mut(&o.debtor) {
                 rows.remove(&key);
@@ -933,7 +952,7 @@ impl Book {
         old
     }
 
-    pub fn remove(&mut self, key: &crate::types::ContractId) -> Option<crate::types::Contract> {
+    pub fn remove(&mut self, key: &crate::types::ContractId) -> Option<BookRow> {
         self.panels.remove(key);
         self.guarantors.remove(key);
         self.community.remove(key);
@@ -947,7 +966,7 @@ impl Book {
     }
 
     pub fn get_mut(&mut self, key: &crate::types::ContractId) -> Option<&mut crate::types::Contract> {
-        self.journal.get_mut(key)
+        self.journal.get_mut(key).map(|c| &mut **c)
     }
 
     /// Name `guarantor` on the booked row `key`: the one door through which a
@@ -961,15 +980,15 @@ impl Book {
 
     /// Every row, mutably: a pass that could move a debtor, so the index
     /// goes stale until the next block rebuilds it.
-    pub fn values_mut(
-        &mut self,
-    ) -> std::collections::btree_map::ValuesMut<'_, crate::types::ContractId, crate::types::Contract> {
+    pub fn values_mut(&mut self) -> edet_chunked::ValuesMut<'_, crate::types::ContractId, BookRow> {
         self.fresh = false;
         self.journal.values_mut()
     }
 
-    /// Drop the rows `f` refuses, and their entries with them.
-    pub fn retain<F: FnMut(&crate::types::ContractId, &mut crate::types::Contract) -> bool>(&mut self, mut f: F) {
+    /// Drop the rows `f` refuses, and their entries with them. `f` reads each
+    /// row and writes none, so a row another copy of the ledger holds stays
+    /// shared (`crate::shared`).
+    pub fn retain<F: FnMut(&crate::types::ContractId, &crate::types::Contract) -> bool>(&mut self, mut f: F) {
         let (owes, panels, guarantors, community) =
             (&mut self.owes, &mut self.panels, &mut self.guarantors, &mut self.community);
         self.journal.retain(|k, v| {
@@ -998,7 +1017,7 @@ impl Book {
         self.journal.dirty()
     }
 
-    pub fn take_delta(&mut self) -> Drained<crate::types::ContractId, crate::types::Contract> {
+    pub fn take_delta(&mut self) -> Drained<crate::types::ContractId, BookRow> {
         self.journal.take_delta()
     }
 
@@ -1037,12 +1056,14 @@ impl Book {
 
     /// Rebuild the index from the rows: exact, and fresh.
     pub fn reindex(&mut self) {
-        self.owes = BTreeMap::new();
         self.panels = BTreeSet::new();
         self.guarantors = BTreeSet::new();
         self.community = BTreeSet::new();
+        // The rows each member owes, built from pairs sorted by debtor, as the
+        // backers index is (`flow::backers_of`).
+        let mut owed: Vec<(crate::types::MemberId, crate::types::ContractId)> = Vec::with_capacity(self.journal.len());
         for (&id, c) in self.journal.iter() {
-            self.owes.entry(c.debtor).or_default().insert(id);
+            owed.push((c.debtor, id));
             if c.arb.is_some() {
                 self.panels.insert(id);
             }
@@ -1053,6 +1074,17 @@ impl Book {
                 self.community.insert(id);
             }
         }
+        owed.sort_unstable();
+        let mut runs: Vec<(crate::types::MemberId, BTreeSet<crate::types::ContractId>)> = Vec::new();
+        for (debtor, id) in owed {
+            match runs.last_mut() {
+                Some((last, ids)) if *last == debtor => {
+                    ids.insert(id);
+                }
+                _ => runs.push((debtor, BTreeSet::from([id]))),
+            }
+        }
+        self.owes = runs.into_iter().collect();
         self.fresh = true;
     }
 

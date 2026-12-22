@@ -26,6 +26,7 @@ mod misc;
 mod run;
 mod screen;
 mod snapshot;
+mod status;
 mod streams;
 mod sync;
 mod undecided;
@@ -172,6 +173,7 @@ fn forged_block(height: u64) -> Block {
                 amount: 40.0,
                 maturity_epochs: 30,
                 arb: None,
+                offline: None,
             },
             nonce: crate::block::counter_nonce(height),
             not_after_epoch: 30,

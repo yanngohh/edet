@@ -345,7 +345,8 @@ impl<E: Entropy> Fuzz<E> {
             | Tx::SetConsensusKey { member, .. }
             | Tx::Exit { member }
             | Tx::DeclareSeed { member, .. }
-            | Tx::Assent { member, .. } => vec![self.of(*member)],
+            | Tx::Assent { member, .. }
+            | Tx::Stay { member } => vec![self.of(*member)],
             // The guardians, and the keys it parks: the new device signs.
             Tx::RotateRequest { member, new_keys } => st
                 .members

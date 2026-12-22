@@ -18,21 +18,26 @@ use super::streams::PendingValue;
 // landed, so a failure to write it can never affect agreement itself.
 // ---------------------------------------------------------------------------
 
-/// What one node currently knows about its own committed state — the same
-/// two facts `serve::views`'s `/network` endpoint exposes for the dev-mode
-/// HTTP cluster, mirrored here for the embedded engine (which has no HTTP
-/// server of its own).
+/// What one node currently knows about its own committed state — the
+/// height and the state hash `serve::views`'s `/network` endpoint also
+/// serves, and the chain they are of — mirrored here for a node with no
+/// client port and for a reader on the host. The desktop client's Node
+/// screen reads it (`src-tauri/src/node_host.rs`): the file's modification
+/// time is when this node last committed, by the host's clock, and the chain
+/// id is what lets that screen compare this height with the heights the
+/// wallet reads for the network it signs for, and with no other.
 #[derive(Serialize)]
-struct EngineStatus {
+struct EngineStatus<'a> {
     height: u64,
     state_hash: String,
+    chain_id: &'a str,
 }
 
 /// Best-effort, atomic (write-temp-then-rename) status write after a commit.
 /// Never propagates an error — this is an observability side channel, not
 /// something the consensus loop should ever fail over.
-pub(super) fn write_status(path: &std::path::Path, height: u64, state_hash: [u8; 32]) {
-    let status = EngineStatus { height, state_hash: state_hash.iter().map(|b| format!("{b:02x}")).collect() };
+pub(super) fn write_status(path: &std::path::Path, height: u64, state_hash: [u8; 32], chain_id: &str) {
+    let status = EngineStatus { height, state_hash: state_hash.iter().map(|b| format!("{b:02x}")).collect(), chain_id };
     let Ok(json) = serde_json::to_vec_pretty(&status) else { return };
     let tmp = path.with_extension("json.tmp");
     if std::fs::write(&tmp, json).is_ok() {

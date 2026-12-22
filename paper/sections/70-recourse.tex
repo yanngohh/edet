@@ -110,7 +110,9 @@ a race won by whoever signs first. The award is paid as a purchase is, the selle
 one row booked before anything is paid. It is bounded by the median, the agreed ceiling and the
 original amount. It is available in \emph{any} state of the original obligation, settled
 included, and after substitution: its terms record the original parties and amount, so the
-award is never against a seed member who was never asked.
+award is never against a seed member who was never asked. \textbf{A purchase made with no node
+answering names no panel} (\S\ref{sec:count}), so its buyer has no arbitration remedy on it: a
+buyer who wants one buys with a node answering.
 
 \begin{property}[Median capture resistance]
 \label{prop:median}
@@ -131,7 +133,7 @@ block the award by silence.
 \label{prop:additive}
 An award is minted at most once per purchase, never exceeds the original amount or the
 agreed ceiling, and is covered no further than the seller's residual capacity, read as any
-cover is and only for a seller who may originate. A seller and a buyer in collusion with
+cover is, and only for a seller who may originate. A seller and a buyer in collusion with
 their panel therefore take no more than the seller buying from the buyer on cover would:
 the seller's own cut. What capacity does not cover is \textbf{uncovered}, worth exactly what
 any IOU is worth; it costs the loser their \emph{write} channel, since an operation bond is

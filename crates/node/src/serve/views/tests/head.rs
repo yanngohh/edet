@@ -227,6 +227,7 @@ fn contracts_paid_counts_debts_that_came_good_and_not_records() {
                 amount,
                 maturity_epochs: 30,
                 arb: None,
+                offline: None,
             },
             [id; 32],
             30,
@@ -278,6 +279,7 @@ fn contracts_cured_counts_the_paid_that_fell_due_unpaid_first() {
                 amount: 20.0,
                 maturity_epochs: 30,
                 arb: None,
+                offline: None,
             },
             [id; 32],
             30,
@@ -357,6 +359,7 @@ fn a_default_across_two_arcs(paid_at_once: bool) -> [edet_state::State; 2] {
         amount,
         maturity_epochs,
         arb: None,
+        offline: None,
     };
     if paid_at_once {
         for u in [0u8, 1] {
@@ -586,6 +589,7 @@ fn a_sealed_chains_network_aggregates_do_not_unseal_a_covered_amount() {
                     amount,
                     maturity_epochs: 30,
                     arb: None,
+                    offline: None,
                 },
                 [3 + i as u8; 32],
                 30,
@@ -666,6 +670,7 @@ fn a_sealed_ratio_reads_one_exactly_when_the_ceiling_binds() {
                 amount,
                 maturity_epochs: 30,
                 arb: None,
+                offline: None,
             },
             [9u8; 32],
             30,
@@ -719,6 +724,7 @@ fn the_covered_total_leaves_out_the_holds_a_paid_leg_lifted() {
         amount,
         maturity_epochs: 30,
         arb: None,
+        offline: None,
     };
     let cfg = solo_cfg();
     let read = |st: &edet_state::State, seal: f64| {
@@ -803,6 +809,7 @@ fn the_seat_rows_are_counted_in_the_seat_unit() {
                 amount: 1.0,
                 maturity_epochs: 30,
                 arb: None,
+                offline: None,
             },
             &[k, member_key(0)],
         )
@@ -874,14 +881,13 @@ fn the_network_serves_the_live_roll_and_the_reserve_sealed() {
 fn the_unlisted_peer_count_reaches_a_validator_alone() {
     let (core, _c) = visibility_fixture();
     let cfg = solo_cfg();
-    let set = core.replica.live_validator_set();
     let mut base = core.read_base();
     base.unlisted_peers = 3;
     for viewer in [None, Some(0), Some(2)] {
-        let v = network_on(&base, &set, &cfg, viewer);
+        let v = network_on(&base, &cfg, viewer);
         assert!(v.get("unlisted_peers").is_none(), "{viewer:?} is served the count: {v}");
     }
-    let v = network_on(&base, &set, &cfg, Some(3));
+    let v = network_on(&base, &cfg, Some(3));
     assert_eq!(v["unlisted_peers"].as_u64(), Some(3), "a validator is served it: {v}");
     assert!(network(&core, &cfg, Some(3))["unlisted_peers"].is_u64(), "the in-process read serves it too");
 }

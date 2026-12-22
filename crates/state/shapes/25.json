@@ -1,0 +1,1308 @@
+{
+  "ArbTerms": {
+    "STRUCT": [
+      {
+        "arbiters": {
+          "SEQ": "U64"
+        }
+      },
+      {
+        "quorum": "U32"
+      },
+      {
+        "window_epochs": "U64"
+      },
+      {
+        "award_cap": "U64"
+      },
+      {
+        "debtor": "U64"
+      },
+      {
+        "creditor": "U64"
+      },
+      {
+        "amount": "U64"
+      }
+    ]
+  },
+  "Contract": {
+    "STRUCT": [
+      {
+        "id": "U64"
+      },
+      {
+        "debtor": "U64"
+      },
+      {
+        "creditor": "U64"
+      },
+      {
+        "outstanding": "U64"
+      },
+      {
+        "original": "U64"
+      },
+      {
+        "maturity_epoch": "U64"
+      },
+      {
+        "status": {
+          "TYPENAME": "ContractStatus"
+        }
+      },
+      {
+        "created_epoch": "U64"
+      },
+      {
+        "accepted_epoch": "U64"
+      },
+      {
+        "owed": {
+          "TYPENAME": "Owed"
+        }
+      },
+      {
+        "covered": "BOOL"
+      },
+      {
+        "uncovered": "U64"
+      },
+      {
+        "held": {
+          "TYPENAME": "Held"
+        }
+      },
+      {
+        "pooled": "U64"
+      },
+      {
+        "sources": {
+          "SEQ": {
+            "TUPLEARRAY": {
+              "CONTENT": "U64",
+              "SIZE": 2
+            }
+          }
+        }
+      },
+      {
+        "guarantor": {
+          "OPTION": "U64"
+        }
+      },
+      {
+        "arb": {
+          "OPTION": {
+            "TYPENAME": "ArbTerms"
+          }
+        }
+      },
+      {
+        "arb_attestations": {
+          "MAP": {
+            "KEY": "U64",
+            "VALUE": "U64"
+          }
+        }
+      },
+      {
+        "arb_awarded": "BOOL"
+      },
+      {
+        "arb_award": "U64"
+      },
+      {
+        "lent": "U64"
+      },
+      {
+        "send": {
+          "OPTION": {
+            "TYPENAME": "SendRecord"
+          }
+        }
+      }
+    ]
+  },
+  "ContractStatus": {
+    "ENUM": {
+      "0": {
+        "Active": "UNIT"
+      },
+      "1": {
+        "Settled": "UNIT"
+      },
+      "2": {
+        "Expired": "UNIT"
+      },
+      "3": {
+        "Cured": "UNIT"
+      }
+    }
+  },
+  "Corridor": {
+    "STRUCT": [
+      {
+        "row": "U64"
+      },
+      {
+        "status": {
+          "TYPENAME": "CorridorStatus"
+        }
+      },
+      {
+        "partner_set": {
+          "SEQ": {
+            "TUPLE": [
+              {
+                "TUPLEARRAY": {
+                  "CONTENT": "U8",
+                  "SIZE": 32
+                }
+              },
+              "U64"
+            ]
+          }
+        }
+      },
+      {
+        "partner_height": "U64"
+      },
+      {
+        "recorded_epoch": "U64"
+      },
+      {
+        "rate_ppb": "U64"
+      },
+      {
+        "partner_unit": "U64"
+      },
+      {
+        "unit_height": "U64"
+      },
+      {
+        "rate_cooldown_until": "U64"
+      },
+      {
+        "forwarding": "BOOL"
+      },
+      {
+        "next_send": "U64"
+      },
+      {
+        "in_flight": {
+          "MAP": {
+            "KEY": "U64",
+            "VALUE": "U64"
+          }
+        }
+      },
+      {
+        "waiting": {
+          "MAP": {
+            "KEY": "U64",
+            "VALUE": {
+              "SEQ": "U64"
+            }
+          }
+        }
+      },
+      {
+        "next_mirror": "U64"
+      },
+      {
+        "refused": {
+          "SEQ": "U64"
+        }
+      },
+      {
+        "entered": {
+          "SEQ": {
+            "TUPLEARRAY": {
+              "CONTENT": "U64",
+              "SIZE": 2
+            }
+          }
+        }
+      },
+      {
+        "handled": {
+          "MAP": {
+            "KEY": "U64",
+            "VALUE": {
+              "TYPENAME": "Handled"
+            }
+          }
+        }
+      },
+      {
+        "mirrored": {
+          "SEQ": {
+            "TUPLEARRAY": {
+              "CONTENT": "U64",
+              "SIZE": 3
+            }
+          }
+        }
+      },
+      {
+        "forwards": {
+          "MAP": {
+            "KEY": "U64",
+            "VALUE": {
+              "TYPENAME": "Forward"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "CorridorStatus": {
+    "ENUM": {
+      "0": {
+        "Open": "UNIT"
+      },
+      "1": {
+        "Closed": "UNIT"
+      }
+    }
+  },
+  "Count": {
+    "STRUCT": [
+      {
+        "settled": "U64"
+      },
+      {
+        "stretches": {
+          "MAP": {
+            "KEY": "U64",
+            "VALUE": {
+              "TYPENAME": "Recorded"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "Forward": {
+    "STRUCT": [
+      {
+        "row": "U64"
+      },
+      {
+        "m": "U64"
+      }
+    ]
+  },
+  "GuardianConfig": {
+    "STRUCT": [
+      {
+        "guardians": {
+          "SEQ": "U64"
+        }
+      },
+      {
+        "threshold": "U32"
+      },
+      {
+        "veto_window_epochs": "U64"
+      }
+    ]
+  },
+  "Handled": {
+    "STRUCT": [
+      {
+        "epoch": "U64"
+      }
+    ]
+  },
+  "Held": {
+    "STRUCT": [
+      {
+        "edges": {
+          "SEQ": {
+            "TUPLE": [
+              {
+                "TUPLEARRAY": {
+                  "CONTENT": "U64",
+                  "SIZE": 2
+                }
+              },
+              "U64"
+            ]
+          }
+        }
+      },
+      {
+        "seed": {
+          "SEQ": {
+            "TUPLEARRAY": {
+              "CONTENT": "U64",
+              "SIZE": 2
+            }
+          }
+        }
+      }
+    ]
+  },
+  "LastRotation": {
+    "STRUCT": [
+      {
+        "opened_epoch": "U64"
+      },
+      {
+        "retired": {
+          "SEQ": {
+            "TUPLEARRAY": {
+              "CONTENT": "U8",
+              "SIZE": 32
+            }
+          }
+        }
+      }
+    ]
+  },
+  "Member": {
+    "STRUCT": [
+      {
+        "id": "U64"
+      },
+      {
+        "keys": {
+          "SEQ": {
+            "TUPLEARRAY": {
+              "CONTENT": "U8",
+              "SIZE": 32
+            }
+          }
+        }
+      },
+      {
+        "address": {
+          "OPTION": {
+            "TUPLEARRAY": {
+              "CONTENT": "U8",
+              "SIZE": 20
+            }
+          }
+        }
+      },
+      {
+        "retired_keys": {
+          "SEQ": {
+            "TUPLEARRAY": {
+              "CONTENT": "U8",
+              "SIZE": 32
+            }
+          }
+        }
+      },
+      {
+        "consensus_key": {
+          "OPTION": {
+            "TUPLEARRAY": {
+              "CONTENT": "U8",
+              "SIZE": 32
+            }
+          }
+        }
+      },
+      {
+        "status": {
+          "TYPENAME": "MemberStatus"
+        }
+      },
+      {
+        "joined_epoch": "U64"
+      },
+      {
+        "guardian": {
+          "OPTION": {
+            "TYPENAME": "GuardianConfig"
+          }
+        }
+      },
+      {
+        "pending_rotation": {
+          "OPTION": {
+            "TYPENAME": "PendingRotation"
+          }
+        }
+      },
+      {
+        "beneficiaries": {
+          "MAP": {
+            "KEY": "U64",
+            "VALUE": "F64"
+          }
+        }
+      },
+      {
+        "supporters_of": {
+          "SEQ": "U64"
+        }
+      },
+      {
+        "rep": {
+          "TYPENAME": "Reputation"
+        }
+      },
+      {
+        "pos": "U64"
+      },
+      {
+        "pos_parts": {
+          "SEQ": {
+            "TUPLEARRAY": {
+              "CONTENT": "U64",
+              "SIZE": 2
+            }
+          }
+        }
+      },
+      {
+        "debt_out": "U64"
+      },
+      {
+        "bonds": {
+          "MAP": {
+            "KEY": "U64",
+            "VALUE": "U64"
+          }
+        }
+      },
+      {
+        "bond_free_used": "U32"
+      },
+      {
+        "bond_saturated_epochs": "U64"
+      },
+      {
+        "bond_denied_this_epoch": "BOOL"
+      },
+      {
+        "seat": {
+          "OPTION": {
+            "TYPENAME": "Seat"
+          }
+        }
+      },
+      {
+        "seat_slot": "BOOL"
+      },
+      {
+        "drawn": {
+          "MAP": {
+            "KEY": "U64",
+            "VALUE": "U64"
+          }
+        }
+      },
+      {
+        "legs": {
+          "SEQ": {
+            "TUPLEARRAY": {
+              "CONTENT": "U64",
+              "SIZE": 2
+            }
+          }
+        }
+      },
+      {
+        "relieved": {
+          "MAP": {
+            "KEY": "U64",
+            "VALUE": "U64"
+          }
+        }
+      },
+      {
+        "levied": "U64"
+      },
+      {
+        "last_signed_epoch": "U64"
+      },
+      {
+        "sold": {
+          "TYPENAME": "Sold"
+        }
+      },
+      {
+        "corridor": {
+          "OPTION": "STR"
+        }
+      },
+      {
+        "count": {
+          "TYPENAME": "Count"
+        }
+      },
+      {
+        "suspended_at": {
+          "OPTION": "U64"
+        }
+      },
+      {
+        "exit_at": {
+          "OPTION": "U64"
+        }
+      },
+      {
+        "empty_since": {
+          "OPTION": "U64"
+        }
+      },
+      {
+        "last_rotation": {
+          "OPTION": {
+            "TYPENAME": "LastRotation"
+          }
+        }
+      }
+    ]
+  },
+  "MemberStatus": {
+    "ENUM": {
+      "0": {
+        "Active": "UNIT"
+      },
+      "1": {
+        "Suspended": "UNIT"
+      },
+      "2": {
+        "Exited": "UNIT"
+      }
+    }
+  },
+  "Owed": {
+    "ENUM": {
+      "0": {
+        "Purchase": "UNIT"
+      },
+      "1": {
+        "Creditor": "UNIT"
+      },
+      "2": {
+        "Community": "UNIT"
+      },
+      "3": {
+        "Paid": "UNIT"
+      },
+      "4": {
+        "Levy": "UNIT"
+      }
+    }
+  },
+  "ParamKey": {
+    "ENUM": {
+      "0": {
+        "RiskK": "UNIT"
+      },
+      "1": {
+        "SealAmounts": "UNIT"
+      },
+      "2": {
+        "BondFraction": "UNIT"
+      },
+      "3": {
+        "StakeDecay": "UNIT"
+      },
+      "4": {
+        "SeedRate": "UNIT"
+      },
+      "5": {
+        "CoverHorizon": "UNIT"
+      },
+      "6": {
+        "FadeTerms": "UNIT"
+      },
+      "7": {
+        "SeatFraction": "UNIT"
+      },
+      "8": {
+        "StakeFraction": "UNIT"
+      },
+      "9": {
+        "PassLife": "UNIT"
+      },
+      "10": {
+        "CoverWindow": "UNIT"
+      }
+    }
+  },
+  "Params": {
+    "STRUCT": [
+      {
+        "v_base": "F64"
+      },
+      {
+        "dust": "F64"
+      },
+      {
+        "risk_k": "F64"
+      },
+      {
+        "theta_adopt": "F64"
+      },
+      {
+        "theta_adopt_validator": "F64"
+      },
+      {
+        "seal_amounts": "F64"
+      },
+      {
+        "stake_decay": "F64"
+      },
+      {
+        "bond_fraction": "F64"
+      },
+      {
+        "seat_fraction": "F64"
+      },
+      {
+        "seed_rate": "F64"
+      },
+      {
+        "cover_horizon": "F64"
+      },
+      {
+        "bond_free_allowance": "U32"
+      },
+      {
+        "bond_release_epochs": "U64"
+      },
+      {
+        "bond_forfeit_epochs": "U64"
+      },
+      {
+        "min_maturity_epochs": "U64"
+      },
+      {
+        "fade_terms": "F64"
+      },
+      {
+        "lapse": "BOOL"
+      },
+      {
+        "stake_fraction": "F64"
+      },
+      {
+        "pass_life": "F64"
+      },
+      {
+        "cover_window": "F64"
+      },
+      {
+        "gov_cooldown_epochs": "U64"
+      },
+      {
+        "min_validators": "U64"
+      },
+      {
+        "last_amend_epoch": {
+          "MAP": {
+            "KEY": {
+              "TYPENAME": "ParamKey"
+            },
+            "VALUE": "U64"
+          }
+        }
+      },
+      {
+        "last_redenom_epoch": {
+          "OPTION": "U64"
+        }
+      }
+    ]
+  },
+  "PendingRotation": {
+    "STRUCT": [
+      {
+        "new_keys": {
+          "SEQ": {
+            "TUPLEARRAY": {
+              "CONTENT": "U8",
+              "SIZE": 32
+            }
+          }
+        }
+      },
+      {
+        "opened_epoch": "U64"
+      }
+    ]
+  },
+  "Proposal": {
+    "STRUCT": [
+      {
+        "id": "U64"
+      },
+      {
+        "kind": {
+          "TYPENAME": "ProposalKind"
+        }
+      },
+      {
+        "author": "U64"
+      },
+      {
+        "assents": {
+          "SEQ": "U64"
+        }
+      },
+      {
+        "enacted": "BOOL"
+      },
+      {
+        "opened_epoch": "U64"
+      },
+      {
+        "waits_from": {
+          "OPTION": "U64"
+        }
+      }
+    ]
+  },
+  "ProposalKind": {
+    "ENUM": {
+      "0": {
+        "ParamChange": {
+          "STRUCT": [
+            {
+              "key": {
+                "TYPENAME": "ParamKey"
+              }
+            },
+            {
+              "value": "F64"
+            }
+          ]
+        }
+      },
+      "1": {
+        "Redenominate": {
+          "STRUCT": [
+            {
+              "num": "U64"
+            },
+            {
+              "den": "U64"
+            }
+          ]
+        }
+      },
+      "2": {
+        "Suspend": {
+          "STRUCT": [
+            {
+              "member": "U64"
+            }
+          ]
+        }
+      },
+      "3": {
+        "Unsuspend": {
+          "STRUCT": [
+            {
+              "member": "U64"
+            }
+          ]
+        }
+      },
+      "4": {
+        "ValidatorPower": {
+          "STRUCT": [
+            {
+              "member": "U64"
+            },
+            {
+              "power": "U64"
+            }
+          ]
+        }
+      },
+      "5": {
+        "SeedAmendment": {
+          "STRUCT": [
+            {
+              "amount": "F64"
+            }
+          ]
+        }
+      },
+      "6": {
+        "OpenCorridor": {
+          "STRUCT": [
+            {
+              "partner_chain_id": "STR"
+            },
+            {
+              "partner_set": {
+                "SEQ": {
+                  "TUPLE": [
+                    {
+                      "TUPLEARRAY": {
+                        "CONTENT": "U8",
+                        "SIZE": 32
+                      }
+                    },
+                    "U64"
+                  ]
+                }
+              }
+            },
+            {
+              "partner_height": "U64"
+            },
+            {
+              "partner_unit": "U64"
+            },
+            {
+              "forwarding": "BOOL"
+            }
+          ]
+        }
+      },
+      "7": {
+        "CloseCorridor": {
+          "STRUCT": [
+            {
+              "partner_chain_id": "STR"
+            }
+          ]
+        }
+      },
+      "8": {
+        "RepointCorridor": {
+          "STRUCT": [
+            {
+              "partner_chain_id": "STR"
+            },
+            {
+              "new_chain_id": "STR"
+            },
+            {
+              "partner_set": {
+                "SEQ": {
+                  "TUPLE": [
+                    {
+                      "TUPLEARRAY": {
+                        "CONTENT": "U8",
+                        "SIZE": 32
+                      }
+                    },
+                    "U64"
+                  ]
+                }
+              }
+            },
+            {
+              "partner_height": "U64"
+            },
+            {
+              "partner_unit": "U64"
+            },
+            {
+              "forwarding": "BOOL"
+            }
+          ]
+        }
+      },
+      "9": {
+        "CorridorRate": {
+          "STRUCT": [
+            {
+              "partner_chain_id": "STR"
+            },
+            {
+              "rate_ppb": "U64"
+            }
+          ]
+        }
+      },
+      "10": {
+        "CorridorForwards": {
+          "STRUCT": [
+            {
+              "partner_chain_id": "STR"
+            },
+            {
+              "forwarding": "BOOL"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "Recorded": {
+    "STRUCT": [
+      {
+        "hi": "U64"
+      },
+      {
+        "pass_epoch": "U64"
+      }
+    ]
+  },
+  "Reputation": {
+    "STRUCT": [
+      {
+        "open_default": "U64"
+      },
+      {
+        "d_in_minor": "U64"
+      },
+      {
+        "d_out_minor": "U64"
+      }
+    ]
+  },
+  "Seat": {
+    "STRUCT": [
+      {
+        "sponsor": "U64"
+      },
+      {
+        "held": {
+          "TYPENAME": "Held"
+        }
+      },
+      {
+        "drawn_for": {
+          "OPTION": "U64"
+        }
+      },
+      {
+        "stood": {
+          "OPTION": {
+            "TYPENAME": "Stood"
+          }
+        }
+      }
+    ]
+  },
+  "SendRecord": {
+    "STRUCT": [
+      {
+        "row": "U64"
+      },
+      {
+        "n": "U64"
+      },
+      {
+        "beneficiary": {
+          "TUPLEARRAY": {
+            "CONTENT": "U8",
+            "SIZE": 32
+          }
+        }
+      },
+      {
+        "amount_minor": "U64"
+      },
+      {
+        "day": "U64"
+      },
+      {
+        "status": {
+          "TYPENAME": "SendStatus"
+        }
+      },
+      {
+        "route": {
+          "SEQ": "STR"
+        }
+      },
+      {
+        "forwarded_from": {
+          "OPTION": {
+            "TUPLEARRAY": {
+              "CONTENT": "U64",
+              "SIZE": 2
+            }
+          }
+        }
+      }
+    ]
+  },
+  "SendStatus": {
+    "ENUM": {
+      "0": {
+        "Sent": "UNIT"
+      },
+      "1": {
+        "Mirrored": "UNIT"
+      },
+      "2": {
+        "Refused": "UNIT"
+      },
+      "3": {
+        "Refunded": "UNIT"
+      },
+      "4": {
+        "Lost": "UNIT"
+      }
+    }
+  },
+  "Sold": {
+    "STRUCT": [
+      {
+        "term": "U64"
+      },
+      {
+        "this": "U64"
+      },
+      {
+        "before": "U64"
+      }
+    ]
+  },
+  "State": {
+    "STRUCT": [
+      {
+        "params": {
+          "TYPENAME": "Params"
+        }
+      },
+      {
+        "epoch": "U64"
+      },
+      {
+        "members": {
+          "MAP": {
+            "KEY": "U64",
+            "VALUE": {
+              "TYPENAME": "Member"
+            }
+          }
+        }
+      },
+      {
+        "next_member": "U64"
+      },
+      {
+        "key_index": {
+          "MAP": {
+            "KEY": {
+              "TUPLEARRAY": {
+                "CONTENT": "U8",
+                "SIZE": 32
+              }
+            },
+            "VALUE": "U64"
+          }
+        }
+      },
+      {
+        "edges": {
+          "TUPLE": [
+            {
+              "MAP": {
+                "KEY": {
+                  "TUPLEARRAY": {
+                    "CONTENT": "U64",
+                    "SIZE": 2
+                  }
+                },
+                "VALUE": "U64"
+              }
+            },
+            {
+              "MAP": {
+                "KEY": {
+                  "TUPLEARRAY": {
+                    "CONTENT": "U64",
+                    "SIZE": 2
+                  }
+                },
+                "VALUE": "U32"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "reserved": {
+          "MAP": {
+            "KEY": {
+              "TUPLEARRAY": {
+                "CONTENT": "U64",
+                "SIZE": 2
+              }
+            },
+            "VALUE": "U64"
+          }
+        }
+      },
+      {
+        "committed": {
+          "MAP": {
+            "KEY": "U64",
+            "VALUE": "U64"
+          }
+        }
+      },
+      {
+        "pool_reserved": {
+          "MAP": {
+            "KEY": {
+              "TUPLEARRAY": {
+                "CONTENT": "U64",
+                "SIZE": 2
+              }
+            },
+            "VALUE": "U64"
+          }
+        }
+      },
+      {
+        "pool_committed": {
+          "MAP": {
+            "KEY": "U64",
+            "VALUE": "U64"
+          }
+        }
+      },
+      {
+        "seat_reserved": {
+          "MAP": {
+            "KEY": {
+              "TUPLEARRAY": {
+                "CONTENT": "U64",
+                "SIZE": 2
+              }
+            },
+            "VALUE": "U64"
+          }
+        }
+      },
+      {
+        "seat_committed": {
+          "MAP": {
+            "KEY": "U64",
+            "VALUE": "U64"
+          }
+        }
+      },
+      {
+        "seed_members": {
+          "MAP": {
+            "KEY": "U64",
+            "VALUE": "U64"
+          }
+        }
+      },
+      {
+        "seed_amended_this_epoch": "U64"
+      },
+      {
+        "contracts": {
+          "MAP": {
+            "KEY": "U64",
+            "VALUE": {
+              "TYPENAME": "Contract"
+            }
+          }
+        }
+      },
+      {
+        "next_contract": "U64"
+      },
+      {
+        "forfeit_reserve": {
+          "MAP": {
+            "KEY": "U64",
+            "VALUE": "U64"
+          }
+        }
+      },
+      {
+        "recovered": "U64"
+      },
+      {
+        "proposals": {
+          "MAP": {
+            "KEY": "U64",
+            "VALUE": {
+              "TYPENAME": "Proposal"
+            }
+          }
+        }
+      },
+      {
+        "next_proposal": "U64"
+      },
+      {
+        "validators": {
+          "MAP": {
+            "KEY": "U64",
+            "VALUE": "U64"
+          }
+        }
+      },
+      {
+        "chain_id": "STR"
+      },
+      {
+        "applied_by_expiry": {
+          "MAP": {
+            "KEY": "U64",
+            "VALUE": {
+              "SEQ": {
+                "TUPLEARRAY": {
+                  "CONTENT": "U8",
+                  "SIZE": 32
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "last_begin_secs": "U64"
+      },
+      {
+        "pauses": {
+          "MAP": {
+            "KEY": "U64",
+            "VALUE": "U64"
+          }
+        }
+      },
+      {
+        "started_epoch": "U64"
+      },
+      {
+        "corridors": {
+          "MAP": {
+            "KEY": "STR",
+            "VALUE": {
+              "TYPENAME": "Corridor"
+            }
+          }
+        }
+      },
+      {
+        "root_salt": {
+          "TUPLEARRAY": {
+            "CONTENT": "U8",
+            "SIZE": 32
+          }
+        }
+      }
+    ]
+  },
+  "Stood": {
+    "STRUCT": [
+      {
+        "by": "U64"
+      },
+      {
+        "until": "U64"
+      },
+      {
+        "up_to": "U64"
+      }
+    ]
+  }
+}

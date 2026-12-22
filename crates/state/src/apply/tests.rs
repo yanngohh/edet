@@ -16,6 +16,13 @@ use super::*;
 mod min_validators_tests {
     use super::*;
 
+    /// `id` asked to leave and its wait has run out: the next `exit` is the
+    /// second act, on today's checks.
+    fn exit_due(st: &mut State, id: MemberId) {
+        let now = st.epoch;
+        st.members.get_mut(&id).expect("a member").exit_at = Some(now);
+    }
+
     /// `exit` is unilateral (no governance, no other signer) — the
     /// sharpest of the three removal paths, since a single member can drive
     /// it alone. Refused rather than silently applied when the exiting
@@ -37,6 +44,7 @@ mod min_validators_tests {
         .expect("consensus key");
         st.set_genesis_validator(id, 1).expect("genesis validator");
 
+        exit_due(&mut st, id);
         let err = exit(&mut st, id, &[key]).expect_err("PROVEN: draining the last validator must be refused");
         assert_eq!(err, Error(ET_VAL_LAST_VALIDATOR));
         assert!(st.validators.contains_key(&id), "the set must stay untouched, not emptied then rejected");
@@ -52,6 +60,7 @@ mod min_validators_tests {
         let mut st = State::default();
         let key = [7u8; 32];
         let id = st.add_seed_member(vec![key], 2500.0).expect("founding seed member");
+        exit_due(&mut st, id);
         let err = exit(&mut st, id, &[key]).expect_err("PROVEN: a seed member may not simply leave");
         assert_eq!(err, Error(ET_SED_STILL_DECLARED));
         assert_eq!(st.seed_members.get(&id), Some(&250_000), "the seed must stay, not be dropped then refused");
@@ -88,6 +97,7 @@ mod min_validators_tests {
         st.contracts.get_mut(&row).expect("the row").guarantor = Some(inviter);
         st.contracts.values_mut().for_each(|_| ());
         assert!(st.contracts.guarantor_rows().is_none(), "the index is stale");
+        exit_due(&mut st, inviter);
         let refused = exit(&mut st, inviter, &[inviter_key]);
         assert_eq!(refused, Err(Error(ET_SED_GUARANTOR)), "a walk of the rows finds the guarantee");
         st.contracts.reindex();
@@ -102,7 +112,11 @@ mod retire_oracle_tests {
     use crate::types::{Contract, ContractStatus, GuardianConfig, Owed, Seat, Stood};
 
     /// **The sweep as it stood before it read its candidates first**, frozen:
-    /// `retire_empty_rows` copied whole, renamed and nothing else.
+    /// `retire_empty_rows` copied whole, renamed and nothing else, but for
+    /// what it does with the rows it finds empty, which is the rule as it
+    /// stands (an active row marked, and retired a whole exit delay after its
+    /// mark; a mark cleared on a row no longer empty), and is not what the
+    /// walk it checks reads.
     fn frozen_retire_empty_rows(state: &mut State) {
         let epoch = state.epoch;
         let floor = State::to_minor(state.params.v_base * crate::bond::ESTABLISHED_FRACTION);
@@ -200,9 +214,31 @@ mod retire_oracle_tests {
             })
             .map(|m| m.id)
             .collect();
+        let marked: Vec<MemberId> = state
+            .members
+            .values()
+            .filter(|m| m.empty_since.is_some())
+            .map(|m| m.id)
+            .collect();
+        for id in marked {
+            if !empty.contains(&id) {
+                state.members.get_mut(&id).expect("marked").empty_since = None;
+            }
+        }
         for id in empty {
-            let stakes = faint.remove(&id).unwrap_or_default();
-            retire_row(state, id, &stakes);
+            let m = state.members.get_mut(&id).expect("empty");
+            let due = match (m.status, m.empty_since) {
+                (MemberStatus::Exited, _) => true,
+                (_, Some(at)) => epoch >= horizon(at, crate::sale::count::EXIT_DELAY_EPOCHS),
+                (_, None) => {
+                    m.empty_since = Some(epoch);
+                    false
+                }
+            };
+            if due {
+                let stakes = faint.remove(&id).unwrap_or_default();
+                retire_row(state, id, &stakes);
+            }
         }
     }
 
@@ -251,6 +287,10 @@ mod retire_oracle_tests {
                 6 => m.status = MemberStatus::Exited,
                 7 => m.retired_keys.push([0xEE; 32]),
                 _ => {}
+            }
+            // Found empty at an earlier sweep, some a whole exit delay ago.
+            if rng.below(3) != 0 {
+                m.empty_since = Some(st.epoch - rng.below(2 * crate::sale::count::EXIT_DELAY_EPOCHS));
             }
         }
         for _ in 0..rng.below(4 * n as u64) {
@@ -339,11 +379,12 @@ mod retire_oracle_tests {
     }
 
     /// **The sweep leaves the state the frozen sweep leaves**, the whole of
-    /// it: over random ledgers, the frozen sweep on one copy and today's on
-    /// another, and the two states equal in their consensus encoding and in
-    /// every field, the journals' records of what was written included. The
-    /// rounds must retire rows over a fresh index and over a stale one, and
-    /// find days with no row to retire, or the comparison says nothing.
+    /// it: over random ledgers, rows found empty at earlier sweeps among
+    /// them, the frozen sweep on one copy and today's on another, and the two
+    /// states equal in their consensus encoding and in every field, the
+    /// journals' records of what was written included. The rounds must retire
+    /// rows over a fresh index and over a stale one, and find days with no
+    /// row to retire, or the comparison says nothing.
     ///
     /// Mutations that bite: read a candidate's out-stakes alone in the indexed
     /// walk; skip the guardians' names. (A stake from a row to itself, which

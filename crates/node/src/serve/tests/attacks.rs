@@ -15,8 +15,8 @@ use crate::serve::views::MAX_VIEW_ITEMS;
 use crate::serve::{build, dev_genesis, DEV_SEED};
 
 use super::{
-    free_listener, get_json, next_nonce, now_secs, opened, post_json, post_raw, signed_check, solo_cfg, start_on,
-    start_solo, submit_tx, viewer_headers, viewer_headers_over, TEST_NOT_AFTER_EPOCH,
+    free_listener, get_json, health_from_outside, next_nonce, now_secs, opened, post_json, post_raw, signed_check,
+    solo_cfg, start_on, start_solo, submit_tx, viewer_headers, viewer_headers_over, within, TEST_NOT_AFTER_EPOCH,
 };
 
 // --- attacks the read surface has to refuse ---------------------------------
@@ -41,6 +41,7 @@ async fn tx_check_does_not_disclose_an_outcome_to_an_anonymous_caller() {
         amount: 1_000_000.0,
         maturity_epochs: 30,
         arb: None,
+        offline: None,
     };
     let stx = SignedTx {
         tx,
@@ -169,7 +170,14 @@ async fn an_outcome_is_told_to_the_ones_who_signed_it_and_to_nobody_else() {
     let sale = |maturity_epochs: u64| {
         sign_tx(
             DEV_CHAIN_ID,
-            Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 30.0, maturity_epochs, arb: None },
+            Tx::Sale {
+                seller: Party::Member(1),
+                buyer: Party::Member(0),
+                amount: 30.0,
+                maturity_epochs,
+                arb: None,
+                offline: None,
+            },
             next_nonce(),
             TEST_NOT_AFTER_EPOCH,
             &[dev_secret(0), dev_secret(1)],
@@ -301,25 +309,27 @@ async fn a_partys_dry_runs_are_bounded_per_member() {
 /// **Dry runs are bounded in AGGREGATE, beside each party's own bucket.** Each
 /// copies the whole ledger, and the per-viewer bucket bounds how often ONE
 /// party asks, not how many parties ask in the same second. With one permit
-/// (`Config::dry_run_permits`), eight parties' dry runs at once execute one at
-/// a time (the test-only gauge, `NodeCore::dry_run_gauge`, held to a ledger's
-/// time by a dwell), the ones that cannot take a permit inside the wait are
-/// answered 429 with `Retry-After: 1` and a body naming the cause, and the
-/// liveness probe answers meanwhile: the runs execute off the workers that
-/// serve it.
+/// (`Config::dry_run_permits`), of eight parties' dry runs at once one executes
+/// (the test-only gauge, `NodeCore::dry_run_gauge`, holds it where a ledger's
+/// copy would), the seven that can take no permit inside the wait are answered
+/// 429 with `Retry-After: 1` and a body naming the cause while it is still
+/// held, and the liveness probe answers meanwhile: the runs execute off the
+/// workers that serve it.
 ///
 /// Eight founders sign eight drafts, so no one bucket is what holds them.
+/// Nothing here is measured: the run is held until the test lets it go, and
+/// each assertion is on what was answered while it was.
 ///
 /// Mutation that bites: run the dry run with no permit (take none, or take it
-/// after the run); the gauge reads more than one. Run it on the request's own
-/// worker; `/health` waits behind four of them.
+/// after the run); the gauge reads more than one and nobody is told to wait.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn dry_runs_are_bounded_in_aggregate() {
     let (listener, port) = free_listener();
     let mut config = solo_cfg(port);
     config.dry_run_permits = 1;
     let node = start_on(listener, config, dev_genesis(8)).await;
-    node.lock().dry_run_gauge.set_dwell(150);
+    let gauge = node.lock().reads.dry_run_gauge.clone();
+    let held = gauge.hold();
     let client = reqwest::Client::new();
 
     let mut asked = tokio::task::JoinSet::new();
@@ -345,34 +355,34 @@ async fn dry_runs_are_bounded_in_aggregate() {
         });
     }
 
-    // The liveness probe, asked while the runs are in flight.
-    tokio::time::sleep(std::time::Duration::from_millis(60)).await;
-    let began = std::time::Instant::now();
-    let health = client
-        .get(format!("http://127.0.0.1:{port}/health"))
-        .send()
-        .await
-        .expect("health");
-    let waited = began.elapsed();
+    // The liveness probe, asked while a run is held.
+    within("a dry run takes the permit", gauge.reached(1)).await;
+    let health =
+        within("/health answers while a dry run is held", client.get(format!("http://127.0.0.1:{port}/health")).send())
+            .await
+            .expect("health");
     assert_eq!(health.status().as_u16(), 200);
 
-    let mut answers = Vec::new();
-    while let Some(done) = asked.join_next().await {
-        answers.push(done.expect("a request task"));
+    // The seven with no permit are answered while the one run is still held.
+    for _ in 0..7 {
+        let (status, retry, text) = within("a dry run past the permit is told to wait", asked.join_next())
+            .await
+            .expect("seven of the eight")
+            .expect("a request task");
+        assert_eq!(status, 429, "no permit came free, so it is told to wait: {text}");
+        assert_eq!(retry.as_deref(), Some("1"), "a refused dry run says when to come back");
+        assert!(text.contains("dry runs"), "and the body names what is full: {text}");
     }
-    let statuses: Vec<u16> = answers.iter().map(|a| a.0).collect();
-    let peak = node.lock().dry_run_gauge.peak();
-    assert_eq!(peak, 1, "one permit, so one dry run at a time, not {peak}: {statuses:?}");
-    assert!(statuses.iter().all(|&s| s == 200 || s == 429), "answered or told to wait, nothing else: {statuses:?}");
-    assert!(statuses.contains(&200), "the permit is taken by somebody: {statuses:?}");
-    assert!(statuses.contains(&429), "and the dry runs past it are told to wait: {statuses:?}");
-    for (status, retry, text) in &answers {
-        if *status == 429 {
-            assert_eq!(retry.as_deref(), Some("1"), "a refused dry run says when to come back");
-            assert!(text.contains("dry runs"), "and the body names what is full: {text}");
-        }
-    }
-    assert!(waited < std::time::Duration::from_millis(50), "/health waited {waited:?} behind the dry runs");
+    assert_eq!(gauge.running(), 1, "the one run is still held, and /health and the seven were answered beside it");
+
+    drop(held);
+    let (status, _, text) = within("the held dry run answers once let go", asked.join_next())
+        .await
+        .expect("the eighth")
+        .expect("a request task");
+    assert_eq!(status, 200, "the permit was taken by somebody, and its dry run is answered: {text}");
+    let peak = gauge.peak();
+    assert_eq!(peak, 1, "one permit, so one dry run at a time, not {peak}");
 }
 
 /// **Building a node gives back what the replay searched with**: a thread
@@ -435,17 +445,20 @@ async fn a_dry_run_refused_for_want_of_a_permit_keeps_its_token() {
 }
 
 /// **A dry run executes off the workers that serve requests** (and the
-/// engine): on a runtime of ONE worker, a dry run held to a ledger's time
-/// leaves that worker free to tick and to answer `/health` meanwhile.
+/// engine): on a runtime of ONE worker, a dry run held where a ledger's copy
+/// would hold it leaves that worker free to answer `/health` meanwhile. The
+/// run is held until the test lets it go, so the probe is answered beside it
+/// or never, whatever the machine's pace.
 ///
 /// Mutation that bites: run the dry run on the request's own worker (no
-/// `spawn_blocking`); the worker is held for the whole run and the ticker
-/// stalls for it.
+/// `spawn_blocking`); the one worker is held with the run and `/health` is
+/// never answered.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn a_dry_run_executes_off_the_serving_worker() {
     let (listener, port) = free_listener();
     let node = start_on(listener, solo_cfg(port), dev_genesis(5)).await;
-    node.lock().dry_run_gauge.set_dwell(400);
+    let gauge = node.lock().reads.dry_run_gauge.clone();
+    let held = gauge.hold();
     let client = reqwest::Client::new();
     let stx = SignedTx {
         tx: Tx::MarkExpired { contract: 0 },
@@ -458,19 +471,18 @@ async fn a_dry_run_executes_off_the_serving_worker() {
         let client = client.clone();
         tokio::spawn(async move { signed_check(&client, port, &stx).await.status().as_u16() })
     };
-    // The worker's own clock: the longest it went without running this loop
-    // while the dry run was in flight.
-    let mut stall = std::time::Duration::ZERO;
-    let mut last = std::time::Instant::now();
-    while !asked.is_finished() {
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        stall = stall.max(last.elapsed());
-        last = std::time::Instant::now();
-    }
-    assert_eq!(asked.await.expect("the dry run"), 200);
-    assert!(
-        stall < std::time::Duration::from_millis(150),
-        "the serving worker stood still for {stall:?} under a dry run"
+    within("the dry run begins", gauge.reached(1)).await;
+    // Asked from outside the node's runtime: were the run on the serving worker,
+    // that worker is held and keeps no bound of this test's.
+    assert_eq!(health_from_outside(port).await, Some(200), "the serving worker answers /health under a held dry run");
+    assert_eq!(gauge.running(), 1, "and the dry run was still in flight when it did");
+
+    drop(held);
+    assert_eq!(
+        within("the held dry run answers once let go", asked)
+            .await
+            .expect("the dry run"),
+        200
     );
 }
 
@@ -543,7 +555,14 @@ async fn an_anonymous_member_read_does_not_disclose_the_debt_graph() {
     genesis.place_stake(2, 0, 5_000.0);
     edet_state::apply(
         &mut genesis,
-        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 40.0, maturity_epochs: 30, arb: None },
+        Tx::Sale {
+            seller: Party::Member(1),
+            buyer: Party::Member(0),
+            amount: 40.0,
+            maturity_epochs: 30,
+            arb: None,
+            offline: None,
+        },
         [7u8; 32],
         TEST_NOT_AFTER_EPOCH,
         &[pubkey_of(&dev_secret(0)), pubkey_of(&dev_secret(1))],
@@ -594,8 +613,14 @@ async fn public_keys_are_not_published_to_an_anonymous_caller() {
 #[tokio::test]
 async fn an_envelope_claiming_absurdly_many_signers_is_refused_before_verifying_them() {
     let (node, _port) = start_solo(dev_genesis(5)).await;
-    let tx =
-        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 30.0, maturity_epochs: 30, arb: None };
+    let tx = Tx::Sale {
+        seller: Party::Member(1),
+        buyer: Party::Member(0),
+        amount: 30.0,
+        maturity_epochs: 30,
+        arb: None,
+        offline: None,
+    };
     let stx = SignedTx {
         tx,
         nonce: next_nonce(),
@@ -845,8 +870,14 @@ async fn one_read_does_not_hold_the_node_lock_for_long() {
     for n in 0..rows {
         let mut id = [0xC0u8; 32];
         id[..8].copy_from_slice(&n.to_le_bytes());
-        let sale =
-            Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 1.0, maturity_epochs: 30, arb: None };
+        let sale = Tx::Sale {
+            seller: Party::Member(1),
+            buyer: Party::Member(0),
+            amount: 1.0,
+            maturity_epochs: 30,
+            arb: None,
+            offline: None,
+        };
         edet_state::apply(&mut genesis, sale, id, 30, &[k0, k1], 0).expect("a row to list");
     }
     assert_eq!(genesis.contracts.len() as u64, rows, "every sale booked a row");
@@ -906,7 +937,7 @@ async fn one_read_does_not_hold_the_node_lock_for_long() {
         // the next one is served for free.)
         {
             let mut core = node.lock();
-            core.refund_member_read(0, READ_BUCKET_CAPACITY);
+            core.reads.refund_member_read(0, READ_BUCKET_CAPACITY);
             let block =
                 crate::block::Block { height: h, time_secs: h * 2, app_hash: core.replica.app_hash(), txs: Vec::new() };
             core.replica.commit_block_unchecked(&block).expect("commit");
@@ -1014,4 +1045,86 @@ async fn one_read_does_not_hold_the_node_lock_for_long() {
     // The strict growth above is also what keeps the ceiling from being
     // vacuous: a `/members` serving no capacity to anybody would hold the
     // sequence at zero and fail on its first window.
+}
+
+/// **A read takes no node lock**, the lock every commit needs: it is answered
+/// on the copy the last commit that wrote published (`Node::read_base`), and
+/// charged, admitted and looked up in the read side's own tables
+/// (`core::ReadSide`), so no read waits for a commit and no commit for a read.
+/// Counted, not timed: the probe counts every time the node lock is taken on
+/// the thread that serves this test's node (`lock_probe::taken`), anonymous
+/// reads, signed ones, a dry run and an outcome among them.
+///
+/// Mutation that bites: build a handler's base under the guard again
+/// (`node.lock().read_base()`), or charge the read budget through the core
+/// (`node.lock().reads.allow_read_cost(..)`); the count moves.
+#[tokio::test]
+async fn no_read_takes_the_node_lock() {
+    use crate::serve::driver::lock_probe;
+    let (listener, port) = free_listener();
+    let node = start_on(listener, solo_cfg(port), dev_genesis(5)).await;
+    // A block that moves the day, and with it the generation, committed as the
+    // engine commits one: its commit publishes the copy the reads are served.
+    {
+        let mut core = node.lock();
+        let epoch = core.replica.state.epoch;
+        let block = crate::block::Block {
+            height: 1,
+            time_secs: 3 * 86_400,
+            app_hash: core.replica.app_hash(),
+            txs: Vec::new(),
+        };
+        core.commit_decided(&block, b"certificate").expect("commit");
+        assert_ne!(core.replica.state.epoch, epoch, "fixture: the block moves the day");
+    }
+    let client = reqwest::Client::new();
+    let member_1 = crate::block::hex32(&pubkey_of(&dev_secret(1)));
+    let whois = format!("/whois/{member_1}");
+    let stx = sign_tx(
+        DEV_CHAIN_ID,
+        Tx::Sale {
+            seller: Party::Member(1),
+            buyer: Party::Member(0),
+            amount: 10.0,
+            maturity_epochs: 30,
+            arb: None,
+            offline: None,
+        },
+        next_nonce(),
+        TEST_NOT_AFTER_EPOCH,
+        &[dev_secret(0)],
+    )
+    .expect("sign");
+    let outcome = format!("/tx/outcome/{}", crate::block::hex32(&stx.hash().expect("hash")));
+
+    let taken = lock_probe::taken();
+    let anonymous = [
+        "/head",
+        "/network",
+        "/network/validators",
+        "/members",
+        "/member/0",
+        "/contracts",
+        "/params",
+        "/proposals",
+        "/corridors",
+        "/corridor/route?to=elsewhere",
+        whois.as_str(),
+    ];
+    for path in anonymous {
+        let res = client.get(format!("http://127.0.0.1:{port}{path}")).send().await.expect("read");
+        assert!(res.status().is_success(), "{path}: {}", res.status());
+    }
+    for path in ["/members", "/member/0", "/contracts", "/pending/0", whois.as_str(), outcome.as_str()] {
+        let mut req = client.get(format!("http://127.0.0.1:{port}{path}"));
+        for (k, v) in viewer_headers(0, 0, "GET", path, now_secs()) {
+            req = req.header(k, v);
+        }
+        let res = req.send().await.expect("read");
+        assert!(res.status().is_success(), "signed {path}: {}", res.status());
+        let _ = opened(res, &dev_secret(0)).await;
+    }
+    let res = signed_check(&client, port, &stx).await;
+    assert!(res.status().is_success(), "a party's dry run: {}", res.status());
+    assert_eq!(lock_probe::taken() - taken, 0, "a read took the node lock a commit needs");
 }

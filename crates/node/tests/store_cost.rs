@@ -36,6 +36,7 @@ fn full_block(height: u64) -> Block {
             amount: 10.0,
             maturity_epochs: 30,
             arb: None,
+            offline: None,
         },
         nonce: edet_node::block::counter_nonce(height * 1_000 + i),
         not_after_epoch: 30,

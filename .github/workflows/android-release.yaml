@@ -7,8 +7,8 @@ name: android-release
 # a version tag is pushed and downloadable as workflow artifacts otherwise.
 #
 # Separate from `ci` for the reason `android-custody` is: `ci.yaml` runs
-# `just ci` and nothing else, so that the gate list lives in one place and
-# cannot drift. This needs the Android SDK, the NDK, four Rust cross-targets
+# the parts of `just ci` and nothing else, so that the gate list lives in one
+# place and cannot drift. This needs the Android SDK, the NDK, four Rust cross-targets
 # and the release key, none of which a ledger change has any use for, and its
 # red means "no installable build of this commit" rather than "the ledger is
 # wrong".
@@ -123,7 +123,7 @@ jobs:
       # `rust-toolchain.toml` and `flake.nix` pin (`just toolchain-check`).
       - uses: dtolnay/rust-toolchain@7e38f4b43b4db5c8dd498af069a4f6196df1d067 # master
         with:
-          toolchain: 1.90.0
+          toolchain: 1.100.1
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
 
       # `android init` below is run with `--skip-targets-install`, the same as

@@ -18,7 +18,7 @@ the seed members. It grows only by an endorsed amendment (\S\ref{sec:seed-amendm
 member may lower its own seed.
 
 \paragraph{Governed constants.} Amendable within static safe ranges by proposal and assent.
-There are nine:
+There are eleven:
 \begin{itemize}[leftmargin=1.4em]
   \item the client-advisory risk midpoint;
   \item the visibility policy;
@@ -33,9 +33,18 @@ There are nine:
   \item the stake fraction $\stakefrac$, the part of what a payer may confer that one stake
         carries (Definition~\ref{def:stake}), from a sixteenth to one, $\kConstStakeFraction$
         at genesis, one switching it off. It is read at every stake written after the vote and
-        moves none standing.
+        moves none standing;
+  \item the pass life, how many epochs past its reading a pass stays good
+        (\S\ref{sec:count}), from one to $\kConstMaxPassLifeEpochs$, $\kConstPassLifeEpochs$ at
+        genesis. A pass states its own end, and no ledger rule reads the dial, so it moves
+        freely inside its range;
+  \item the cover window, how many epochs past its pass's epoch a purchase made with no node
+        answering is covered and what it promised stays held (\S\ref{sec:count}), from
+        $\kConstMaxPassLifeEpochs$, the longest pass life, to $\kConstMaxTxLifetimeEpochs$, the
+        longest window, $\kConstCoverWindowEpochs$ at genesis. The ledger reads it when an
+        offline purchase arrives, so a vote reaches the purchases in flight.
 \end{itemize}
-Nothing prices cover, so no dial does. The term itself is genesis data. None of the nine is
+Nothing prices cover, so no dial does. The term itself is genesis data. None of the eleven is
 \emph{denominated in the unit}, so the safe ranges stay exact across re-denomination.
 
 \paragraph{Frozen constants.} Amendable by nothing: the adoption threshold
@@ -62,7 +71,8 @@ its mass exceeds its kind's threshold. There are eleven kinds, one measure and t
   \item a \textbf{parameter change}, naming one governed constant and a value;
   \item a \textbf{re-denomination}, the atomic change of unit below;
   \item \textbf{suspension} and \textbf{reinstatement} of a member, the one sanction the
-        community votes on. It revokes \emph{origination}, not standing: a suspended member
+        community votes on; the ledger imposes none of its own (\S\ref{sec:count}). It revokes
+        \emph{origination}, not standing: a suspended member
         may still be paid, repay an IOU in kind or extend one with its holder's signature,
         receive a supporter's share, lower its seed, register guardians or rotate keys, and
         leave, giving up to the reserve the negative debt it may not spend. It may write and
@@ -160,13 +170,14 @@ the proposal and at the enacting assent.
         enactment from the ratio in force, since an edge decayed to nothing is standing the
         undoing vote cannot restore: at the floor of its range in one vote a backing of
         $1{,}000$ is $42$ thirty epochs later (\texttt{tests/governance.rs}).
-  \item The cover horizon, the bond fraction, the seat fraction and the stake fraction move
-        within a factor of $\kConstDialStepFactor$ of the value in force an enactment, and the
+  \item The cover horizon, the bond fraction, the seat fraction, the stake fraction and the
+        cover window move within a factor of $\kConstDialStepFactor$ of the value in force an
+        enactment, and the
         window at most $\kConstFadeTermsStep$ term, since each reaches every member from the
         enacting block.
   \item A corridor's rate moves within the same factor, never on a closed corridor.
-  \item The risk midpoint and $\beta$ carry no step: no consensus rule reads the first, and
-        the second itself bounds how fast amendments compound.
+  \item The risk midpoint, $\beta$ and the pass life carry no step: no consensus rule reads
+        the first or the third, and the second itself bounds how fast amendments compound.
 \end{itemize}
 
 One measure decides all eleven kinds because, at its extreme, every dial but the client-side

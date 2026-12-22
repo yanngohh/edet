@@ -19,7 +19,7 @@ vi.mock('../../../lib/confirm', async (orig) => ({
 
 import MyContracts from '../MyContracts.svelte';
 import { currentActorId } from '../../../lib/actors';
-import { contractsList, myMember, networkView } from '../../../lib/node';
+import { contractsList, membersList, myMember, networkView } from '../../../lib/node';
 import { dueNow } from '../../../lib/due';
 import type { ContractView } from '../../../lib/api';
 import en from '../../../locales/en.json';
@@ -54,6 +54,7 @@ beforeEach(() => {
     currentActorId.set(4);
     networkView.set({ epoch: 100 } as any);
     myMember.set({ id: 4, owes: [], owed: [] } as any);
+    membersList.set([]);
 });
 
 describe('My Contracts', () => {
@@ -97,7 +98,8 @@ describe('My Contracts', () => {
  * opens is the one the creditor's side opens too (`ExtendContract.svelte`).
  *
  * Mutation that bites: offer the button on every open row (the covered,
- * carried and default cases), or drop the `extending` branch (the opening case).
+ * carried and default cases), drop the `extending` branch (the opening case),
+ * or pass no status of the creditor (the departed creditor's case).
  */
 describe('extending an IOU', () => {
     const named = (container: HTMLElement, label: string) =>
@@ -114,6 +116,21 @@ describe('extending an IOU', () => {
         dueNow.set([]);
         const { container } = render(MyContracts);
         expect([...container.querySelectorAll('button')].filter((b) => b.textContent?.trim() === 'Extend')).toHaveLength(1);
+    });
+
+    it('offers none on an IOU whose creditor has left, and says why on the row', () => {
+        contractsList.set([
+            row(3, { status: 'active', maturity_epoch: 130, covered: false, uncovered: 10, creditor: 7 }),
+            row(8, { status: 'active', maturity_epoch: 131, covered: false, uncovered: 10, creditor: 9 }),
+        ]);
+        membersList.set([
+            { id: 7, address: null, status: 'exited' },
+            { id: 9, address: null, status: 'active' },
+        ] as any);
+        dueNow.set([]);
+        const { container } = render(MyContracts);
+        expect([...container.querySelectorAll('button')].filter((b) => b.textContent?.trim() === 'Extend')).toHaveLength(1);
+        expect(count(container.textContent ?? '', 'has left the community')).toBe(1);
     });
 
     it('opens the page for that row, and Cancel comes back to the list', async () => {

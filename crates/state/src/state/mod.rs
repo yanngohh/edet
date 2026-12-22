@@ -36,7 +36,7 @@ thread_local! {
 pub struct State {
     pub params: Params,
     pub epoch: u64,
-    pub members: Journal<MemberId, Member, true>,
+    pub members: Journal<MemberId, crate::shared::Shared<Member>, true>,
     pub next_member: MemberId,
     pub key_index: Journal<Key, MemberId, true>,
     /// **The members that may hold a key outside `key_index`**, a consensus
@@ -346,6 +346,26 @@ struct Holds {
 }
 
 impl State {
+    /// **Every index a stale reading left, rebuilt**: the stakes' backers, the
+    /// contract book's rows, the claimed keys. None of them answers anything
+    /// (`journal::Stakes`), so this moves no consensus state; a stale one — off
+    /// a snapshot, or after a pass over the edges — costs one walk here rather
+    /// than the whole ledger on every query that would have read it. Run at
+    /// every block's start and before every audit (`invariants::audit_with_cache`):
+    /// a state just read off a snapshot audited with its indexes stale rebuilt
+    /// a pool backers map per debtor the pool serves, 75 s at 500,000 accounts.
+    pub fn index_in_step(&mut self) {
+        if self.edges.needs_reindex() {
+            self.edges.reindex();
+        }
+        if !self.contracts.is_indexed() {
+            self.contracts.reindex();
+        }
+        if !self.claimed.is_indexed() {
+            self.claimed.reindex(self.members.values().map(|m| &**m));
+        }
+    }
+
     /// Advance to the ledger epoch of `now_secs` — its calendar day
     /// (`k::epoch_at`) less the days the chain did not run (`pauses`) —
     /// closing intermediate epochs (clock, counters) and recomputing the
@@ -380,19 +400,7 @@ impl State {
     /// layer — so it holds however many times, and from wherever, this is
     /// called. Do not "optimise" this check away.
     pub fn begin_block(&mut self, now_secs: u64) {
-        // The backers index answers nothing (`journal::Stakes`), so rebuilding
-        // it moves no consensus state; a stale one — off a snapshot, or after
-        // a pass over the edges — costs one walk here rather than the whole
-        // ledger on every query of the block.
-        if self.edges.needs_reindex() {
-            self.edges.reindex();
-        }
-        if !self.contracts.is_indexed() {
-            self.contracts.reindex();
-        }
-        if !self.claimed.is_indexed() {
-            self.claimed.reindex(self.members.values());
-        }
+        self.index_in_step();
         if now_secs == self.last_begin_secs {
             return;
         }
@@ -428,7 +436,19 @@ impl State {
         let advanced = self.epoch < target;
         let from = self.epoch;
         while self.epoch < target {
-            for m in self.members.values_mut() {
+            // A row this pass would leave as it stands is not written, so a
+            // copy of the ledger that shares it, or the chunk it sits in, goes
+            // on sharing it (`crate::shared`, `ChunkMap::update_where`): most
+            // rows at most boundaries.
+            let moves = |_: &MemberId, m: &crate::shared::Shared<Member>| {
+                m.rep.d_in_minor != 0
+                    || m.rep.d_out_minor != 0
+                    || m.bond_denied_this_epoch
+                    || m.bond_saturated_epochs != 0
+                    || m.bond_free_used != 0
+            };
+            self.members.update_where(moves, |_, m| {
+                let m = &mut **m;
                 m.rep.d_in_minor = 0;
                 m.rep.d_out_minor = 0;
                 // Fold the epoch's denial record into the saturation counter
@@ -444,7 +464,7 @@ impl State {
                 }
                 m.bond_denied_this_epoch = false;
                 m.bond_free_used = 0;
-            }
+            });
             self.epoch += 1;
             self.seed_amended_this_epoch = 0;
             // Standing fades unless trade renews it. Never below what is
@@ -511,7 +531,7 @@ impl State {
             self.release_bonds();
             // What a veto, a finalize, a retired key or an exit left in the
             // claimed-keys index goes with the epoch: one walk a boundary.
-            self.claimed.reindex(self.members.values());
+            self.claimed.reindex(self.members.values().map(|m| &**m));
         }
         if self.edges.needs_reindex() {
             self.edges.reindex();
@@ -637,12 +657,19 @@ impl State {
         // the default `T_b = 1` means bonds that never release at all —
         // silently turning the reservation into a fee.
         let cutoff = self.epoch.saturating_add(1);
-        for m in self.members.values_mut() {
+        // A row with nothing to release is not written, so a copy of the
+        // ledger that shares it, or the chunk it sits in, goes on sharing it
+        // (`crate::shared`, `ChunkMap::update_where`).
+        let due = |_: &MemberId, m: &crate::shared::Shared<Member>| {
+            m.bonds.first_key_value().is_some_and(|(&at, _)| at < cutoff)
+        };
+        self.members.update_where(due, |_, m| {
+            let m = &mut **m;
             // `split_off` hands back everything at or above the cutoff (the
             // bonds still held); what stays behind is the release.
             let still_held = m.bonds.split_off(&cutoff);
             m.bonds = still_held;
-        }
+        });
     }
 
     /// **The most member ids a ledger may have issued**, `next_member`'s
@@ -761,11 +788,15 @@ impl State {
             Some(rows) => {
                 let holders: BTreeSet<MemberId> =
                     rows.filter_map(|id| self.contracts.get(&id)).map(|c| c.debtor).collect();
-                self.lifted_over(holders.iter().filter_map(|id| self.members.get(id)), true)
+                self.lifted_over(holders.iter().filter_map(|id| self.members.get(id).map(|m| &**m)), true)
             }
-            None => self.lifted_over(self.members.values(), true),
+            None => self.lifted_over(self.members.values().map(|m| &**m), true),
         };
-        debug_assert_eq!(out, self.lifted_over(self.members.values(), false), "the book's index missed a pair");
+        debug_assert_eq!(
+            out,
+            self.lifted_over(self.members.values().map(|m| &**m), false),
+            "the book's index missed a pair"
+        );
         out
     }
 

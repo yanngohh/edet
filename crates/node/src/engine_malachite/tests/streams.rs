@@ -168,6 +168,7 @@ fn heaviest_in_json() -> Vec<(&'static str, SignedTx)> {
                     amount: -f64::MAX,
                     maturity_epochs: u64::MAX,
                     arb: Some(arb),
+                    offline: None,
                 },
                 32,
             ),

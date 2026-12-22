@@ -207,6 +207,7 @@ fn an_award_is_booked_before_it_is_paid() {
             amount: 100.0,
             maturity_epochs: 30,
             arb: Some(ArbTermsWire { arbiters: BTreeSet::from([arb]), quorum: 1, window_epochs: 40, award_cap: 100.0 }),
+            offline: None,
         },
         &[key(s as usize), key(b as usize)],
     );
@@ -323,16 +324,28 @@ fn a_free_payment_down_writes_no_row_and_a_bonded_purchase_from_a_balance_writes
     let records = |c: &Chain| c.st.contracts.values().filter(|r| r.owed == Owed::Paid).count();
     let before = records(&c);
     for _ in 0..50 {
-        let tx =
-            Tx::Sale { seller: Party::Member(s), buyer: Party::Member(a), amount: 1.0, maturity_epochs: 0, arb: None };
+        let tx = Tx::Sale {
+            seller: Party::Member(s),
+            buyer: Party::Member(a),
+            amount: 1.0,
+            maturity_epochs: 0,
+            arb: None,
+            offline: None,
+        };
         assert_eq!(edet_state::bond::bond_multiple(&c.st, &tx), 0.0, "a payment down is free");
         c.ok(tx, &[key(s as usize), key(a as usize)]);
     }
     assert_eq!(debt(&c, s), 5_000, "fifty payments paid S's debt down by 50.00");
     assert_eq!((c.st.next_contract, records(&c)), (rows, before), "and not one of them wrote a row");
 
-    let tx =
-        Tx::Sale { seller: Party::Member(b), buyer: Party::Member(a), amount: 10.0, maturity_epochs: 0, arb: None };
+    let tx = Tx::Sale {
+        seller: Party::Member(b),
+        buyer: Party::Member(a),
+        amount: 10.0,
+        maturity_epochs: 0,
+        arb: None,
+        offline: None,
+    };
     assert_eq!(edet_state::bond::bond_multiple(&c.st, &tx), 1.0, "a purchase from a seller owing nothing is bonded");
     c.ok(tx, &[key(b as usize), key(a as usize)]);
     let row = c.st.contracts.get(&rows).expect("the bonded purchase is on the record");
@@ -373,6 +386,7 @@ fn sale_at(c: &mut Chain, buyer: MemberId, seller: MemberId, amount: f64, term: 
             amount,
             maturity_epochs: term,
             arb: None,
+            offline: None,
         },
         &[key(seller as usize), key(buyer as usize)],
     );
@@ -461,10 +475,12 @@ fn a_member_an_open_panel_names_cannot_leave_until_it_closes() {
             amount: 60.0,
             maturity_epochs: 30,
             arb: Some(ArbTermsWire { arbiters: BTreeSet::from([arb]), quorum: 1, window_epochs: 40, award_cap: 60.0 }),
+            offline: None,
         },
         &[key(s as usize), key(b as usize)],
     );
     assert_eq!((pos(&c, b), debt(&c, b)), (0, 0), "B paid in full and owes nothing");
+    c.ask_to_leave(b, &[key(b as usize)]);
     c.err(Tx::Exit { member: b }, &[key(b as usize)], ET_LIF_OPEN_PANEL);
     c.goto(c.st.epoch + 41);
     c.ok(Tx::Exit { member: b }, &[key(b as usize)]);
@@ -491,6 +507,7 @@ fn what_an_iou_pays_an_exited_creditor_goes_to_the_reserve() {
     let iou = buy(&mut c, d, x, 300.0);
     assert_eq!(c.st.contracts[&iou].community_part(), 0, "an IOU, nothing covered");
     c.goto(c.st.epoch + 2);
+    c.ask_to_leave(x, &[key(x as usize)]);
     c.ok(Tx::Exit { member: x }, &[key(x as usize)]);
     assert_eq!(c.status(x), MemberStatus::Exited, "X leaves while D owes it 300");
 
@@ -500,7 +517,7 @@ fn what_an_iou_pays_an_exited_creditor_goes_to_the_reserve() {
     assert_eq!(pos(&c, x), 0, "the exited row is credited nothing");
     assert_eq!(c.st.recovered, State::to_minor(300.0), "what it paid is the reserve's");
     let held: u64 = c.st.members.values().map(|m| m.pos).sum::<u64>() + c.st.recovered;
-    let owed: u64 = c.st.contracts.values().map(Contract::community_part).sum();
+    let owed: u64 = c.st.contracts.values().map(|x| x.community_part()).sum();
     assert_eq!(held, owed, "and conservation holds");
 }
 
@@ -524,6 +541,7 @@ fn borrow_past_the_seed(c: &mut Chain, lender: MemberId, unit: f64) {
             amount: 150.0 * unit,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[key(lender as usize), key(1)],
     );
@@ -542,6 +560,7 @@ fn sell(c: &mut Chain, seller: MemberId, buyer: MemberId, amount: f64) -> Contra
             amount,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[key(seller as usize), key(buyer as usize)],
     );
@@ -638,6 +657,7 @@ fn a_cover_is_read_at_the_release_the_netting_leaves_its_sellers_receipt() {
             amount: 50.0,
             maturity_epochs: 2 * MATURITY,
             arb: None,
+            offline: None,
         },
         &[key(x as usize), key(s as usize)],
     );

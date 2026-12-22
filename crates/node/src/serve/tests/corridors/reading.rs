@@ -1,6 +1,7 @@
 //! Tests of the corridor service reading a partner: its sends line, the refusals and
 //! entries it opens, and the loop that keeps polling.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -18,8 +19,8 @@ use edet_state::tx::Tx;
 use edet_state::types::{ContractId, Party, SendStatus};
 
 use crate::block::{hex32, tx_digest, SignedTx};
-use crate::corridor::{CorridorsConfig, Service};
-use crate::serve::tests::solo_cfg;
+use crate::corridor::{CorridorsConfig, Service, SETTLE_CONCURRENCY};
+use crate::serve::tests::{solo_cfg, within};
 use crate::serve::{build, dev_genesis, pending_decline, pending_sign, Node, PendingDeclineReq, PendingSignReq};
 
 use super::{ours_at, queued, sent_body, service, stub_partner, tx_id, with_sends_in_flight, Stub, OURS, PARTNER};
@@ -150,27 +151,29 @@ async fn corridor_service_logs_a_refusal_with_its_code_and_opens_one_entry_for_t
             "the refusal is said with its code and its reason: {said}"
         );
     }
-    assert!(node.lock().pending.corridor_entry(PARTNER, 0).is_none(), "nothing is opened on a forgery");
+    assert!(node.lock().pending().corridor_entry(PARTNER, 0).is_none(), "nothing is opened on a forgery");
 
     *stub.signer.lock().unwrap() = honest.clone();
     service.poll().await;
     let digest = {
         let core = node.lock();
-        let (digest, entry) = core.pending.corridor_entry(PARTNER, 0).expect("an entry for the beneficiary");
+        let pool = core.pending();
+        let (digest, entry) = pool.corridor_entry(PARTNER, 0).expect("an entry for the beneficiary");
         assert_eq!(entry.required, vec![Party::Key(k_key)]);
         assert_eq!(entry.initiator, ledger.corridors[PARTNER].row);
         digest
     };
     service.poll().await;
     assert_eq!(
-        node.lock().pending.corridor_entry(PARTNER, 0).map(|e| e.0),
+        node.lock().pending().corridor_entry(PARTNER, 0).map(|e| e.0),
         Some(digest),
         "a second poll replaces nothing and multiplies nothing"
     );
-    assert_eq!(node.lock().pending.corridor_entries(PARTNER).len(), 1);
+    assert_eq!(node.lock().pending().corridor_entries(PARTNER).len(), 1);
     let pending = || {
         let core = node.lock();
-        edet_view::disclose::pending_for(&core.replica.state, &core.pending, Party::Key(k_key))
+        let view = edet_view::disclose::pending_for(&core.replica.state, &core.pending(), Party::Key(k_key));
+        view
     };
     let one = edet_state::corridor::RATE_ONE_PPB;
     let view = pending();
@@ -199,10 +202,10 @@ async fn corridor_service_logs_a_refusal_with_its_code_and_opens_one_entry_for_t
     // a mirror the ledger would refuse is not offered.
     let served = stub.body.lock().unwrap().take();
     service.poll().await;
-    assert!(node.lock().pending.corridor_entry(PARTNER, 0).is_none(), "the entry at the old rate is gone");
+    assert!(node.lock().pending().corridor_entry(PARTNER, 0).is_none(), "the entry at the old rate is gone");
     *stub.body.lock().unwrap() = served;
     service.poll().await;
-    let moved = node.lock().pending.corridor_entry(PARTNER, 0).map(|(d, _)| d);
+    let moved = node.lock().pending().corridor_entry(PARTNER, 0).map(|(d, _)| d);
     assert!(moved.is_some_and(|d| d != digest), "replaced for the same number: {moved:?}");
     let view = pending();
     assert_eq!(view["awaiting_me"].as_array().map(Vec::len), Some(1), "one entry, never two: {view}");
@@ -220,10 +223,8 @@ async fn corridor_service_logs_a_refusal_with_its_code_and_opens_one_entry_for_t
     service.poll().await;
     let entry = {
         let core = node.lock();
-        let (_, entry) = core
-            .pending
-            .corridor_entry(PARTNER, 0)
-            .expect("offered again, never read as declined");
+        let pool = core.pending();
+        let (_, entry) = pool.corridor_entry(PARTNER, 0).expect("offered again, never read as declined");
         entry.clone()
     };
     assert!(matches!(entry.tx, Tx::CorridorMirror { rate_ppb, .. } if rate_ppb == one), "{:?}", entry.tx);
@@ -262,7 +263,7 @@ async fn corridor_service_logs_a_refusal_with_its_code_and_opens_one_entry_for_t
     // The envelope is in flight and the entry gone: no second entry asks
     // the beneficiary again while it lands.
     service.poll().await;
-    assert!(node.lock().pending.corridor_entry(PARTNER, 0).is_none());
+    assert!(node.lock().pending().corridor_entry(PARTNER, 0).is_none());
 }
 
 /// **After the wait the corridor refuses, unsigned, once.** A send dated
@@ -295,7 +296,7 @@ async fn corridor_service_refuses_after_the_wait_unsigned_and_once() {
     assert_eq!(queued.len(), 1, "one refusal in flight, not one a poll: {:?}", lines.lock().unwrap());
     assert!(queued[0].signers.is_empty(), "permissionless");
     assert!(
-        node.lock().pending.corridor_entry(PARTNER, 0).is_none(),
+        node.lock().pending().corridor_entry(PARTNER, 0).is_none(),
         "a send past the wait is not offered for a mirror"
     );
     let mut applied = ledger.clone();
@@ -358,7 +359,7 @@ async fn corridor_service_refuses_at_once_a_send_that_cannot_be_mirrored() {
     let lines = Arc::new(Mutex::new(Vec::<String>::new()));
     let service = service(&node, &url, &lines);
     service.poll().await;
-    assert!(node.lock().pending.corridor_entry(PARTNER, 0).is_none(), "no entry for a mirror the ledger refuses");
+    assert!(node.lock().pending().corridor_entry(PARTNER, 0).is_none(), "no entry for a mirror the ledger refuses");
     let said = lines.lock().unwrap().join("\n");
     assert!(said.contains("cannot be mirrored here"), "{said}");
     let queued: Vec<SignedTx> = {
@@ -382,7 +383,7 @@ async fn corridor_service_refuses_at_once_a_send_that_cannot_be_mirrored() {
     *stub.body.lock().unwrap() = Some(body);
     let service = service_for(&node, &url, &lines);
     service.poll().await;
-    assert!(node.lock().pending.corridor_entry(PARTNER, 0).is_some(), "at the unit an entry is offered");
+    assert!(node.lock().pending().corridor_entry(PARTNER, 0).is_some(), "at the unit an entry is offered");
     assert_eq!(node.lock().mempool.len(), 0);
 }
 
@@ -413,7 +414,7 @@ async fn corridor_service_does_not_offer_a_declined_mirror_again() {
         .reopening_after(std::time::Duration::ZERO),
     );
     service.poll().await;
-    let digest = node.lock().pending.corridor_entry(PARTNER, 0).expect("an entry is offered").0;
+    let digest = node.lock().pending().corridor_entry(PARTNER, 0).expect("an entry is offered").0;
 
     // The beneficiary says no.
     let req = PendingDeclineReq {
@@ -422,12 +423,12 @@ async fn corridor_service_does_not_offer_a_declined_mirror_again() {
         signature: k.sign(&crate::serve::pending::decline_message(&digest)).to_bytes().to_vec(),
     };
     assert_eq!(pending_decline(&node, req).await["ok"], true);
-    assert!(node.lock().pending.corridor_entry(PARTNER, 0).is_none());
+    assert!(node.lock().pending().corridor_entry(PARTNER, 0).is_none());
 
     for _ in 0..3 {
         service.poll().await;
         assert!(
-            node.lock().pending.corridor_entry(PARTNER, 0).is_none(),
+            node.lock().pending().corridor_entry(PARTNER, 0).is_none(),
             "the number is not offered again: {:?}",
             lines.lock().unwrap()
         );
@@ -471,7 +472,7 @@ async fn corridor_service_handles_the_window_from_one_page_out_of_order() {
     service.poll().await;
     let entries: Vec<(u64, edet_view::pending::PendingEntry)> = node
         .lock()
-        .pending
+        .pending()
         .corridor_entries(PARTNER)
         .into_iter()
         .map(|(n, (_, e))| (n, e.clone()))
@@ -544,7 +545,7 @@ async fn corridor_service_handles_the_window_from_one_page_out_of_order() {
 
     // Everything is in flight: a second poll opens and queues nothing more.
     service.poll().await;
-    assert!(node.lock().pending.corridor_entries(PARTNER).is_empty(), "{:?}", lines.lock().unwrap());
+    assert!(node.lock().pending().corridor_entries(PARTNER).is_empty(), "{:?}", lines.lock().unwrap());
     assert_eq!(node.lock().mempool.len(), 3);
 }
 
@@ -573,7 +574,8 @@ async fn corridor_service_reads_a_wide_page_once_and_an_entry_carries_its_own_ro
     let service = service(&node, &url, &lines);
     service.poll().await;
     let core = node.lock();
-    let entries = core.pending.corridor_entries(PARTNER);
+    let pool = core.pending();
+    let entries = pool.corridor_entries(PARTNER);
     assert_eq!(entries.keys().copied().collect::<Vec<_>>(), (0..12).collect::<Vec<_>>());
     for (n, (_, e)) in &entries {
         let Tx::CorridorMirror { evidence, .. } = &e.tx else { panic!("a mirror") };
@@ -596,18 +598,23 @@ async fn corridor_service_is_quiet_where_the_partner_has_no_send_yet() {
     service.poll().await;
     let said = lines.lock().unwrap().clone();
     assert!(said.iter().all(|l| !l.contains("refused")), "{said:?}");
-    assert!(node.lock().pending.corridor_entries(PARTNER).is_empty());
+    assert!(node.lock().pending().corridor_entries(PARTNER).is_empty());
     assert_eq!(node.lock().mempool.len(), 0);
 }
 
 /// A partner node that answers a page of its record of our line
-/// (`/corridor/<ours>/mirrors?from=&limit=`) after `delay`, recording the
-/// numbers each page was asked from, with a 404.
-async fn stub_mirrors(asked: Arc<Mutex<Vec<u64>>>, delay: std::time::Duration) -> String {
+/// (`/corridor/<ours>/mirrors?from=&limit=`) with a 404, recording the numbers
+/// each page was asked from and, in `most`, how many pages it held at once.
+/// It holds a page until the last of its `SETTLE_CONCURRENCY`, counted as they
+/// arrive, is there too: a service that asks that many together is answered,
+/// one that asks fewer is never answered, and one that asks more is counted.
+async fn stub_mirrors(asked: Arc<Mutex<Vec<u64>>>, most: Arc<AtomicUsize>) -> String {
+    let arrived = Arc::new(tokio::sync::watch::Sender::new(0usize));
+    let held = Arc::new(AtomicUsize::new(0));
     let app = axum::Router::new().route(
         "/corridor/:ours/mirrors",
         get(move |OriginalUri(uri): OriginalUri| {
-            let asked = asked.clone();
+            let (asked, most, arrived, held) = (asked.clone(), most.clone(), arrived.clone(), held.clone());
             async move {
                 let from = uri
                     .query()
@@ -615,7 +622,15 @@ async fn stub_mirrors(asked: Arc<Mutex<Vec<u64>>>, delay: std::time::Duration) -
                     .and_then(|f| f.parse().ok())
                     .expect("a page query");
                 asked.lock().unwrap().push(from);
-                tokio::time::sleep(delay).await;
+                most.fetch_max(held.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+                let mut mine = 0;
+                arrived.send_modify(|n| {
+                    *n += 1;
+                    mine = *n;
+                });
+                let last_of_mine = mine.div_ceil(SETTLE_CONCURRENCY) * SETTLE_CONCURRENCY;
+                let _ = arrived.subscribe().wait_for(|&n| n >= last_of_mine).await;
+                held.fetch_sub(1, Ordering::SeqCst);
                 StatusCode::NOT_FOUND.into_response()
             }
         }),
@@ -631,30 +646,30 @@ async fn stub_mirrors(asked: Arc<Mutex<Vec<u64>>>, delay: std::time::Duration) -
 /// run a page, from a cursor that moves on past the last run asked, so
 /// ten runs are read eight to a poll and the next poll is not the same
 /// eight again; and four at a time, so slow answers do not queue behind
-/// one another.
+/// one another. The stub answers a page only once four are asked together
+/// and counts the most it held, so the four are seen and not timed.
 ///
 /// Mutation that bites: ask the first `MAX_SETTLE_PAGES_PER_POLL` runs
 /// every poll, or one after another; the second poll repeats the first,
-/// or takes eight delays in turn.
+/// or the first page is never answered.
 #[tokio::test]
 async fn corridor_service_rotates_through_the_sends_in_flight_four_at_a_time() {
     let honest = SigningKey::from_bytes(&[0x61; 32]);
     let spaced = (0..10).map(|i| 10 * i);
     let node = build(solo_cfg(0), with_sends_in_flight(spaced, &honest)).expect("a node");
     let asked = Arc::new(Mutex::new(Vec::<u64>::new()));
-    let url = stub_mirrors(asked.clone(), std::time::Duration::from_millis(400)).await;
+    let most = Arc::new(AtomicUsize::new(0));
+    let url = stub_mirrors(asked.clone(), most.clone()).await;
     let lines = Arc::new(Mutex::new(Vec::<String>::new()));
     let service = service(&node, &url, &lines);
 
-    let began = std::time::Instant::now();
-    service.poll().await;
-    let took = began.elapsed();
+    within("the first poll is answered, four pages together", service.poll()).await;
     let mut first = std::mem::take(&mut *asked.lock().unwrap());
     first.sort();
     assert_eq!(first, (0..8).map(|i| 10 * i).collect::<Vec<u64>>(), "the first poll asks eight pages");
-    assert!(took < std::time::Duration::from_millis(1_500), "four at a time, not one after another: {took:?}");
+    assert_eq!(most.load(Ordering::SeqCst), SETTLE_CONCURRENCY, "four at a time, no more and no fewer");
 
-    service.poll().await;
+    within("the second poll is answered, four pages together", service.poll()).await;
     let mut second = std::mem::take(&mut *asked.lock().unwrap());
     second.sort();
     assert_eq!(second, vec![0, 10, 20, 30, 40, 50, 80, 90], "the next poll goes on from where the last stopped");
@@ -686,7 +701,7 @@ async fn corridor_service_does_not_follow_a_redirect() {
     let lines = Arc::new(Mutex::new(Vec::<String>::new()));
     let service = service(&node, &url, &lines);
     service.poll().await;
-    assert!(node.lock().pending.corridor_entries(PARTNER).is_empty(), "the redirect was not followed");
+    assert!(node.lock().pending().corridor_entries(PARTNER).is_empty(), "the redirect was not followed");
     let said = lines.lock().unwrap().join("\n");
     assert!(said.contains("302"), "{said}");
 }

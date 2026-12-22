@@ -7,13 +7,14 @@ use std::collections::VecDeque;
 use edet_kernel::constants as k;
 
 use crate::apply::{
-    debt_after, horizon, member, member_mut, open_obligation, rehold_public, require_party, require_signed, resolve,
-    seat_pair, Resolved,
+    debt_after, horizon, member, member_mut, open_obligation, rehold_public, require_buyer_signed, require_signed,
+    resolve, seat_pair, Resolved,
 };
 use crate::errors::*;
 use crate::state::State;
 use crate::types::*;
 
+use super::count;
 use super::netting::{net_mutual, nettable_rows};
 use super::receipts::{
     close_if_paid, cut, drain, obligations, pooled_part, receive, spend_newest, spend_oldest, total, write_stakes,
@@ -78,10 +79,31 @@ pub(crate) fn covered_after_release(
     netted: &[(ContractId, u64)],
     r: u64,
 ) -> u64 {
+    covered_after_release_holding(state, seller, buyer, paid, netted, r, 0)
+}
+
+/// **`covered_after_release` with `held` of the room kept back**: the most of
+/// `r` the room carries above `held`, `min(r, (room − held)⁺)`, and a cover
+/// the room will carry, `held` beside it, when it is booked. `held` is what
+/// the buyer's earlier offline promises, not yet ordered, may still claim
+/// (`count::Claim`): an offline purchase draws none of it. Nothing is reserved for
+/// it: it is a cap on this purchase, read off the room, and each reading
+/// below is the room less `held`. Releasing a unit frees at most a unit of
+/// room above `held` as it does of the room, so every step of the search
+/// keeps its argument.
+pub(crate) fn covered_after_release_holding(
+    state: &mut State,
+    seller: Option<MemberId>,
+    buyer: MemberId,
+    paid: u64,
+    netted: &[(ContractId, u64)],
+    r: u64,
+    held: u64,
+) -> u64 {
     if r == 0 {
         return 0;
     }
-    let Some(mut built) = state.cover_reader(buyer, r) else { return 0 };
+    let Some(mut built) = state.cover_reader(buyer, r.saturating_add(held)) else { return 0 };
     let seller_releases = |state: &State, room: u64| -> u64 {
         match seller {
             Some(s) => {
@@ -94,7 +116,7 @@ pub(crate) fn covered_after_release(
     let from = seller.unwrap_or(buyer);
     let mut x = seller_releases(state, r);
     for _ in 0..RELEASE_ROUNDS {
-        let s = cover_for(state, &mut built, from, x, r);
+        let s = cover_above(state, &mut built, from, x, r, held);
         let p = seller_releases(state, s);
         if p == x {
             return s.min(r);
@@ -107,18 +129,18 @@ pub(crate) fn covered_after_release(
             break;
         }
         let mid = lo + (hi - lo).div_ceil(2);
-        let s = cover_for(state, &mut built, from, mid, r);
+        let s = cover_above(state, &mut built, from, mid, r, held);
         if seller_releases(state, s) >= mid {
             lo = mid;
         } else {
             hi = mid - 1;
         }
     }
-    let s = cover_for(state, &mut built, from, lo, r).min(r);
+    let s = cover_above(state, &mut built, from, lo, r, held).min(r);
     // The receipt of `s` releases `p`, not `lo`: sound if the room that is
     // left carries `s` all the same.
     let p = seller_releases(state, s);
-    if p == lo || cover_for(state, &mut built, from, p, r) >= s {
+    if p == lo || cover_above(state, &mut built, from, p, r, held) >= s {
         return s;
     }
     let (mut lo, mut hi) = (0u64, s.saturating_sub(1));
@@ -127,7 +149,7 @@ pub(crate) fn covered_after_release(
             break;
         }
         let mid = lo + (hi - lo).div_ceil(2);
-        if cover_for(state, &mut built, from, seller_releases(state, mid), r) >= mid {
+        if cover_above(state, &mut built, from, seller_releases(state, mid), r, held) >= mid {
             lo = mid;
         } else {
             hi = mid - 1;
@@ -136,11 +158,25 @@ pub(crate) fn covered_after_release(
     lo
 }
 
+/// One reading of the cover above `held` the buyer `built` was built for
+/// finds once `from` has released `x`: the room up to `r` past `held`, less
+/// `held`.
+fn cover_above(
+    state: &mut State,
+    built: &mut crate::state::CoverReader,
+    from: MemberId,
+    x: u64,
+    r: u64,
+    held: u64,
+) -> u64 {
+    cover_for(state, built, from, x, r.saturating_add(held)).saturating_sub(held)
+}
+
 /// One reading of the cover the buyer `built` was built for finds once `from`
 /// has released `x`.
 fn cover_for(state: &mut State, built: &mut crate::state::CoverReader, from: MemberId, x: u64, r: u64) -> u64 {
     #[cfg(test)]
-    COUNT.with(|c| c.borrow_mut().covers += 1);
+    SEARCHES.with(|c| c.borrow_mut().covers += 1);
     state.residual_after_pool_release(built, from, x, r)
 }
 
@@ -156,7 +192,7 @@ const RELEASE_HALVINGS: usize = 16;
 /// the one measure of a loop whose trip count the amounts could choose.
 #[cfg(test)]
 #[derive(Default, Clone, Copy, Debug)]
-pub(crate) struct Count {
+pub(crate) struct Searches {
     pub covers: u64,
     pub receipts: u64,
     /// Networks `State::cover_network` built.
@@ -171,7 +207,7 @@ pub(crate) struct Count {
 
 #[cfg(test)]
 thread_local! {
-    pub(crate) static COUNT: std::cell::RefCell<Count> = std::cell::RefCell::new(Count::default());
+    pub(crate) static SEARCHES: std::cell::RefCell<Searches> = std::cell::RefCell::new(Searches::default());
 }
 
 /// What an invitation stakes: the purchase, as far as the inviter may confer,
@@ -288,6 +324,11 @@ pub(crate) struct Spec {
     /// may be dust-sized, and that writes no record of its own.
     pub pays_a_debt: bool,
     pub mode: Mode,
+    /// What an ordinary purchase made with no node answering carries
+    /// (`OfflineTerms`, `count`), and the end of its window, which they
+    /// bound; `None` for every other purchase, which draws cover first come.
+    pub offline: Option<OfflineTerms>,
+    pub not_after: u64,
 }
 
 /// **What a purchase of `amount` leaves to book**, read off the state and
@@ -376,12 +417,18 @@ pub(crate) fn purchase(
     signers: &[Key],
     sponsor: Option<crate::apply::Sponsor>,
 ) -> Res<Option<ContractId>> {
-    let Spec { seller, buyer, amount, maturity_epochs, arb, pays_a_debt, mode } = spec;
+    let Spec { seller, buyer, amount, maturity_epochs, arb, pays_a_debt, mode, offline, not_after } = spec;
     let seller = resolve(state, &seller, signers)?;
     let buyer = resolve(state, &buyer, signers)?;
     if seller == buyer {
         return Err(Error(ET_CTR_SELF_DEAL));
     }
+    // **Only an ordinary purchase is made with no node answering**: a send,
+    // a refund, a forward and a mirror carry no offline terms. Its terms are
+    // screened first, reading no member's row (`count::screen`): a seller's
+    // wallet can tell before it hands anything over.
+    let offline = if mode == Mode::Ordinary { offline } else { None };
+    count::screen(state, offline, arb.is_some(), amount, maturity_epochs, not_after)?;
     // A Suspended seller may be paid, which pays down what it owes; it may
     // not extend credit of its own, which is checked below once the IOU part
     // is known. An Exited seller is refused outright.
@@ -399,8 +446,22 @@ pub(crate) fn purchase(
     if !matches!(seller_status, MemberStatus::Active | MemberStatus::Suspended) {
         return Err(Error(ET_MEM_NOT_ACTIVE));
     }
+    // **A buyer the community's vote suspended after the pass its offline
+    // purchase was signed under is booked, not refused**
+    // (`count::suspended_after_pass`): an IOU with no cover, since a
+    // suspended member's capacity carries nothing (`State::cover_reader`), so
+    // the seller keeps its claim. Asked once the buyer has signed, with any
+    // key that pass named (`require_buyer_signed`). A `Fresh` buyer signed to
+    // get through `resolve` and is `Active` by construction.
+    let mut suspended_buyer = false;
     if matches!(mode, Mode::Ordinary | Mode::Send) {
-        require_party(state, buyer, signers)?;
+        if let Resolved::Existing(id) = buyer {
+            require_buyer_signed(state, id, signers, offline)?;
+            suspended_buyer = count::suspended_after_pass(state, id, offline);
+            if !suspended_buyer {
+                crate::apply::require_active(state, id)?;
+            }
+        }
     } else if let Resolved::Existing(id) = buyer {
         crate::apply::require_active(state, id)?;
     }
@@ -408,6 +469,11 @@ pub(crate) fn purchase(
     let Some(amount) = amount else {
         return Err(Error(ET_CTR_BAD_AMOUNT));
     };
+    // A first purchase is never made offline: the seller could read no pass
+    // for a row that is not there, nor the buyer for itself.
+    if offline.is_some() && (matches!(seller, Resolved::Fresh(_)) || matches!(buyer, Resolved::Fresh(_))) {
+        return Err(Error(ET_CNT_OFFLINE));
+    }
     // Everything below is minor units, so the sale closes exactly:
     // `netted + paid + covered + uncovered == amount`.
 
@@ -417,6 +483,22 @@ pub(crate) fn purchase(
         Resolved::Existing(id) => Some(id),
         Resolved::Fresh(_) => None,
     };
+    // **What the buyer's count lets an offline purchase draw** (`count`):
+    // inside its cover window, the part of its stretch nothing recorded
+    // claims, above what its earlier offline promises, not yet ordered, may
+    // still need; past the window, or from below the settled floor, nothing,
+    // and the purchase is booked as an IOU. Read once the buyer has signed. A
+    // purchase made with a node answering draws cover first come, as far as
+    // the room carries.
+    let claim = match offline {
+        Some(o) => count::claim_of(state, existing(buyer), o)?,
+        None => None,
+    };
+    let (free, held) = match (offline, claim) {
+        (None, _) => (u64::MAX, 0),
+        (Some(_), Some(c)) => (c.free, c.held),
+        (Some(_), None) => (0, 0),
+    };
     let Remainder { candidates: net_candidates, netted, nettable, paid, r } =
         remainder(state, existing(seller), existing(buyer), amount);
     // **A remainder at or below dust books nothing**, so it is covered by
@@ -425,9 +507,10 @@ pub(crate) fn purchase(
     // IOU part too small to book is.
     let books = r > state.params.dust_minor();
     let inside_horizon = maturity_epochs <= state.params.cover_horizon_epochs();
+    let can_cover = books && inside_horizon && maturity_epochs > 0 && free > 0;
     let covered = match existing(buyer) {
-        Some(b) if books && inside_horizon && maturity_epochs > 0 => {
-            covered_after_release(state, existing(seller), b, paid, &netted, r)
+        Some(b) if can_cover => {
+            covered_after_release_holding(state, existing(seller), b, paid, &netted, r.min(free), held)
         }
         _ => 0,
     };
@@ -435,18 +518,16 @@ pub(crate) fn purchase(
     // (`guarantee`): read here, staked once the buyer has a row to stake, as
     // far as the purchase.
     let vouch = match (existing(seller), existing(buyer)) {
-        (Some(s), None) if books && inside_horizon && maturity_epochs > 0 && seller_status == MemberStatus::Active => {
-            guarantee(state, s, r)
-        }
+        (Some(s), None) if can_cover && seller_status == MemberStatus::Active => guarantee(state, s, r.min(free)),
         _ => None,
     };
     // **A row seated as a seller has its first purchase stood behind by the
     // member that bought from it** (`stood_behind`), from anybody, where the
     // row has no cover of its own: read here, staked once the seller has a
-    // row to be paid in.
+    // row to be paid in. Never behind a suspended buyer's.
     let stood = match existing(buyer) {
-        Some(b) if mode == Mode::Ordinary && books && inside_horizon && maturity_epochs > 0 && covered == 0 => {
-            stood_behind(state, b, r)
+        Some(b) if mode == Mode::Ordinary && can_cover && covered == 0 && !suspended_buyer => {
+            stood_behind(state, b, r.min(free))
         }
         _ => None,
     };
@@ -491,7 +572,7 @@ pub(crate) fn purchase(
     let covered = match (vouch, stood) {
         (Some(Vouch { stake, conferrable }), _) => {
             state.record_stake(seller, buyer, stake, conferrable);
-            let c = covered_after_release(state, None, buyer, 0, &[], r).min(stake);
+            let c = covered_after_release(state, None, buyer, 0, &[], r.min(free)).min(stake);
             if c > 0 {
                 taken = state.reserve_capacity_up_to_minor(buyer, c);
             }
@@ -503,7 +584,7 @@ pub(crate) fn purchase(
         // gives, reserved, as any purchase's, once the seller is paid.
         (None, Some((by, Vouch { stake, conferrable }))) => {
             state.record_stake(by, buyer, stake, conferrable);
-            covered_after_release(state, seller_was, buyer, paid, &netted, r).min(stake)
+            covered_after_release_holding(state, seller_was, buyer, paid, &netted, r.min(free), held).min(stake)
         }
         (None, None) => covered,
     };
@@ -617,6 +698,12 @@ pub(crate) fn purchase(
     if !matches!(mode, Mode::Refund | Mode::Forward) {
         state.count_sale(seller, paid.saturating_add(if books { r } else { 0 }));
     }
+    // **The stretch, recorded**, whatever the purchase drew: the part of it
+    // no recorded stretch claims, so a later offline purchase of the buyer
+    // over it draws none of it.
+    if let Some(c) = claim {
+        count::record(state, buyer, &c)?;
+    }
     Ok(row)
 }
 
@@ -629,13 +716,26 @@ pub(crate) fn purchase(
 /// key signs. A debtor is never left unable to pay a creditor who cannot
 /// sign: every receipt pays its receiver's debts, the IOU to that creditor
 /// among them, so the debtor pays it down by selling to anybody.
-pub(super) fn repay(state: &mut State, seller: MemberId, buyer: MemberId, amount: f64, signers: &[Key]) -> Res<()> {
+///
+/// **A repayment records nothing of the count**: it draws no cover, so it
+/// claims none. One made with no node answering meets the same screen as an
+/// offline purchase (`count::screen`), its window and its term, and is signed
+/// by its buyer with any key the pass named.
+pub(super) fn repay(
+    state: &mut State,
+    seller: MemberId,
+    buyer: MemberId,
+    amount: f64,
+    spec: &Spec,
+    signers: &[Key],
+) -> Res<()> {
     require_signed(state, seller, signers)?;
-    require_signed(state, buyer, signers)?;
+    require_buyer_signed(state, buyer, signers, spec.offline)?;
     if !matches!(member(state, seller)?.status, MemberStatus::Active | MemberStatus::Suspended) {
         return Err(Error(ET_MEM_NOT_ACTIVE));
     }
     let amount = State::to_minor(amount);
+    count::screen(state, spec.offline, false, Some(amount), spec.maturity_epochs, spec.not_after)?;
     let candidates = nettable_rows(state, seller, buyer);
     let netted = net_mutual(state, amount, &candidates, None, true)?;
     debug_assert_eq!(netted, amount, "`repays` admitted exactly what nets");

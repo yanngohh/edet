@@ -59,7 +59,7 @@ use std::time::{Duration, Instant};
 mod common;
 use common::{
     await_height, decisions, found, heights, info_logs, init_home, node_log, observe, peer_entry, process_state,
-    proposals, rounds, scratch, signal, spawn_env, votes_cast, Budget, Cluster,
+    proposals, rounds, scratch, signal, spawn_env, votes_cast, Budget, Cluster, HANG,
 };
 
 const CHAIN_ID: &str = "edet-weighted-test";
@@ -176,10 +176,7 @@ fn assert_stopped(cluster: &Cluster, slots: &[usize]) {
         if states.iter().all(|s| *s == Some('T')) {
             return;
         }
-        assert!(
-            start.elapsed() < Duration::from_secs(30),
-            "the stop never reached {slots:?} in 30 s: states {states:?}"
-        );
+        assert!(start.elapsed() < HANG, "the stop never reached {slots:?}: states {states:?}");
         std::thread::sleep(Duration::from_millis(50));
     }
 }
@@ -628,7 +625,7 @@ fn more_than_a_third_of_the_power_stopped_halts_until_it_returns() {
                 }
             }
             assert!(
-                start.elapsed() < Duration::from_secs(120),
+                start.elapsed() < HANG,
                 "{}",
                 report(
                     &home,

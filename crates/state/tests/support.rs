@@ -208,6 +208,7 @@ fn buy_at(c: &mut Chain, buyer: MemberId, seller: MemberId, amount: f64, term: u
             amount,
             maturity_epochs: term,
             arb: None,
+            offline: None,
         },
         &[key(seller as usize), key(buyer as usize)],
     );
@@ -258,6 +259,7 @@ fn a_listing_cannot_name_a_member_who_has_left() {
     let mut c = Chain::founded(1, 2);
     let (sup, gone) = (1u64, 2u64);
     c.back(0, sup, 500.0);
+    c.ask_to_leave(gone, &[key(gone as usize)]);
     c.ok(Tx::Exit { member: gone }, &[key(gone as usize)]);
     c.err(
         Tx::ListBeneficiaries { supporter: sup, entries: vec![(gone, 0.5)] },

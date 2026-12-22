@@ -1,6 +1,6 @@
 [package]
 name = "edet-tauri"
-version = "0.8.1"
+version = "0.8.3"
 edition = "2021"
 description = "edet desktop/mobile client — signs locally, reads and submits over a node's HTTP API"
 license = "GPL-3.0-or-later"
@@ -39,12 +39,16 @@ tauri-plugin-notification = "2"
 # No `edet-node`. The client used to depend on the whole node — engine,
 # store, consensus — to serve its own reads in-process. It reads over HTTP
 # now, so the ledger crates are not in this build graph at all; what is left
-# is a WebView and custody. (This is also most of the APK:
-# the packaged .so was ~48 MB of it.)
-# `serde` only, and only for `android_keystore`'s two plugin payloads. The
-# node's view types were what needed `serde_json` here; they are the node's
-# business now.
+# is a WebView, custody, and on a Linux desktop a watch on a node run beside
+# it as a systemd service (`node_host`), which links none of the node either.
+# (This is also most of the APK: the packaged .so was ~48 MB of it.)
+# `serde` for `android_keystore`'s two plugin payloads and the node watch's
+# readings (`node_host`). The node's view types are the node's business: the
+# client reads them over HTTP.
 serde = { version = "1", features = ["derive"] }
+# The node on this computer (`node_host`): its `status.json`, a halt's 503
+# body, and the service's configuration file in the app's own directory.
+serde_json = "1"
 # OS keychain for the identity-vault device key: macOS/iOS Keychain, Windows
 # Credential Manager, Linux freedesktop Secret Service (zbus, pure Rust — no
 # libdbus at build time). NOT compiled for Android: keyring has no Android

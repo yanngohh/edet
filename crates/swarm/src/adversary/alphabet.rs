@@ -10,6 +10,8 @@ use edet_state::state::State;
 use edet_state::tx::Tx;
 use edet_state::types::*;
 
+use edet_state::count::MAX_COUNT;
+
 use crate::keys::{consensus_key, consensus_proof};
 use crate::rng::Entropy;
 
@@ -19,7 +21,7 @@ impl<E: Entropy> Fuzz<E> {
     // ------------------------------------------------------- the alphabet --
 
     pub(super) fn tx(&mut self) -> Tx {
-        match self.weighted(&[4, 4, 3, 3, 4, 3, 6, 30, 4, 4, 3, 5, 8, 8, 3, 4]) {
+        match self.weighted(&[4, 4, 3, 3, 4, 3, 6, 30, 4, 4, 3, 5, 8, 8, 3, 4, 3]) {
             0 => self.register_guardians(),
             1 => self.rotate_request(),
             2 => Tx::RotateVeto { member: self.rotating() },
@@ -35,7 +37,8 @@ impl<E: Entropy> Fuzz<E> {
             12 => Tx::Propose { author: self.member(), kind: self.kind() },
             13 => self.assent(),
             14 => Tx::ForfeitBonds { member: self.member() },
-            _ => self.withdraw(),
+            15 => self.withdraw(),
+            _ => Tx::Stay { member: self.member() },
         }
     }
 
@@ -251,7 +254,63 @@ impl<E: Entropy> Fuzz<E> {
         } else {
             None
         };
-        Tx::Sale { seller, buyer, amount, maturity_epochs, arb }
+        let offline = self.offline_terms(&buyer, amount);
+        Tx::Sale { seller, buyer, amount, maturity_epochs, arb, offline }
+    }
+
+    /// **The offline terms a purchase carries**, one time in five; otherwise
+    /// none, the purchase made with a node answering. When sane, a pass read
+    /// inside its life and the stretch an honest single device signs: from
+    /// the highest point of its buyer's count the ledger records, as far as
+    /// the amount. Otherwise a pass read in the future, at genesis, at the end
+    /// of time or too long ago for any window, and a stretch one another of
+    /// the buyer's already claims, one below its floor, one that starts past
+    /// its end, one longer than the purchase, one past the highest count, an
+    /// empty one, or one past a gap, as a promise still in flight leaves.
+    fn offline_terms(&mut self, buyer: &Party, amount: f64) -> Option<OfflineTerms> {
+        if !self.rng.chance(0.2) {
+            return None;
+        }
+        let st = &self.c.st;
+        let count = match buyer {
+            Party::Member(id) => st.members.get(id).map(|m| m.count.clone()),
+            Party::Key(k) => st.member_of_key(k).and_then(|id| st.members.get(&id)).map(|m| m.count.clone()),
+        }
+        .unwrap_or_default();
+        let (top, settled) = (edet_state::count::Figures::of(st, &count).top, count.settled);
+        let len = if amount.is_finite() && amount > 0.0 { State::to_minor(amount) } else { 0 };
+        let stretch = if self.sane() {
+            Stretch { lo: top, hi: top.saturating_add(len) }
+        } else {
+            match self.weighted(&[20, 10, 10, 10, 10, 10, 10]) {
+                0 => {
+                    let lo = top.saturating_sub(self.rng.below(top.saturating_add(1)));
+                    Stretch { lo, hi: lo.saturating_add(len) }
+                }
+                1 => {
+                    let lo = settled.saturating_sub(1 + self.rng.below(100));
+                    Stretch { lo, hi: lo.saturating_add(len) }
+                }
+                2 => Stretch { lo: top.saturating_add(len).saturating_add(1), hi: top },
+                3 => Stretch { lo: top, hi: top.saturating_add(len).saturating_add(1 + self.rng.below(100)) },
+                4 => {
+                    let lo = MAX_COUNT.saturating_sub(len / 2);
+                    Stretch { lo, hi: lo.saturating_add(len) }
+                }
+                5 => Stretch { lo: top, hi: top },
+                _ => {
+                    let lo = top.saturating_add(1 + self.rng.below(len.saturating_add(1)));
+                    Stretch { lo, hi: lo.saturating_add(len) }
+                }
+            }
+        };
+        let epoch = self.c.st.epoch;
+        let pass_epoch = if self.sane() {
+            epoch.saturating_sub(self.rng.below(k::MAX_PASS_LIFE_EPOCHS + 1))
+        } else {
+            self.pick(&[epoch.saturating_add(1), 0, u64::MAX, epoch.saturating_sub(k::MAX_TX_LIFETIME_EPOCHS + 1)])
+        };
+        Some(OfflineTerms { pass_epoch, stretch })
     }
 
     /// Arbitration terms: three arbiters who are not parties, a quorum of two,
@@ -420,6 +479,8 @@ impl<E: Entropy> Fuzz<E> {
             ParamKey::FadeTerms,
             ParamKey::SeatFraction,
             ParamKey::StakeFraction,
+            ParamKey::PassLife,
+            ParamKey::CoverWindow,
         ])
     }
 

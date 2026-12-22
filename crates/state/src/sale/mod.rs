@@ -40,6 +40,7 @@
 //! theirs pays anything down, and selling still earns no standing.
 
 mod carry;
+pub mod count;
 mod cover;
 mod netting;
 mod receipts;
@@ -61,7 +62,7 @@ pub(crate) use cover::{
     covered_after_release, hand_back, lapse, levy_legs, mirror_term, purchase, spend_stood, stake_relieved, Mode, Spec,
 };
 #[cfg(test)]
-pub(crate) use cover::{Count, COUNT};
+pub(crate) use cover::{Searches, SEARCHES};
 pub(crate) use netting::{net_hop, nettable_rows};
 use receipts::{drain, exited, obligations, receive, total, write_stakes, Earned, Trail};
 pub(crate) use receipts::{spend_newest, spend_oldest, Parts};
@@ -287,7 +288,9 @@ pub fn in_kind_part(state: &State, c: &Contract) -> u64 {
 }
 
 /// **The purchase.** See the module note for the order; this is where it is
-/// kept.
+/// kept. `offline` is what a purchase made with no node answering carries
+/// (`count`), and `not_after` the end of the envelope's window, which its
+/// terms bound.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn sale(
     state: &mut State,
@@ -296,24 +299,30 @@ pub(crate) fn sale(
     amount: f64,
     maturity_epochs: u64,
     arb: Option<ArbTermsWire>,
+    offline: Option<OfflineTerms>,
+    not_after: u64,
     signers: &[Key],
     sponsor: Option<crate::apply::Sponsor>,
 ) -> Res<()> {
-    if arb.is_none() {
-        if let Some((s, b)) = repays(state, &seller, &buyer, amount) {
-            return repay(state, s, b, amount, signers);
-        }
-    }
+    let repaid = if arb.is_none() { repays(state, &seller, &buyer, amount) } else { None };
     // A payment that only pays debts down may be dust-sized: the one cent
     // left owed to the community is paid this way.
-    let pays_a_debt = arb.is_none() && pays_down(state, &seller, &buyer, amount).is_some();
+    let pays_a_debt = repaid.is_none() && arb.is_none() && pays_down(state, &seller, &buyer, amount).is_some();
     let minor = ((amount > state.params.dust || pays_a_debt) && State::amount_representable(amount))
         .then(|| State::to_minor(amount));
-    purchase(
-        state,
-        Spec { seller, buyer, amount: minor, maturity_epochs, arb, pays_a_debt, mode: Mode::Ordinary },
-        signers,
-        sponsor,
-    )
-    .map(|_| ())
+    let spec = Spec {
+        seller,
+        buyer,
+        amount: minor,
+        maturity_epochs,
+        arb,
+        pays_a_debt,
+        mode: Mode::Ordinary,
+        offline,
+        not_after,
+    };
+    if let Some((s, b)) = repaid {
+        return repay(state, s, b, amount, &spec, signers);
+    }
+    purchase(state, spec, signers, sponsor).map(|_| ())
 }

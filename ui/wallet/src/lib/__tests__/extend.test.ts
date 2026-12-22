@@ -9,7 +9,7 @@
  *
  * Mutations that bite: drop the `covered` branch of `extendBlocker` (the
  * covered cases read null); drop its carried-over branch (the carried row
- * reads null); compare `<` for `<=` in `extendProblem` (the
+ * reads null); drop the `left` branch (the departed party's row reads null); compare `<` for `<=` in `extendProblem` (the
  * same-date case passes); drop the horizon bound (the far case passes); build
  * the plan with one signer (the signers case); change the constant (the pin
  * to the kernel); have `extensionWaiting` answer false (the waiting case).
@@ -93,6 +93,19 @@ describe('which rows can be extended', () => {
         for (const status of ['expired', 'settled', 'cured'] as const) {
             expect(extendBlocker(iou({ status }), 2), status).toBe('closed');
         }
+    });
+
+    it('refuses a row whose other party has left: what it is paid goes to the reserve, and it signs for nobody who loses', () => {
+        expect(extendBlocker(iou(), 2, 'exited')).toBe('left');
+        expect(canExtend(iou(), 2, TODAY, 'exited')).toBe(false);
+        expect(extendProblem(iou(), 2, TODAY, 101, 'exited')).toBe('left');
+        // A suspended party still loses on its own IOU, and an unread status is no departure.
+        expect(extendBlocker(iou(), 2, 'suspended')).toBeNull();
+        expect(extendBlocker(iou(), 2, 'active')).toBeNull();
+        expect(extendBlocker(iou(), 2, undefined)).toBeNull();
+        // The row's own refusals come first, as the ledger asks them.
+        expect(extendBlocker(iou({ status: 'expired' }), 2, 'exited')).toBe('closed');
+        expect(extendBlocker(iou({ owed: 'community', community_part: 30 }), 2, 'exited')).toBe('covered');
     });
 
     it('refuses a row whose parties the node did not name, and one that names the same member twice', () => {

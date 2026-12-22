@@ -2,11 +2,12 @@
 //! own viewer credential against: attestations for
 //! `ui/wallet/src/lib/__tests__/attest.test.ts`, with `sealed`, sealed
 //! envelopes for `sealed.test.ts`, with `viewer`, the bytes a viewer
-//! credential signs for `key-proof.test.ts`, and with `recovery`, the digest a
+//! credential signs for `key-proof.test.ts`, with `recovery`, the digest a
 //! seed member's assent to a recovered chain signs and the request codes that
-//! carry a new set to it.
+//! carry a new set to it, and with `pass`, the passes a seller's wallet
+//! verifies for `pass.test.ts` and the bytes `edet_node::pass` refuses.
 //!
-//! `cargo run -p edet-node --features serve --example attest_fixture [sealed|viewer|recovery]`
+//! `cargo run -p edet-node --features serve --example attest_fixture [sealed|viewer|recovery|pass]`
 //!
 //! A wallet believes a figure when validators holding more than a third of the
 //! voting power signed it (`edet_node::attest`), so it recomputes what each
@@ -24,6 +25,7 @@ use edet_node::attest::{
     attest_digest, recovery_digest, recovery_request_code, set_fingerprint, RecoveryRequest, MAX_RECOVERY_SET_POWER,
     RECOVERY_QR_VALIDATORS,
 };
+use edet_node::pass::{self, Pass, MAX_PASS_KEYS};
 use edet_node::serve::sealed::{seal_with, x25519_public};
 use edet_node::serve::{body_digest, viewer_auth_message_for};
 
@@ -115,7 +117,136 @@ const RECOVERIES: [Assenting; 4] = [
     ("x", 1 << 40, [0xa5; 32], "y", [0x5a; 32], 0, 0),
 ];
 
+/// **The passes a wallet verifies**: every field varied at least once against
+/// the first, the longest chain id and the most keys a pass names, and a
+/// ceiling at `MAX_COUNT`, past what a double holds, so a verifier that read
+/// a figure as a double, dropped a length prefix or read an integer
+/// big-endian fails here.
+fn passes() -> Vec<Pass> {
+    let first = Pass {
+        chain_id: CHAIN.into(),
+        member: 7,
+        keys: vec![[0x11; 32]],
+        read_epoch: 20734,
+        good_until: 20737,
+        top: 12_000,
+        ceiling: 20_000,
+    };
+    vec![
+        first.clone(),
+        Pass { chain_id: "x".into(), ..first.clone() },
+        Pass { member: 1 << 40, ..first.clone() },
+        Pass { keys: vec![[0x11; 32], [0x22; 32], [0xfe; 32]], ..first.clone() },
+        Pass { read_epoch: 0, good_until: 7, top: 0, ceiling: 0, ..first.clone() },
+        Pass { top: 20_000, ..first.clone() },
+        Pass {
+            chain_id: "c".repeat(edet_state::corridor::MAX_CHAIN_ID_LEN),
+            keys: (1..=MAX_PASS_KEYS as u8).map(|i| [i; 32]).collect(),
+            top: edet_state::count::MAX_COUNT - 1,
+            ceiling: edet_state::count::MAX_COUNT,
+            ..first
+        },
+    ]
+}
+
+/// **Bytes no honest validator writes, and why `Pass::from_bytes` refuses
+/// each**: the wallet must refuse every one for the same reason, or a seller
+/// takes a pass the node's own reader would not.
+fn refused_passes() -> Vec<(&'static str, Vec<u8>)> {
+    let good = passes()[0].clone();
+    let bytes = good.to_bytes();
+    let with = |f: &dyn Fn(&mut Pass)| {
+        let mut p = good.clone();
+        f(&mut p);
+        p.to_bytes()
+    };
+    let mut other_domain = bytes.clone();
+    other_domain[0] ^= 1;
+    let mut trailing = bytes.clone();
+    trailing.push(0);
+    let mut not_utf8 = bytes.clone();
+    // The chain id's first byte: after the domain and its eight-byte length.
+    not_utf8[pass::PASS_DOMAIN.len() + 8] = 0xff;
+    vec![
+        ("other domain", other_domain),
+        ("a byte past the pass", trailing),
+        ("cut short", bytes[..bytes.len() - 1].to_vec()),
+        ("nothing", Vec::new()),
+        ("an empty chain id", with(&|p| p.chain_id = String::new())),
+        ("a chain id too long", with(&|p| p.chain_id = "c".repeat(edet_state::corridor::MAX_CHAIN_ID_LEN + 1))),
+        ("a chain id not UTF-8", not_utf8),
+        ("no key", with(&|p| p.keys.clear())),
+        ("a key too many", with(&|p| p.keys = (1..=MAX_PASS_KEYS as u8 + 1).map(|i| [i; 32]).collect())),
+        ("keys out of order", with(&|p| p.keys = vec![[0x22; 32], [0x11; 32]])),
+        ("a key twice", with(&|p| p.keys = vec![[0x11; 32], [0x11; 32]])),
+        ("an end at the read", with(&|p| p.good_until = p.read_epoch)),
+        ("an end before the read", with(&|p| p.good_until = p.read_epoch - 1)),
+        ("a life too long", with(&|p| p.good_until = p.read_epoch + edet_kernel::constants::MAX_PASS_LIFE_EPOCHS + 1)),
+        ("a top above the ceiling", with(&|p| p.top = p.ceiling + 1)),
+        ("a ceiling past the count", with(&|p| p.ceiling = edet_state::count::MAX_COUNT + 1)),
+    ]
+}
+
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("pass") {
+        let signer = SigningKey::from_bytes(&[9u8; 32]);
+        let key = signer.verifying_key().to_bytes();
+        println!("export const PASS_SIGNER_KEY = '{}';", hex(&key));
+        println!("export const PASS_VECTORS = [");
+        for p in passes() {
+            let bytes = p.to_bytes();
+            let sig = signer.sign(&pass::digest(&bytes)).to_bytes();
+            assert_eq!(pass::verify(&bytes, &key, &sig), Ok(p.clone()), "a fixture pass verifies");
+            let keys: Vec<String> = p.keys.iter().map(|k| format!("'{}'", hex(k))).collect();
+            println!(
+                "    {{ bytes: '{}', digest: '{}', sig: '{}', chain: '{}', member: '{}', keys: [{}], readEpoch: '{}', goodUntil: '{}', top: '{}', ceiling: '{}' }},",
+                hex(&bytes),
+                hex(&pass::digest(&bytes)),
+                hex(&sig),
+                p.chain_id,
+                p.member,
+                keys.join(", "),
+                p.read_epoch,
+                p.good_until,
+                p.top,
+                p.ceiling
+            );
+        }
+        println!("];");
+        println!("export const PASS_REFUSALS = [");
+        for (what, bytes) in refused_passes() {
+            let error = Pass::from_bytes(&bytes).expect_err("a refused fixture is refused");
+            println!("    {{ what: '{what}', bytes: '{}', error: '{error:?}' }},", hex(&bytes));
+        }
+        println!("];");
+        // Bytes the reader takes, under a signature that must not verify: one
+        // over other bytes, one by another key, and the identity point as the
+        // key with the signature it admits under a lax check (R the identity,
+        // s zero), which a strict verifier refuses as a key of small order.
+        let bytes = passes()[0].to_bytes();
+        let other = signer.sign(&pass::digest(&passes()[1].to_bytes())).to_bytes();
+        let stranger = SigningKey::from_bytes(&[10u8; 32]).verifying_key().to_bytes();
+        let mut identity = [0u8; 32];
+        identity[0] = 1;
+        let mut lax = [0u8; 64];
+        lax[0] = 1;
+        println!("export const PASS_BAD_SIGNATURES = [");
+        for (what, k, sig) in [
+            ("a signature over other bytes", key, other),
+            ("another key", stranger, signer.sign(&pass::digest(&bytes)).to_bytes()),
+            ("a key of small order", identity, lax),
+        ] {
+            let error = pass::verify(&bytes, &k, &sig).expect_err("a bad signature is refused");
+            println!(
+                "    {{ what: '{what}', bytes: '{}', key: '{}', sig: '{}', error: '{error:?}' }},",
+                hex(&bytes),
+                hex(&k),
+                hex(&sig)
+            );
+        }
+        println!("];");
+        return;
+    }
     if std::env::args().nth(1).as_deref() == Some("recovery") {
         let signer = SigningKey::from_bytes(&[7u8; 32]);
         println!("export const RECOVERY_SIGNER_SEED = '{}';", hex(&signer.to_bytes()));

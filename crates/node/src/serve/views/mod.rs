@@ -2,11 +2,12 @@
 //! commands so both surfaces return identical shapes.
 //!
 //! **A view that reads the ledger is built on the generation's copy, off the
-//! node lock** (`core::Generation`, `NodeCore::read_base`): the HTTP handler
-//! takes the copy and the figures that move with every block under a short
-//! lock and calls the `*_on` form here with no lock held, so a page of up to
-//! `MAX_VIEW_ITEMS` rows never holds the lock a commit needs. The forms taking
-//! a `&NodeCore` are the same views for an in-process caller.
+//! node lock** (`core::Generation`, `Node::read_base`): the HTTP handler takes
+//! the copy the last commit published and the figures that move with every
+//! block from the read side, with no node lock, and calls the `*_on` form here,
+//! so a page of up to `MAX_VIEW_ITEMS` rows never holds the lock a commit
+//! needs. The forms taking a `&NodeCore` are the same views for an in-process
+//! caller holding it.
 
 use serde_json::{json, Value};
 
@@ -26,6 +27,7 @@ use edet_view::disclose::{seal_amount, viewer_is_validator};
 mod corridor;
 mod dry_run;
 mod members;
+mod pass;
 mod pending;
 mod proof;
 #[cfg(test)]
@@ -37,14 +39,15 @@ pub use corridor::{
     corridor_sends_page_on, corridors_on, SENDS_PAGE_BYTES,
 };
 pub use dry_run::{
-    check_tx, check_tx_begin, check_tx_prepare, tx_digest, tx_outcome, Begun, Checked, DryRun, TxDigestReq, Verified,
-    Verify,
+    check_tx, check_tx_begin, check_tx_prepare, tx_digest, tx_outcome, tx_outcome_on, Begun, Checked, DryRun,
+    TxDigestReq, Verified, Verify,
 };
 pub use members::{
-    contracts, contracts_on, member, member_detail, member_on, members, members_on, members_rows, whois, MemberDetail,
-    MembersRows,
+    contracts, contracts_on, member, member_detail, member_on, members, members_on, members_rows, whois, whois_on,
+    MemberDetail, MembersRows,
 };
-pub use pending::{pending, pending_by_key};
+pub use pass::{pass_draft, PassDraft, PassRefusal};
+pub use pending::{pending, pending_by_key, pending_by_key_on, pending_on};
 pub use proof::{proof_contract, proof_member};
 
 /// Hard cap on how many entries any single view (`members`, `contracts`)
@@ -186,6 +189,20 @@ fn seat_room_rows(st: &edet_state::State) -> u64 {
         .saturating_sub(edet_kernel::flow::committed_total(&st.seat_committed) / st.seat_price_minor().max(1))
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Times `/network`'s seed headroom was computed: what a probe reads to
+    /// say a read at one generation computes it once.
+    pub(crate) static HEADROOM_READS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// `seed::headroom`, counted for a probe and nothing outside a test.
+fn seed_headroom_of(st: &edet_state::State) -> f64 {
+    #[cfg(test)]
+    HEADROOM_READS.with(|r| r.set(r.get() + 1));
+    edet_state::seed::headroom(st)
+}
+
 /// **`/network`'s sums over the roll and the book**, as this view serves them:
 /// computed once per generation (`Generation::network_aggregates`), since each
 /// walks the members or the contracts and `/network` is the read every wallet
@@ -197,6 +214,7 @@ pub struct NetworkAggregates {
     utilisation: f64,
     reserve: f64,
     live_external_seed: f64,
+    seed_headroom: f64,
     uncovered_obligations: usize,
     contracts_paid: usize,
     contracts_cured: usize,
@@ -249,6 +267,10 @@ impl NetworkAggregates {
     /// seed reads those rows' lent parts, which each row seals. Its bucket is
     /// never served above the external seed, a public figure it cannot exceed.
     ///
+    /// **The seed headroom folds over every seed member's rows**
+    /// (`seed::headroom`, through the live roll), and served per request it
+    /// cost `/network` 0.95 ms at 5,000 seed members against 0.14 ms at 1,000.
+    ///
     /// **The record counts contracts, and members in default.** One default
     /// is several rows: the creditor's remnant, a piece per seed member whose
     /// arc carried it, each of those members' legs and, carried, a row per
@@ -278,7 +300,7 @@ impl NetworkAggregates {
         };
         let live =
             |c: &&edet_state::types::Contract| matches!(c.status, ContractStatus::Active | ContractStatus::Expired);
-        let contracts = || st.contracts.values().filter(|c| c.debtor != c.creditor);
+        let contracts = || st.contracts.values().map(|c| &**c).filter(|c| c.debtor != c.creditor);
         let dust = st.params.dust_minor();
         NetworkAggregates {
             active_members: st.members.values().filter(|m| matches!(m.status, MemberStatus::Active)).count(),
@@ -286,6 +308,7 @@ impl NetworkAggregates {
             utilisation,
             reserve,
             live_external_seed,
+            seed_headroom: seed_headroom_of(st),
             uncovered_obligations: contracts().filter(|c| !c.covered).filter(live).count(),
             contracts_paid: contracts()
                 .filter(|c| matches!(c.status, ContractStatus::Settled | ContractStatus::Cured) && c.owed != Owed::Paid)
@@ -302,22 +325,23 @@ impl NetworkAggregates {
     pub(crate) fn contracts_open(&self) -> usize {
         self.contracts_open
     }
+
+    #[cfg(test)]
+    pub(crate) fn seed_headroom(&self) -> f64 {
+        self.seed_headroom
+    }
 }
 
 pub fn network(core: &NodeCore, cfg: &Config, viewer: Option<u64>) -> Value {
-    network_on(&core.read_base(), &core.replica.live_validator_set(), cfg, viewer)
+    network_on(&core.read_base(), cfg, viewer)
 }
 
-/// `network` on a read's base, off the node lock, with the set the ledger
-/// names for the next height (`Replica::live_validator_set`), read under the
-/// same lock as the base.
-pub fn network_on(
-    base: &ReadBase,
-    validator_set: &[(edet_state::types::Key, u64)],
-    cfg: &Config,
-    viewer: Option<u64>,
-) -> Value {
+/// `network` on a read's base, off the node lock, with the set its ledger
+/// names for the next height (`replica::validator_set_of`).
+pub fn network_on(base: &ReadBase, cfg: &Config, viewer: Option<u64>) -> Value {
     let st = base.state();
+    let validator_set = crate::replica::validator_set_of(st);
+    let validator_set = &validator_set[..];
     let sums = base.copy.network_aggregates();
     let mut out = json!({
         "index": base.index,
@@ -334,6 +358,14 @@ pub fn network_on(
         // changed, so a wallet reads them only then
         // (`ui/wallet/src/lib/node.ts::pollActive`).
         "moved_at": base.moved_at,
+        // **The lowest height this node still holds** (`Replica::
+        // history_min_height`), what it serves a syncing peer from: the
+        // margin's blocks below the head, pruned at each snapshot. A node
+        // whose height is below the floor of every node it could sync from
+        // cannot take the blocks it missed, and carries a state
+        // (`export-snapshot`, `import-snapshot`); a wallet's Node screen says
+        // so beside the gap (`ui/wallet/src/lib/nodeHost.ts::behindBy`).
+        "history_floor": base.history_floor,
         // The digest a wallet signs is bound to the chain id, so a wallet
         // computing its own (`ui/wallet/src/lib/txdigest.ts`) reads it from here or
         // from its network declaration rather than guessing `DEV_CHAIN_ID`.
@@ -417,7 +449,7 @@ pub fn network_on(
         // What one more epoch of amendments may still admit (§Governance), so a
         // community planning a ceremony can see the bound before it drafts
         // one rather than after it is refused.
-        "seed_headroom": edet_state::seed::headroom(st),
+        "seed_headroom": sums.seed_headroom,
         // Pinned at 1.0 means the ceiling binds and credit is being rationed
         // first-come-first-served.
         "utilisation": sums.utilisation,

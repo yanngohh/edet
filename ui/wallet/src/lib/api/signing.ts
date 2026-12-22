@@ -22,6 +22,26 @@ export interface SignedTx {
     signatures: number[][];
 }
 
+/**
+ * A stretch of a member's count, `(lo, hi]` in minor units
+ * (`crates/state/src/types.rs::Stretch`): the part of the running total of
+ * cover the member promised with no node answering that a purchase claims.
+ */
+export interface StretchWire {
+    lo: number;
+    hi: number;
+}
+
+/**
+ * What a purchase made with no node answering adds
+ * (`crates/state/src/types.rs::OfflineTerms`): the epoch of the pass the
+ * seller read, then the stretch of the buyer's count the purchase claims.
+ */
+export interface OfflineTermsWire {
+    pass_epoch: number;
+    stretch: StretchWire;
+}
+
 /** A transaction plus the member ids whose signatures it requires. */
 /**
  * The transaction alphabet, mirroring `crates/state/src/tx.rs` variant for
@@ -50,6 +70,7 @@ export type Tx =
               amount: number;
               maturity_epochs: number;
               arb: ArbTermsView | null;
+              offline?: OfflineTermsWire | null;
           };
       }
     | { Exit: { member: number } }
@@ -76,7 +97,8 @@ export type Tx =
     | { CorridorSettle: { partner: string; evidence: Evidence } }
     | { CorridorSetUpdate: { partner: string; evidence: Evidence } }
     | { CorridorPartnerUnit: { partner: string; evidence: Evidence } }
-    | { CorridorForward: { partner: string; n: number; evidence: Evidence } };
+    | { CorridorForward: { partner: string; n: number; evidence: Evidence } }
+    | { Stay: { member: number } };
 
 export interface TxPlan {
     tx: Tx;

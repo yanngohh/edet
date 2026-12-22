@@ -21,6 +21,7 @@
   import AccountRecovery from './AccountRecovery.svelte';
   import BackupSecurity from './BackupSecurity.svelte';
   import AccountActions from './AccountActions.svelte';
+  import NodeHostSettings from './NodeHostSettings.svelte';
   import NetworkCodeScan from '../components/NetworkCodeScan.svelte';
   import ReauthDialog from '../components/ReauthDialog.svelte';
   import {
@@ -442,6 +443,9 @@
         <i class="material-icons" aria-hidden="true">chevron_right</i>
       </button>
     </div>
+
+    <!-- A node run on this computer, where the app can watch one -->
+    <NodeHostSettings />
 
     <!-- Lock, change identity, leave -->
     <AccountActions />

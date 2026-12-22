@@ -24,6 +24,7 @@ vi.mock('../node', async () => {
         memberKeyOf: writable(() => null),
         networkId: writable('local'),
         networkView: writable({ chain_id: 'edet-dev', epoch: 100 }),
+        nodeUp: writable(true),
         paramsView: writable(null),
         pendingHome: () => 'http://node.test',
         refreshSoon: () => {},

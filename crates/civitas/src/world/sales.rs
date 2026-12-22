@@ -43,8 +43,9 @@ impl World {
         let Tx::Sale { seller, buyer, amount, .. } = tx else { return None };
         let st = self.st();
         let (s, b) = (member_of(st, seller), member_of(st, buyer));
-        let live =
-            |c: &&edet_state::types::Contract| matches!(c.status, ContractStatus::Active | ContractStatus::Expired);
+        let live = |c: &&edet_state::shared::Shared<edet_state::types::Contract>| {
+            matches!(c.status, ContractStatus::Active | ContractStatus::Expired)
+        };
         let in_kind = match (s, b) {
             (Some(s), Some(b)) => st
                 .contracts
@@ -104,7 +105,7 @@ impl World {
         let st = self.st();
         let (s, b) = (member_of(st, &before.seller)?, member_of(st, &before.buyer)?);
         let written: Vec<&edet_state::types::Contract> = (before.next_contract..st.next_contract)
-            .filter_map(|id| st.contracts.get(&id))
+            .filter_map(|id| st.contracts.get(&id).map(|c| &**c))
             .collect();
         let booked = written
             .iter()

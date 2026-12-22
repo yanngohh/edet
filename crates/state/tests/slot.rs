@@ -22,6 +22,7 @@ fn seat(c: &mut Chain, sponsor: MemberId, fresh: Key) -> MemberId {
             amount: 10.0,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[kk(sponsor), fresh],
     );
@@ -85,6 +86,7 @@ fn a_refused_free_class_self_act_spends_the_slot_too() {
     c.back(u, s, 1000.0);
     let fresh = stranger_key(3);
     let row = seat(&mut c, s, fresh);
+    c.ask_to_leave(row, &[fresh]);
     let before = c.st.applied_count();
     c.err(Tx::Exit { member: row }, &[fresh], ET_LIF_OUTSTANDING_DEBT);
     assert!(!c.st.members[&row].seat_slot);
@@ -120,6 +122,7 @@ fn nobody_burns_another_members_slot_and_a_trade_never_spends_one() {
             amount: 5.0,
             maturity_epochs: MATURITY,
             arb: None,
+            offline: None,
         },
         &[kk(s), fresh2],
     );
@@ -165,7 +168,8 @@ fn a_row_seated_on_a_returned_seat_holds_a_slot_of_its_own() {
     let mut c = Chain::founded(1, 1);
     // The in-edge of 10.00 the seating left is under the establishment floor,
     // so it names nobody (it stands above a minor unit for about 3,450 epochs
-    // at the genesis ratio) and the row is retired once its window is past.
+    // at the genesis ratio) and the row is retired once its window is past,
+    // a whole exit delay after the sweep finds it empty.
     let (u, s) = (0, 1);
     c.back(u, s, 1000.0);
     let fresh = stranger_key(6);
@@ -174,7 +178,11 @@ fn a_row_seated_on_a_returned_seat_holds_a_slot_of_its_own() {
     c.ok(repay_tx(&c.st, cid, 10.0), &[fresh, kk(s)]);
     let far = c.st.epoch + k::ROW_RETENTION_EPOCHS + k::CLOSED_RETENTION_EPOCHS + 20;
     c.goto(far);
-    assert!(!c.st.members.contains_key(&row), "empty for the retention, the row is retired and its seat returned");
+    let found = c.st.members[&row]
+        .empty_since
+        .expect("empty for the retention, the row is found empty");
+    c.goto(found + edet_state::count::EXIT_DELAY_EPOCHS);
+    assert!(!c.st.members.contains_key(&row), "and retired a whole exit delay later, its seat returned");
     c.back(u, s, 1000.0);
     let again = seat(&mut c, s, fresh);
     assert_ne!(again, row, "a new row under the old key");

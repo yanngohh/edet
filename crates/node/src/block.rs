@@ -763,9 +763,24 @@ mod permissionless_tests {
             Tx::SetConsensusKey { member: 0, key: None, proof: [0u8; 64] },
             Tx::DeclareSeed { member: 0, seed: 1.0 },
             Tx::Exit { member: 0 },
+            Tx::Stay { member: 0 },
             Tx::ListBeneficiaries { supporter: 0, entries: vec![] },
-            Tx::Sale { seller: Party::Member(0), buyer: Party::Member(1), amount: 1.0, maturity_epochs: 1, arb: None },
-            Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 1.0, maturity_epochs: 1, arb: None },
+            Tx::Sale {
+                seller: Party::Member(0),
+                buyer: Party::Member(1),
+                amount: 1.0,
+                maturity_epochs: 1,
+                arb: None,
+                offline: None,
+            },
+            Tx::Sale {
+                seller: Party::Member(1),
+                buyer: Party::Member(0),
+                amount: 1.0,
+                maturity_epochs: 1,
+                arb: None,
+                offline: None,
+            },
             Tx::repayment(0, 1, 1.0),
             Tx::Extend { contract: 0, new_maturity_epoch: 1 },
             Tx::MarkExpired { contract: 0 },
@@ -847,6 +862,7 @@ mod shape_tests {
                 amount: 40.0,
                 maturity_epochs: 30,
                 arb: None,
+                offline: None,
             },
             nonce: counter_nonce(n),
             not_after_epoch: 30,
@@ -878,10 +894,10 @@ mod shape_tests {
     /// `shape_validity`, or the `MAX_TX_BYTES` one from `envelope_bytes`.
     #[test]
     fn a_block_is_bounded_in_bytes_and_one_envelope_in_its_own() {
-        // A two-party sale is 293 bytes, so an honest full block of them is
+        // A two-party sale is 294 bytes, so an honest full block of them is
         // about 150 KB; and the arithmetic the proposer's budget sums is the
         // encoding's.
-        assert_eq!(envelope_bytes(&weighed(0, 2)), Ok(293));
+        assert_eq!(envelope_bytes(&weighed(0, 2)), Ok(294));
         let few = block_of((0..3).map(|n| weighed(n, 2 + n as usize)).collect());
         let summed: usize = few.txs.iter().map(|t| envelope_bytes(t).unwrap()).sum();
         assert_eq!(few.encode().unwrap().len(), BLOCK_HEADER_BYTES + summed);
@@ -943,6 +959,7 @@ mod shape_tests {
                 amount,
                 maturity_epochs: 30,
                 arb: Some(ArbTermsWire { arbiters: [2, 3].into(), quorum: 2, window_epochs: 30, award_cap }),
+                offline: None,
             };
             vec![
                 Tx::ListBeneficiaries { supporter: 0, entries: vec![(1, 0.5), (2, x)] },
@@ -1080,6 +1097,7 @@ mod admission_tests {
             amount: 40.0,
             maturity_epochs: 30,
             arb: None,
+            offline: None,
         };
         sign_tx(DEV_CHAIN_ID, tx, counter_nonce(n), not_after_epoch, &[dev_secret(0), dev_secret(1)]).expect("sign")
     }

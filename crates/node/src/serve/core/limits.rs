@@ -25,7 +25,7 @@ pub(super) const PENDING_BUCKET_REFILL_PER_SEC: f64 = 8.0;
 /// or the IPv6 prefix holding the address), so that bucket is the source's.
 /// **A read that carries a credential which verifies is its member's** and
 /// spends a bucket of this size keyed on the member
-/// (`NodeCore::allow_member_read_cost`, `auth::bill_signed_read`): NAT and
+/// (`ReadSide::allow_member_read_cost`, `auth::bill_signed_read`): NAT and
 /// shared-office egress put many members behind one address, and they are not
 /// one party. Sized generously above `TX_BUCKET_CAPACITY`/`PENDING_BUCKET_
 /// CAPACITY`: a wallet reads its queue at every poll and the ledger views
@@ -43,7 +43,7 @@ pub(super) const PENDING_BUCKET_REFILL_PER_SEC: f64 = 8.0;
 pub(crate) const READ_BUCKET_CAPACITY: f64 = 120.0;
 pub(crate) const READ_BUCKET_REFILL_PER_SEC: f64 = 30.0;
 /// The signature checks a source whose read budget is spent may still force
-/// (`NodeCore::claim_gate`): a read that names a recorded partner key, or
+/// (`ReadSide::claim_gate`): a read that names a recorded partner key, or
 /// carries a viewer credential, is verified before it is priced, and a source
 /// with tokens pays for the attempt out of them, as for any read. Past its
 /// tokens it has this many failed checks and then one a second; a check that
@@ -53,8 +53,8 @@ pub(crate) const CLAIM_ALLOWANCE_REFILL_PER_SEC: f64 = 1.0;
 /// Token-bucket sizing for the DRY RUN behind `/tx/check`. A party's call
 /// verifies up to `http::MAX_SIGNERS` claimed signatures and copies the WHOLE
 /// ledger before it executes (`views::check_tx_prepare`) — off the node lock,
-/// from the copy the generation's first read or dry run took under it
-/// (`NodeCore::generation_copy`) — a cost that grows with the ledger where the
+/// from the copy the last commit that wrote published (`NodeCore::publish`) —
+/// a cost that grows with the ledger where the
 /// read price is flat. The token is taken before either. Keyed on the
 /// authenticated viewer and never the address: a member behind many
 /// addresses holds one bucket, a member behind a shared one is not throttled

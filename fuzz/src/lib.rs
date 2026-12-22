@@ -1,6 +1,6 @@
 //! **Coverage-guided fuzz targets for what a hostile party's bytes reach**: the
-//! block, transaction, state and engine decoders, the corridor, sealed-envelope
-//! and viewer-credential parsers, and the transition function under the audit,
+//! block, transaction, state and engine decoders, the corridor, sealed-envelope,
+//! viewer-credential and pass parsers, and the transition function under the audit,
 //! driven by derived `Arbitrary` shapes and by the deterministic adversarial
 //! generator.
 //!
@@ -23,7 +23,7 @@ pub mod structured;
 pub mod wire;
 
 pub use engine::engine_codec;
-pub use parsers::{corridor, sealed_open, viewer_credential};
+pub use parsers::{corridor, pass_bytes, sealed_open, viewer_credential};
 pub use sequence::apply_sequence;
 pub use structured::apply_structured;
 pub use wire::{block_decode, state_decode, tx_json};
@@ -43,6 +43,7 @@ pub const TARGETS: &[(&str, Body)] = &[
     ("corridor", corridor),
     ("sealed_open", sealed_open),
     ("viewer_credential", viewer_credential),
+    ("pass_bytes", pass_bytes),
 ];
 
 /// **What the fuzz found and the tree has not fixed**, by the target it was

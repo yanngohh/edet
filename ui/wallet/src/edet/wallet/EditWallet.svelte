@@ -88,6 +88,13 @@
     $: if (maxTermStr === '' && defaultTerm !== null) maxTermStr = String(defaultTerm);
     $: termMin = chainTerm ?? 1;
     $: termMax = horizon ?? undefined;
+    /**
+     * **The most accepted offline from one buyer**, a figure the member types
+     * themselves, for every buyer; empty, the default, is none
+     * (`policy.ts::AcceptancePolicy.offlineMax`). Not tied to the rule's
+     * switch: it bounds what the member signs by hand while no node answers.
+     */
+    let offlineMaxStr = $acceptancePolicy.offlineMax === null ? '' : String($acceptancePolicy.offlineMax);
     // The people signed on their name: a copy the form edits and `save`
     // writes whole, like every other field of the rule.
     let trusted: TrustedMember[] = $acceptancePolicy.trusted.map((t) => ({ ...t }));
@@ -140,6 +147,8 @@
                       return held === defaultTerm ? null : held;
                   })()
                 : null;
+        const typedOffline = offlineMaxStr.trim() === '' ? NaN : parseNumber(offlineMaxStr);
+        const offlineMax = Number.isFinite(typedOffline) && typedOffline >= 0 ? typedOffline : null;
         const rule = {
             auto,
             // No meaning without the rule itself, and a stored `true` under a
@@ -151,6 +160,7 @@
             maxAmount: Number.isFinite(maxAmount) ? Math.max(0, maxAmount) : 0,
             maxTermEpochs,
             trusted,
+            offlineMax,
         };
         // Within a step of the governed value is "no rule", not "the same rule
         // written down": a stored personal K would go on meaning the old
@@ -184,6 +194,7 @@
         reject = d.reject;
         maxAmountStr = String(d.maxAmount);
         maxTermStr = defaultTerm === null ? '' : String(defaultTerm);
+        offlineMaxStr = '';
         personalK = null;
         trusted = [];
     }
@@ -334,6 +345,24 @@
             {$_('acceptance.maxTermNote', {
                 values: { terms: DEFAULT_TERMS, min: termMin, max: termMax ?? '—' },
                 default: `The buyer chooses the due date, and what the community covers pays you at once whatever it is. But a distant due date locks the community's cover until then, so the rule signs one due within ${DEFAULT_TERMS} of the community's terms unless you choose otherwise, from ${termMin} to ${termMax ?? '—'}, and leaves a later one for you to read.`,
+            })}
+        </Explain>
+        <!-- **What one buyer's purchases signed while no node answers may come
+             to**, where the member wants a ceiling on them at all. Read when
+             they sign, rule on or off. -->
+        <NumericInput
+            bind:value={offlineMaxStr}
+            label={$_('acceptance.offlineMax', { default: 'Accept from one buyer while offline, at most' })}
+        />
+        <Explain
+            term="iou"
+            tone="notice"
+            summary={$_('acceptance.offlineMaxSummary', {
+                default: 'While no node answers, one buyer’s purchases waiting on this device stay within this. Left empty, there is no ceiling.',
+            })}
+        >
+            {$_('acceptance.offlineMaxNote', {
+                default: "While no node answers, the community covers a purchase you sign as far as the buyer's pass reaches, if it reaches the ledger within the pass's cover window; the rest is an IOU you hold alone, and the card shows how it is expected to be paid before you sign. Left empty, nothing here limits what you sign while no node answers; a figure you set applies to every buyer.",
             })}
         </Explain>
     </div>

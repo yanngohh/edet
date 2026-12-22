@@ -17,6 +17,8 @@ vi.mock('../actors', async () => {
     const { writable } = await import('svelte/store');
     return {
         currentActorId: writable<number | null>(1),
+        keyring: writable({}),
+        actingSecret: () => null,
         holdsSecret: () => true,
         heldSecret: () => new Uint8Array(32).fill(7),
         heldSecretOfParty: () => new Uint8Array(32).fill(7),

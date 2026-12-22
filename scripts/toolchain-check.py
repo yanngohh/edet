@@ -23,6 +23,8 @@ What it holds, and nothing more:
   * every `cargo install` in a workflow names an exact `--version '=x.y.z'`: a
     tool that floats can raise its minimum compiler past the pin (a `^2` of
     `tauri-cli` did);
+  * the parts `ci.yaml` runs, a job each, are the ones the justfile's `ci` is
+    made of: a part missing there is a list of gates that never runs on push;
   * the compiler that runs in the repository root and in `src-tauri` is the
     pinned one (`rustc --version`; under `nix develop` that is nix's rustc);
   * `just node-release` prints the binary's SHA-256 and builds with the checkout
@@ -117,6 +119,15 @@ def installs(findings: list[str]) -> None:
                 )
 
 
+def parts(findings: list[str]) -> None:
+    ci = re.search(r"^ci:(.*)$", JUSTFILE.read_text(), re.M)
+    matrix = re.search(r"^\s*part:\s*\[([^\]]*)\]", (WORKFLOWS / "ci.yaml").read_text(), re.M)
+    want = ci.group(1).split() if ci else []
+    have = [p.strip() for p in matrix.group(1).split(",")] if matrix else []
+    if not want or sorted(want) != sorted(have):
+        findings.append(f"ci.yaml runs the parts {have}, the justfile's ci is {want}")
+
+
 def active(channel: str, findings: list[str]) -> None:
     for rel in (".", "src-tauri"):
         cwd = REPO_ROOT / rel
@@ -164,6 +175,7 @@ def main() -> int:
         active(channel, findings)
     workflows(channel, findings)
     installs(findings)
+    parts(findings)
     release(findings)
     for f in findings:
         print(f"toolchain-check: {f}")

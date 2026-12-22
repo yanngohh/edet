@@ -147,7 +147,14 @@ fn a_listing_runs_down_no_more_across_a_halt_than_across_a_day() {
     c.back(0, s, 100.0);
     c.ok(Tx::ListBeneficiaries { supporter: s, entries: vec![(b, 1.0)] }, &[key(s as usize)]);
     c.ok(
-        Tx::Sale { seller: Party::Member(s), buyer: Party::Member(b), amount: 100.0, maturity_epochs: 300, arb: None },
+        Tx::Sale {
+            seller: Party::Member(s),
+            buyer: Party::Member(b),
+            amount: 100.0,
+            maturity_epochs: 300,
+            arb: None,
+            offline: None,
+        },
         &[key(s as usize), key(b as usize)],
     );
     c.goto(c.st.epoch + 10);

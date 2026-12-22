@@ -156,6 +156,7 @@ fn a_ring_with_an_arbitrated_hop_is_left_alone() {
                 window_epochs: 30,
                 award_cap: 80.0,
             }),
+            offline: None,
         },
         &[key(2), key(0)],
     );

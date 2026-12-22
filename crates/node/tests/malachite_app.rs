@@ -77,6 +77,7 @@ async fn a_live_submission_is_committed_by_malachite_and_read_through_the_shared
             amount: 40.0,
             maturity_epochs: 30,
             arb: None,
+            offline: None,
         };
         // A real signed, trial-sized Sale submitted LIVE (not preloaded at
         // boot) — the same path the app's IPC `submit_tx` takes: verify the

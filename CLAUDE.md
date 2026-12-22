@@ -23,9 +23,10 @@ re-litigate the model: what breaks is something at an EDGE.
 
 ## Verifying
 
-- `just ci` is the gate and the only thing GitHub Actions runs; read its exit
-  code. About half an hour, longer on a loaded box. Run it last, detached.
-  Outside it: `just engine-test-release`, `just soak HOURS`, `just fuzz
+- `just ci` is the gate and the only thing GitHub Actions runs, its four parts
+  (`ci-checks`, `ci-engine-1`, `ci-engine-2`, `ci-rest`) a job each; a new gate
+  goes in one of them. Read its exit code. About half an hour, longer on a
+  loaded box. Run it last, detached. Outside it: `just engine-test-release`, `just soak HOURS`, `just fuzz
   TARGET SECS`, `just props`, `just cost`, `just arm-pins all`, `just latency`,
   `just powercut DIR` (root: `sudo scripts/powercut.sh DIR` first).
 - Green is a claim about the gates that EXIST: `paper-constants-check`,
@@ -44,9 +45,12 @@ re-litigate the model: what breaks is something at an EDGE.
   client: what the WebView, the camera and background mode do is a claim about
   a handset until walked there.
 - **A probe is decided by the code, never by the box's speed**: limiters read
-  a clock the probe freezes; waits fail as `stalled` or `slow`
-  (`common::Budget`). A measurement on this box is a RATIO, A/B in one
-  sitting.
+  a clock the probe freezes; a harness waits on what the cluster does
+  (`common::Patience`): `slow` once a budget of blocks AND seconds is spent,
+  `stalled` once nothing moved for `common::HANG`, the one clock that ends a
+  wait; a node that exits fails the wait on its port at once. No probe bounds
+  a start, a commit or a restart in seconds. A measurement on this box is a
+  RATIO, A/B in one sitting.
 - Engine harnesses spawn `target/debug/edet-node` and bind FIXED loopback
   ports (each harness names its own): `ss -ltn` first, never build the node
   while one runs, and give a delegated harness build a worktree of its own. A
@@ -115,12 +119,12 @@ re-litigate the model: what breaks is something at an EDGE.
   that trips the audit or panics (`replica::dry_run`, `ET-ING-006`), within
   `DRY_RUN_BUDGET`. It is no stamp: a refused boundary, a proposer without the
   rule and a transition the audit passes still halt the set.
-- **Protocol stamps** (`codec::PROTOCOL_VERSION`, 24): bump it with any change
+- **Protocol stamps** (`codec::PROTOCOL_VERSION`, 26): bump it with any change
   to what a committed block MEANS, who proposes a round included; every stamp
   is crossed by the coordinated `upgrade`. **A change to the state's SHAPE
   ships its CONVERTER**: freeze the old shape in `shape::s<STAMP>` with
   `into_next`, pin its descriptor off the real build, list it in
-  `shape::RETIRED`, raise `codec::STATE_SHAPE_STAMP` (20), `just shape-pin`.
+  `shape::RETIRED`, raise `codec::STATE_SHAPE_STAMP` (25), `just shape-pin`.
 - **A wallet policy is not a standing consent**: the acceptance rule never
   declines a covered purchase on a score (signed at or below `accept`, held
   above), holds an IOU, signs none on a score (`autosign.ts::judgeEntry`); a
@@ -233,6 +237,13 @@ re-litigate the model: what breaks is something at an EDGE.
 ## Easy to forget
 
 - An epoch is a day the chain RAN (`State::pauses`); a halt advances one.
+- The ledger's big maps are `edet_chunked::ChunkMap` (sorted chunks behind
+  `Arc`, `BTreeMap`'s answers and bytes) and its member and contract rows
+  `edet_state::shared::Shared`: a copy shares every chunk and row until a
+  block writes one, so a pass over every row writes through `update_where`
+  only the rows it changes (`State::begin_block`), or a held copy pays for
+  every chunk the pass hands out (`values_mut`, `iter_mut`, `retain`) under
+  the node lock.
 - `to_minor` clamps at both ends; `MAX_AMOUNT_MINOR` is an ingress bound;
   every sum the audit takes is `u128`.
 - `EDET_*` harness overrides are refused by a release build on a real chain.

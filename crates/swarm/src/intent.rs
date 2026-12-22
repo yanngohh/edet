@@ -308,6 +308,7 @@ pub fn compose(st: &State, world: &World, actor: MemberId, intent: &Intent) -> C
                 amount: State::from_minor(*amount_minor),
                 maturity_epochs: *term,
                 arb: arb.clone(),
+                offline: None,
             }
         }
         Intent::Sell { seller, buyer, amount_minor, term } => {
@@ -319,6 +320,7 @@ pub fn compose(st: &State, world: &World, actor: MemberId, intent: &Intent) -> C
                 amount: State::from_minor(*amount_minor),
                 maturity_epochs: *term,
                 arb: None,
+                offline: None,
             }
         }
         Intent::Repay { contract, amount_minor } => match parties(*contract) {

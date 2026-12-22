@@ -14,6 +14,7 @@ vi.mock('../actors', async () => {
         keyring: writable({}),
         holdsSecret: (id: number) => id === 1,
         heldSecret: () => new Uint8Array(32),
+        actingSecret: () => null,
         setNickname: () => {},
     };
 });
@@ -212,6 +213,32 @@ describe('the debt that falls due first', () => {
         expect(n?.contract.id).toBe(4);
         expect(n?.pastTotal).toBe(60.35);
         expect(nextDue(rows, null)?.pastTotal).toBe(50.3);
+    });
+
+    it('sums every open row falling due on the first row\'s date, and no other', () => {
+        // The walk: three rows, 8.00, 4.00 and 3.00, all due the same day.
+        const rows = [
+            contract(1, { maturity_epoch: 60, outstanding: 8 }),
+            contract(2, { maturity_epoch: 60, outstanding: 4 }),
+            contract(3, { maturity_epoch: 60, outstanding: 3 }),
+            contract(4, { maturity_epoch: 61, outstanding: 5 }),
+            contract(5, { maturity_epoch: 60, status: 'settled', outstanding: 0 }),
+        ];
+        const n = nextDue(rows, 30);
+        expect(n?.contract.id).toBe(1);
+        expect(n?.dueTotal).toBe(15);
+        // A lone row is its own day's total; past due, the day's rows alone.
+        expect(nextDue([contract(7, { maturity_epoch: 40, outstanding: 2.5 })], 30)?.dueTotal).toBe(2.5);
+        const past = nextDue(
+            [
+                contract(1, { maturity_epoch: 20, status: 'expired', outstanding: 1.1 }),
+                contract(2, { maturity_epoch: 20, status: 'expired', outstanding: 2.2 }),
+                contract(3, { maturity_epoch: 25, status: 'expired', outstanding: 4 }),
+            ],
+            30,
+        );
+        expect(past?.dueTotal).toBe(3.3);
+        expect(past?.pastTotal).toBe(7.3);
     });
 });
 

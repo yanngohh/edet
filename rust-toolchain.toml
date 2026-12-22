@@ -6,7 +6,7 @@
 # The aarch64 target is `just arm-pins`': the kernel suite and the swarm
 # corpus built for a second architecture and held to the same pins.
 [toolchain]
-channel = "1.90.0"
+channel = "1.100.1"
 profile = "minimal"
 components = ["clippy", "rustfmt"]
 targets = ["aarch64-unknown-linux-musl"]

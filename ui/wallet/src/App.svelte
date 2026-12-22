@@ -27,7 +27,8 @@
 
     import { get } from 'svelte/store';
     import { startPolling, stopPolling, nodeUp, firstLoadDone, pendingCount, activeBase, nodeUrlLocked, primeViewerChain, myMember, networkView } from './lib/node';
-    import { drawerSections, roleOf, sectionRequest } from './lib/nav';
+    import { drawerSections, roleOf, SECTION, sectionRequest } from './lib/nav';
+    import { loadNodeHost, nodeHere } from './lib/nodeHost';
     import { startAcceptance, stopAcceptance } from './lib/autosign';
     import { onContradiction } from './lib/confirm';
     import { actorHolds, answerFault, distrust } from './lib/node';
@@ -43,7 +44,12 @@
     import { clearActor, currentActorId, heldSecret, initActors, pendingIdentity } from './lib/actors';
     import * as api from './lib/api';
     import { memberName } from './lib/display';
-    import { settleOpenOffers } from './lib/submit';
+    import { sendWaiting, settleOpenOffers } from './lib/submit';
+    import { refreshPass } from './lib/pass';
+    import { startLastRead } from './lib/offline';
+    import { readAsOf, startKeptOwn } from './lib/kept';
+    import { reserveTop } from './lib/ribbon';
+    import { formatDateTime } from './common/functions';
     import { bytesToHex, derivePublicKey } from './lib/crypto';
     import { runTour } from './edet/tour';
 
@@ -58,9 +64,11 @@
     import Settings from './edet/Settings.svelte';
     import Network from './edet/network/Network.svelte';
     import Help from './edet/help/Help.svelte';
+    import NodeScreen from './edet/node/NodeScreen.svelte';
     import Onboarding from './edet/onboarding/Onboarding.svelte';
     import UnlockVault from './edet/UnlockVault.svelte';
-    import { custodyUnavailable, custodyUnreadable, isLocked, lock, lockState, passphraseUnverified, resetUnreadableVault } from './common/vault';
+    import { custodyUnavailable, custodyUnreadable, isLocked, lock, lockState, passphraseUnverified, resetUnreadableVault, withTimeout } from './common/vault';
+    import { READ_TIMEOUT_MS } from './lib/vouch';
     import BootFailure from './components/BootFailure.svelte';
 
     /**
@@ -187,11 +195,15 @@
     // Governance for the members who act in it, and a read-only section of
     // Community for everybody else; Network and Help for every member. Ids
     // are stable (11 = Requests, listed after Transactions without renumbering
-    // the others; 12 = Network and 13 = Help, listed around Settings). 6 and 9
+    // the others; 12 = Network and 13 = Help, listed around Settings; 14 =
+    // Node, after Network, where a node is set up on this computer). 6 and 9
     // are retired: the gaps are deliberate, because these ids key the locale
     // strings and the tour, and renumbering would silently re-label every
     // screen below them in six languages.
-    $: sections = drawerSections(roleOf($myMember, $networkView?.dust ?? 0.01));
+    $: sections = drawerSections(roleOf($myMember, $networkView?.dust ?? 0.01), $nodeHere);
+    // The node removed under Settings while its section was open: the page
+    // it was is gone, and Settings, where it was removed, is what is open.
+    $: if (openSection === SECTION.node && !$nodeHere) openSection = SECTION.settings;
     const SECTION_ICONS: Record<number, string> = {
         0: 'account_balance_wallet',
         1: 'swap_horiz',
@@ -205,6 +217,7 @@
         10: 'settings',
         12: 'lan',
         13: 'menu_book',
+        14: 'dns',
     };
     const SECTION_TOUR: Record<number, string | undefined> = {
         0: 'drawer-wallet',
@@ -282,6 +295,17 @@
      * wallet showed as the member's own (walk 3 on the handset, 2026-10-07).
      */
     const ACTOR_RECHECK_MS = 30_000;
+    /**
+     * **The longest the first screen waits on that check.** Each read in it
+     * is bounded (`READ_TIMEOUT_MS`), but there are up to ten of them, and a
+     * node that takes the connection and never answers held the boot on a
+     * bare spinner, with no shell and no ribbon, for as long as it was
+     * silent. Past this the app opens on the identity it holds, as it does
+     * when no node answers at all, and the check carries on behind it: it
+     * clears the identity if the validators say the key is not its, and asks
+     * again while nothing decides it.
+     */
+    const BOOT_CHECK_MS = 3_000;
     let actorRecheck: ReturnType<typeof setTimeout> | null = null;
     async function validateActor(): Promise<void> {
         if (actorRecheck !== null) {
@@ -322,7 +346,7 @@
                         ? keyProof(derivePublicKey(secret), secret, 'GET', `/whois/${keyHex}`, undefined, get(activeBase))
                         : undefined);
                 if (!proof) return false;
-                const who = await api.whois(get(activeBase), keyHex, proof);
+                const who = await api.whois(get(activeBase), keyHex, proof, READ_TIMEOUT_MS);
                 // A refusal is not an answer about this key.
                 if (who.error !== undefined) return false;
                 if (who.member === id) return true;
@@ -389,14 +413,26 @@
             bootFailed = true;
             return;
         }
-        await validateActor();
+        await withTimeout(validateActor(), BOOT_CHECK_MS, 'the identity check').catch(() => undefined);
         booted = true;
+        // What the ledger said last is kept, and read while no node answers
+        // (`lib/offline.ts`), and so are the acting identity's own figures
+        // and history (`lib/kept.ts`).
+        startLastRead();
+        startKeptOwn();
         startPolling();
         // The codes this device showed are asked after every poll whether
         // the seller completed them (`settleOpenOffers` asks the nodes every
-        // ten seconds at most), and retired once the ledger has decided.
+        // ten seconds at most), and retired once the ledger has decided; and
+        // what was signed while no node answered is sent (`sendWaiting`); and
+        // the acting member's pass is read again when it is due
+        // (`lib/pass.ts::refreshPass`), so a purchase made with no node
+        // answering has one to show.
+        const nameOf = (p: api.Party) => (api.partyMember(p) !== null ? get(memberName)(api.partyMember(p)!) : `${(api.partyKeyHex(p) ?? '').slice(0, 8)}…`);
         networkView.subscribe((v) => {
-            if (v) void settleOpenOffers((p) => (api.partyMember(p) !== null ? get(memberName)(api.partyMember(p)!) : `${(api.partyKeyHex(p) ?? '').slice(0, 8)}…`));
+            if (v) void settleOpenOffers(nameOf);
+            if (v) void sendWaiting(nameOf);
+            if (v) void refreshPass();
         });
         // A reading node caught showing figures the validators did not sign,
         // round after round (`lib/confirm.ts`), is read from no more, and the
@@ -445,6 +481,9 @@
         // Android. After `startPolling`, because its visibility handler only
         // ever re-paces a poll that has already started.
         startBackground();
+        // And whether this computer runs a node the app watches (desktop
+        // Linux, once one is set up under Settings): the Node section.
+        void loadNodeHost();
         // And what shuts a vault left open with the rule off: a passphrase
         // asked again once the page has been away for a while.
         startRelock();
@@ -592,11 +631,24 @@
 
 <!-- **Not before a network is chosen**: with none, the read has no node to ask
      and reports it unreachable, which says the wrong thing to somebody who has
-     not been asked yet. -->
+     not been asked yet. **Offline is said here and only here** (`lib/offline.ts`),
+     with the time the figures on screen were read: the one place a member
+     learns that what they see is the ledger's last word, not its current one.
+     **It covers nothing**: `reserveTop` publishes its height, and the frame,
+     the full-page screens and the overlays start below it (`lib/ribbon.ts`). -->
 {#if !$nodeUp && !($onboardingActive && !$onboardingState.networkChosen)}
-    <div class="connection-banner" role="alert" aria-live="assertive">
+    <div class="connection-banner" role="alert" aria-live="assertive" use:reserveTop>
         <i class="material-icons" aria-hidden="true">wifi_off</i>
-        <span>{$_('app.connectionLost', { default: 'Cannot reach the node. Retrying…' })}</span>
+        <span>
+            {$readAsOf !== null
+                ? $_('app.offlineAsOf', {
+                      values: { time: formatDateTime($readAsOf) },
+                      default: `Offline: no node is answering. What you see was read on ${formatDateTime($readAsOf)}. Retrying…`,
+                  })
+                : $_('app.offline', {
+                      default: 'Offline: no node is answering. Retrying…',
+                  })}
+        </span>
     </div>
 {/if}
 
@@ -700,6 +752,8 @@
                         <Network></Network>
                     {:else if openSection === 13}
                         <Help></Help>
+                    {:else if openSection === 14}
+                        <NodeScreen></NodeScreen>
                     {/if}
                 </div>
             </main>
@@ -765,7 +819,10 @@
 
     /* The two ribbons sit outside `.drawer-frame`, so they take the system
        bars' room themselves (the frame's comment says why `env()` alone is
-       not enough), or they land under the camera and the on-screen buttons. */
+       not enough), or they land under the camera and the on-screen buttons.
+       The top one then gives its whole height back as `--edet-ribbon`
+       (`lib/ribbon.ts`), which the frame takes as its top inset: the app bar
+       and its menu button start where the ribbon ends, never under it. */
     .connection-banner {
         position: fixed;
         top: 0;
@@ -841,12 +898,16 @@
      * is the `max()` of the two: a platform where `env()` is right is not
      * double-counted, and one where it is silent is still correct.
      *
+     * The top inset takes the offline ribbon's height as a third term: the
+     * ribbon already pads the system inset, so it is the larger whenever it
+     * is up, and the bar starts where the ribbon ends instead of behind it.
+     *
      * `--edet-bar` is the top app bar's height plus the top inset, in one
      * place. It was four copies of the same `calc`, and the bar's height
      * appears in each of them.
      */
     .drawer-frame {
-        --edet-inset-t: max(env(safe-area-inset-top, 0px), var(--edet-inset-top, 0px));
+        --edet-inset-t: max(env(safe-area-inset-top, 0px), var(--edet-inset-top, 0px), var(--edet-ribbon, 0px));
         --edet-bar: calc(56px + var(--edet-inset-t));
         position: relative;
         display: flex;

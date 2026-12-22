@@ -46,7 +46,7 @@ mod common;
 use common::wan::{Impairment, Mesh, Stalls};
 use common::{
     await_height, compare_stores, fail_stop_lines, heights, observe_for, read_status, run_cli_env, scratch, spawn_env,
-    Budget, XorShift,
+    Budget, Watch, XorShift,
 };
 
 const NODES: usize = 4;
@@ -307,8 +307,7 @@ fn federate(name: &str, consensus_base: u16, relay_base: u16, wan: Impairment) -
 /// about every half minute, the first at twenty seconds, and the validators
 /// dial again. Three minutes. Asserted:
 ///
-///   - progress under the stall rule of `common::Budget`: for 45 s at no
-///     point did no node's height move;
+///   - progress under the stall rule of `common::Budget`;
 ///   - agreement at every height a poll caught on two nodes, and at every
 ///     height two stores hold, byte for byte (`compare_stores`), after the
 ///     nodes are killed; at least thirty heights were compared, so the
@@ -341,8 +340,14 @@ fn a_federation_on_a_jittering_lossy_wan_commits_and_agrees() {
     let started = Instant::now();
     let early = observe_for(home, live, Duration::from_secs(20), Budget::STALL).unwrap_or_else(|why| panic!("{why}"));
     fed.mesh.reset(0, 1);
-    let seen = observe_for(home, live, WINDOW - started.elapsed(), Budget::STALL)
+    // The rest of the window, and then for as long as it takes to have caught
+    // the heights the comparison wants.
+    let mut watch = Watch::new(home, live, Budget::STALL);
+    watch
+        .run_for(WINDOW.saturating_sub(started.elapsed()))
+        .and_then(|()| watch.run_until_seen(600, |_, _, seen| seen.common_heights().len() >= MIN_COMPARED))
         .unwrap_or_else(|why| panic!("the federation stopped committing on the lossy wire: {why}"));
+    let seen = watch.seen;
     let totals = fed.mesh.totals();
     let links = fed.mesh.links_used();
     let tops = heights(home, live);
@@ -417,8 +422,13 @@ fn a_node_cut_off_for_a_minute_catches_up_through_the_lossy_links() {
     let cut_at = height_of(home, CUT);
     let others: Vec<usize> = live.iter().copied().filter(|&i| i != CUT).collect();
     let before = heights(home, &others).into_iter().max().unwrap_or(0);
-    let during = observe_for(home, &others, DARK, Budget::STALL)
+    // The minute, and then for as long as the three need to have moved on.
+    let mut watch = Watch::new(home, &others, Budget::STALL);
+    watch
+        .run_for(DARK)
+        .and_then(|()| watch.run_until(120, |home, others| heights(home, others).into_iter().max() > Some(before + 5)))
         .unwrap_or_else(|why| panic!("three of four must keep committing with the fourth cut off: {why}"));
+    let during = watch.seen;
     let after = heights(home, &others).into_iter().max().unwrap_or(0);
     let alone = height_of(home, CUT);
     let dark = fed.mesh.totals();
@@ -433,8 +443,12 @@ fn a_node_cut_off_for_a_minute_catches_up_through_the_lossy_links() {
     let tip = heights(home, &others).into_iter().max().unwrap_or(0);
     await_height(home, &[CUT], tip, Budget::within(240))
         .unwrap_or_else(|why| panic!("the returned validator must catch up to {tip} on its own: {why}"));
-    let seen = observe_for(home, live, Duration::from_secs(20), Budget::STALL)
+    let mut watch = Watch::new(home, live, Budget::STALL);
+    watch
+        .run_for(Duration::from_secs(20))
+        .and_then(|()| watch.run_until_seen(120, |_, _, seen| seen.common_heights().iter().any(|&h| h > tip)))
         .unwrap_or_else(|why| panic!("the federation stopped after the return: {why}"));
+    let seen = watch.seen;
     assert!(seen.disagreement().is_none(), "{:?}", seen.disagreement());
     assert!(
         seen.common_heights().iter().any(|&h| h > tip),

@@ -80,7 +80,7 @@ use std::time::{Duration, Instant};
 use edet_node::block::{dev_secret, sign_tx, SignedTx};
 
 mod common;
-use common::{await_epoch_settled, await_health};
+use common::{await_epoch_settled, await_health, height_at, Patience, HANG};
 use edet_state::tx::Tx;
 use edet_state::types::Party;
 
@@ -122,22 +122,11 @@ const OUTCOME_CONSENSUS_PORT: usize = 28914;
 /// each node's `config.toml` along with its peers' addresses.
 const CLUSTER_CONSENSUS_BASE: usize = 26700;
 
-/// Liveness budget for anything that waits on a real commit here.
-///
-/// Generous on purpose. These tests run in parallel with each other — five
-/// of them now, each driving its own engine node, after the pending-pool and
-/// commit-outcome tests joined the file — so a loaded machine multiplies
-/// every consensus round by whatever else is running. Measured: the 2-node
-/// cluster test takes ~27 s alone and exceeded a 90 s budget with the other
-/// four alongside it, on the same commit that passes comfortably in
-/// isolation.
-///
-/// A timeout here says "consensus did not make progress", so it must not
-/// fire for "the machine was busy" — the same lesson `malachite_byzantine`'s
-/// bound already carries (120 s -> 300 s): a gate that cries wolf gets
-/// ignored, and the failure it cries about is one nobody can distinguish
-/// from a real stall without re-running it.
-const COMMIT_BUDGET: Duration = Duration::from_secs(240);
+/// How long a commit is waited for here, as `common::Patience::within` counts:
+/// seconds and blocks both. These tests run beside each other, each driving
+/// its own engine, so what a second buys is the box's to say and what a block
+/// buys is not.
+const COMMIT_BUDGET: u64 = 240;
 
 fn bin() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_edet-node"))
@@ -177,10 +166,13 @@ fn spawn(homes: &[PathBuf], ports: &[u16], indices: &[usize], peers: &[String]) 
             if !peers.is_empty() {
                 cmd.args(["--client-peers", &joined]);
             }
-            cmd.stdout(Stdio::null())
+            let child = cmd
+                .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()
-                .expect("spawn `edet-node malachite` child process")
+                .expect("spawn `edet-node malachite` child process");
+            common::serving(&["--client-port".into(), ports[i].to_string()], &child, None);
+            child
         })
         .collect();
     Nodes(children)
@@ -213,8 +205,8 @@ async fn founder_outcome(client: &reqwest::Client, port: u16, hash: &str) -> ser
 /// Poll `GET /tx/outcome/<hash>` on `port` until the node reports a recorded
 /// COMMIT outcome (`ok`/`rejected` — `pending` is still only mempool), and
 /// return that status. `None` on timeout.
-async fn await_committed(client: &reqwest::Client, port: u16, hash: &str, timeout: Duration) -> Option<String> {
-    let start = Instant::now();
+async fn await_committed(client: &reqwest::Client, port: u16, hash: &str, budget: u64) -> Option<String> {
+    let mut patience = Patience::within(budget);
     loop {
         let v = founder_outcome(client, port, hash).await;
         match v.get("status").and_then(|s| s.as_str()) {
@@ -224,7 +216,8 @@ async fn await_committed(client: &reqwest::Client, port: u16, hash: &str, timeou
             }
             _ => {}
         }
-        if start.elapsed() > timeout {
+        if let Some(why) = patience.spent(&[height_at(client, port).await]) {
+            eprintln!("{hash} on :{port}: {why}");
             return None;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
@@ -250,6 +243,7 @@ fn signed_accept(debtor: u64, creditor: u64, amount: f64, not_after_epoch: u64) 
         amount,
         maturity_epochs: 30,
         arb: None,
+        offline: None,
     };
     sign_tx(
         edet_node::block::DEV_CHAIN_ID,
@@ -335,9 +329,9 @@ async fn submit_accept_and_await_commit(
     debtor: u64,
     creditor: u64,
     amount: f64,
-    timeout: Duration,
+    budget: u64,
 ) -> (String, String) {
-    let start = Instant::now();
+    let mut patience = Patience::within(budget);
     let mut attempt = 0u32;
     loop {
         attempt += 1;
@@ -374,11 +368,9 @@ async fn submit_accept_and_await_commit(
             return (format!("ingress refused retry {attempt} — allowance spent, and it never committed"), hash);
         }
 
-        let remaining = timeout.saturating_sub(start.elapsed());
-        let per_attempt = Duration::from_secs(30).min(remaining);
-        match await_committed(client, port, &hash, per_attempt).await {
+        match await_committed(client, port, &hash, 30).await {
             Some(status) if status == "ok" => return (status, hash),
-            _ if start.elapsed() >= timeout => return ("timeout".to_string(), hash),
+            _ if patience.spent(&[height_at(client, port).await]).is_some() => return ("timeout".to_string(), hash),
             _ => {} // rejected (stale window) or this attempt's budget ran out — retry with a fresh one
         }
     }
@@ -408,7 +400,7 @@ async fn a_browser_client_reads_and_submits_over_http_against_a_malachite_node()
     // also keeps this test's claims about the router shape uncontaminated.
     let _nodes = spawn(std::slice::from_ref(&home), &[SOLO_PORT], &[0], &[]);
     let client = common::client();
-    await_health(&client, &[SOLO_PORT], Duration::from_secs(30)).await;
+    await_health(&client, &[SOLO_PORT]).await;
 
     // --- submit over HTTP, exactly as the UI does ---------------------------
     let (status, _hash) = submit_accept_and_await_commit(&client, SOLO_PORT, 0, 1, 40.0, COMMIT_BUDGET).await;
@@ -501,7 +493,7 @@ async fn a_transaction_submitted_to_one_node_is_committed_and_agreed_by_both() {
     let homes: Vec<PathBuf> = (0..2).map(|i| home.join(i.to_string())).collect();
     let _nodes = spawn(&homes, &CLUSTER_PORTS, &[0, 1], &peer_urls(&CLUSTER_PORTS));
     let client = common::client();
-    await_health(&client, &CLUSTER_PORTS, Duration::from_secs(30)).await;
+    await_health(&client, &CLUSTER_PORTS).await;
 
     // Submit to node 1 only. Malachite gossips consensus messages, not the
     // mempool, so `--client-peers` (the `/p2p/tx` hop) is what lets whichever
@@ -660,7 +652,7 @@ async fn a_submission_is_gossiped_to_every_configured_client_peer() {
     let peers = vec![format!("http://127.0.0.1:{sink_port}"), format!("http://127.0.0.1:{GOSSIP_PORT}")];
     let _nodes = spawn(std::slice::from_ref(&home), &[GOSSIP_PORT], &[0], &peers);
     let client = common::client();
-    await_health(&client, &[GOSSIP_PORT], Duration::from_secs(30)).await;
+    await_health(&client, &[GOSSIP_PORT]).await;
 
     // This test asserts only that the tx is GOSSIPED, never that it commits
     // (the sink is a plain socket, not a real peer) — the exact
@@ -684,7 +676,7 @@ async fn a_submission_is_gossiped_to_every_configured_client_peer() {
     // recipient.
     let request = tokio::task::spawn_blocking(move || loop {
         let request = captured
-            .recv_timeout(Duration::from_secs(20))
+            .recv_timeout(HANG)
             .expect("the node never gossiped the submitted transaction to its configured peer");
         if request.starts_with("POST ") {
             return request;
@@ -756,11 +748,17 @@ async fn a_co_signed_multi_party_proposal_commits() {
 
     let _nodes = spawn(std::slice::from_ref(&home), &[PENDING_PORT], &[0], &[]);
     let client = common::client();
-    await_health(&client, &[PENDING_PORT], Duration::from_secs(30)).await;
-    let epoch = await_epoch_settled(&client, PENDING_PORT, COMMIT_BUDGET).await;
+    await_health(&client, &[PENDING_PORT]).await;
+    let epoch = await_epoch_settled(&client, PENDING_PORT).await;
 
-    let tx =
-        Tx::Sale { seller: Party::Member(1), buyer: Party::Member(0), amount: 40.0, maturity_epochs: 30, arb: None };
+    let tx = Tx::Sale {
+        seller: Party::Member(1),
+        buyer: Party::Member(0),
+        amount: 40.0,
+        maturity_epochs: 30,
+        arb: None,
+        offline: None,
+    };
     let nonce = next_accept_nonce();
     let not_after_epoch = epoch + edet_kernel::constants::MAX_TX_LIFETIME_EPOCHS;
 
@@ -779,17 +777,16 @@ async fn a_co_signed_multi_party_proposal_commits() {
     // rather than on a tx hash: the assembled transaction's signer order is
     // the pool's (`BTreeMap` over keys), so the submitter cannot predict the
     // hash — which is exactly the position a real second device is in.
-    let start = Instant::now();
+    let mut patience = Patience::within(COMMIT_BUDGET);
     loop {
         let contracts = get_json(&client, PENDING_PORT, "/contracts").await;
         let n = contracts.as_array().map(|a| a.len()).unwrap_or(0);
         if n == 1 {
             break;
         }
-        assert!(
-            start.elapsed() <= COMMIT_BUDGET,
-            "the co-signed transaction never became a committed contract (contracts: {contracts})"
-        );
+        if let Some(why) = patience.spent(&[height_at(&client, PENDING_PORT).await]) {
+            panic!("the co-signed transaction never became a committed contract (contracts: {contracts}): {why}");
+        }
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
 
@@ -810,7 +807,7 @@ async fn a_commit_time_rejection_is_reported_at_tx_outcome_with_its_et_code() {
 
     let _nodes = spawn(std::slice::from_ref(&home), &[OUTCOME_PORT], &[0], &[]);
     let client = common::client();
-    await_health(&client, &[OUTCOME_PORT], Duration::from_secs(30)).await;
+    await_health(&client, &[OUTCOME_PORT]).await;
 
     // A hash nothing was ever submitted under reads as unknown, not as some
     // default outcome.
@@ -821,9 +818,15 @@ async fn a_commit_time_rejection_is_reported_at_tx_outcome_with_its_et_code() {
         "a never-seen hash must report unknown: {unknown}"
     );
 
-    let epoch = await_epoch_settled(&client, OUTCOME_PORT, COMMIT_BUDGET).await;
-    let self_deal =
-        Tx::Sale { seller: Party::Member(0), buyer: Party::Member(0), amount: 10.0, maturity_epochs: 30, arb: None };
+    let epoch = await_epoch_settled(&client, OUTCOME_PORT).await;
+    let self_deal = Tx::Sale {
+        seller: Party::Member(0),
+        buyer: Party::Member(0),
+        amount: 10.0,
+        maturity_epochs: 30,
+        arb: None,
+        offline: None,
+    };
     let stx = sign_tx(
         edet_node::block::DEV_CHAIN_ID,
         self_deal,
@@ -849,7 +852,7 @@ async fn a_commit_time_rejection_is_reported_at_tx_outcome_with_its_et_code() {
         "the ingress cannot know a self-deal will fail at apply-time: {queued}"
     );
 
-    let start = Instant::now();
+    let mut patience = Patience::within(COMMIT_BUDGET);
     loop {
         let v = founder_outcome(&client, OUTCOME_PORT, &hash).await;
         match v.get("status").and_then(|s| s.as_str()) {
@@ -864,10 +867,9 @@ async fn a_commit_time_rejection_is_reported_at_tx_outcome_with_its_et_code() {
             Some("ok") => panic!("a self-deal Sale must not apply cleanly: {v}"),
             _ => {}
         }
-        assert!(
-            start.elapsed() <= COMMIT_BUDGET,
-            "the commit-time outcome never became visible at /tx/outcome (last: {v})"
-        );
+        if let Some(why) = patience.spent(&[height_at(&client, OUTCOME_PORT).await]) {
+            panic!("the commit-time outcome never became visible at /tx/outcome (last: {v}): {why}");
+        }
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
 
@@ -932,7 +934,7 @@ async fn a_process_holding_no_validator_key_is_refused_at_p2p_and_the_set_still_
     let peers = peer_urls(&ADMISSION_PORTS);
     let mut nodes = spawn(&homes, &ADMISSION_PORTS, &[0, 1], &peers);
     let client = common::client();
-    await_health(&client, &ADMISSION_PORTS[..2], Duration::from_secs(30)).await;
+    await_health(&client, &ADMISSION_PORTS[..2]).await;
     let [p0, p1, _] = ADMISSION_PORTS;
 
     let stranger = signed_accept(0, 1, 11.0, edet_kernel::constants::MAX_TX_LIFETIME_EPOCHS);
@@ -966,10 +968,7 @@ async fn a_process_holding_no_validator_key_is_refused_at_p2p_and_the_set_still_
         if outcome["status"] == "pending" {
             break;
         }
-        assert!(
-            start.elapsed() < Duration::from_secs(60),
-            "node 1's signed gossip never reached node 0's mempool: {outcome}"
-        );
+        assert!(start.elapsed() < HANG, "node 1's signed gossip never reached node 0's mempool: {outcome}");
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     let refused = edet_node::block::hex32(&stranger.hash().expect("tx hash"));
@@ -979,7 +978,7 @@ async fn a_process_holding_no_validator_key_is_refused_at_p2p_and_the_set_still_
     // The third validator: the set has its quorum and decides.
     let mut third = spawn(&homes, &ADMISSION_PORTS, &[2], &peers);
     nodes.0.append(&mut third.0);
-    await_health(&client, &ADMISSION_PORTS, Duration::from_secs(30)).await;
+    await_health(&client, &ADMISSION_PORTS).await;
     let (status, hash) = submit_accept_and_await_commit(&client, p1, 0, 1, 40.0, COMMIT_BUDGET).await;
     assert_eq!(status, "ok", "the set decides");
     assert_eq!(

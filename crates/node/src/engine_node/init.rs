@@ -295,8 +295,11 @@ pub fn add_peer(home_dir: &Path, peer: &str) -> eyre::Result<()> {
 /// generated random keys — this is the edet-specific stand-in for the
 /// vendored `testnet`/`init` commands (see this file's top doc comment for
 /// why those aren't invoked directly). Always overwrites — callers wanting
-/// to preserve an existing home should regenerate elsewhere.
-pub fn write_testnet(home_dir: &Path, n: usize) -> eyre::Result<()> {
+/// to preserve an existing home should regenerate elsewhere. Returns the
+/// validator set's fingerprint (`recovery::set_fingerprint`), what a wallet
+/// of the dev chain is declared beside its chain id (`just dev`), as
+/// `genesis init` prints it for a real one.
+pub fn write_testnet(home_dir: &Path, n: usize) -> eyre::Result<[u8; 32]> {
     if n == 0 {
         return Err(eyre::eyre!("a testnet needs at least 1 node"));
     }
@@ -344,7 +347,7 @@ pub fn write_testnet(home_dir: &Path, n: usize) -> eyre::Result<()> {
         )?;
     }
 
-    Ok(())
+    Ok(crate::recovery::set_fingerprint(&genesis.validators))
 }
 
 /// Cluster-harness helper: write `tx` (already signed) as every node's

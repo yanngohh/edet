@@ -69,7 +69,7 @@
             case 'network':
                 return $_('reauth.act.network', { default: 'This changes the network, and the chain your signatures bind to.' });
             case 'exit':
-                return $_('reauth.act.exit', { default: 'You leave the community: a key that has left cannot rejoin as itself.' });
+                return $_('reauth.act.exit', { default: 'You leave the community for good: a key that has left cannot rejoin as itself.' });
             case 'recovery':
                 return $_('reauth.act.recovery', {
                     default: 'This puts your seed behind re-founding the ledger under a new validator set, and the code cannot be taken back.',
@@ -236,6 +236,8 @@
         align-items: center;
         justify-content: center;
         padding: 16px;
+        /* Below the offline ribbon, which is above this layer (`lib/ribbon.ts`). */
+        padding-top: calc(16px + var(--edet-ribbon, 0px));
     }
     .reauth-shell {
         background: var(--mdc-theme-surface, #fff);

@@ -653,6 +653,7 @@ fn the_cached_root_is_the_definition() {
             amount: 40.0,
             maturity_epochs: 30,
             arb: None,
+            offline: None,
         },
         &[key(0), newcomer],
     );
@@ -660,7 +661,14 @@ fn the_cached_root_is_the_definition() {
 
     // Repaid in full: a stake edge, so the row now has standing.
     s.ok(
-        Tx::Sale { seller: Party::Key(newcomer), buyer: Party::Member(0), amount: 40.0, maturity_epochs: 0, arb: None },
+        Tx::Sale {
+            seller: Party::Key(newcomer),
+            buyer: Party::Member(0),
+            amount: 40.0,
+            maturity_epochs: 0,
+            arb: None,
+            offline: None,
+        },
         &[key(0), newcomer],
     );
     s.agree("after a repayment");
@@ -676,6 +684,7 @@ fn the_cached_root_is_the_definition() {
             amount: 20.0,
             maturity_epochs: 30,
             arb: None,
+            offline: None,
         },
         &[key(1), newcomer],
     );
@@ -735,7 +744,14 @@ fn an_ordinary_block_hashes_what_it_touched() {
 
     let before = s.cache.leaves_hashed();
     s.ok(
-        Tx::Sale { seller: Party::Member(0), buyer: Party::Member(2), amount: 40.0, maturity_epochs: 30, arb: None },
+        Tx::Sale {
+            seller: Party::Member(0),
+            buyer: Party::Member(2),
+            amount: 40.0,
+            maturity_epochs: 30,
+            arb: None,
+            offline: None,
+        },
         &[key(0), s.st.members[&2].keys[0]],
     );
     s.agree("after an acceptance");
@@ -784,12 +800,20 @@ fn no_section_moves_inside_an_epoch() {
             amount: 60.0,
             maturity_epochs: 30,
             arb: None,
+            offline: None,
         },
         &[key(0), newcomer],
     );
     s.agree("after a seat");
     s.ok(
-        Tx::Sale { seller: Party::Key(newcomer), buyer: Party::Member(0), amount: 60.0, maturity_epochs: 0, arb: None },
+        Tx::Sale {
+            seller: Party::Key(newcomer),
+            buyer: Party::Member(0),
+            amount: 60.0,
+            maturity_epochs: 0,
+            arb: None,
+            offline: None,
+        },
         &[key(0), newcomer],
     );
     s.agree("after a repayment");
@@ -802,6 +826,7 @@ fn no_section_moves_inside_an_epoch() {
             amount: 20.0,
             maturity_epochs: 30,
             arb: None,
+            offline: None,
         },
         &[key(1), newcomer],
     );

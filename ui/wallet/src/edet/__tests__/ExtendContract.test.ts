@@ -8,7 +8,8 @@
  * Mutations that bite: build the plan from the typed days without the row's
  * date (the first case reads the wrong epoch); drop `problem !== null` from
  * the button's `disabled` (the far case reads an enabled one); show the form on
- * a row `canExtend` refuses (the covered and expired cases); drop the close
+ * a row `canExtend` refuses (the covered and expired cases); pass no status
+ * of the other party (the departed creditor's case); drop the close
  * dispatch from Cancel (the last case).
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -28,7 +29,7 @@ vi.mock('../../lib/submit', async (orig) => ({ ...(await orig<typeof import('../
 
 import ExtendContract from '../contracts/ExtendContract.svelte';
 import { currentActorId } from '../../lib/actors';
-import { contractsList, myMember, networkView } from '../../lib/node';
+import { contractsList, membersList, myMember, networkView } from '../../lib/node';
 import { asMember, type ContractView, type TxPlan } from '../../lib/api';
 import { MAX_HORIZON_EPOCHS } from '../../lib/extend';
 import en from '../../locales/en.json';
@@ -63,6 +64,7 @@ beforeEach(() => {
     myMember.set({ id: 2, owes: [], owed: [] } as never);
     networkView.set({ epoch: 60, min_maturity_epochs: 30, epoch_secs: 86_400 } as never);
     contractsList.set([row()]);
+    membersList.set([]);
 });
 
 const button = (container: HTMLElement, label: string) =>
@@ -131,6 +133,15 @@ describe('the extension page', () => {
         contractsList.set([row(over)]);
         const { container } = render(ExtendContract, { props: { id: 7 } });
         expect(container.textContent).toContain('can no longer be extended');
+        expect(button(container, 'Send for signature')).toBeUndefined();
+    });
+
+    it('offers nothing to send when the creditor has left, and tells the debtor why', () => {
+        membersList.set([{ id: 5, address: null, status: 'exited' } as never]);
+        const { container } = render(ExtendContract, { props: { id: 7 } });
+        expect(container.textContent).toContain('has left the community');
+        expect(container.textContent).toContain('goes to the reserve now');
+        expect(container.textContent).not.toContain('can no longer be extended');
         expect(button(container, 'Send for signature')).toBeUndefined();
     });
 

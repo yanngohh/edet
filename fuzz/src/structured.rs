@@ -236,7 +236,10 @@ impl Entropy for Recorder {
 ///
 /// The input is padded to the length at which [`split`] gives the shapes exactly
 /// [`SHAPE_BYTES`]: the tail with bytes that refuse every chance, the front with
-/// the same, neither read by the run that was recorded.
+/// the same, neither read by the run that was recorded. **The front takes one
+/// such byte at least**: a run whose last steps are shapes reads nothing of the
+/// alphabet there, and a replay that found the alphabet spent before them would
+/// stop where the recorded run went on.
 pub fn record(index: u64) -> Option<(Vec<u8>, Tally)> {
     let (rng, shapes) = streams(index);
     let mut run = Fuzz::start(RUN, Recorder::new(rng), Recorder::new(shapes), founded);
@@ -248,7 +251,7 @@ pub fn record(index: u64) -> Option<(Vec<u8>, Tally)> {
         return None;
     }
     tail.resize(SHAPE_BYTES, 0xFF);
-    front.resize(front.len().max(7 * SHAPE_BYTES), 0xFF);
+    front.resize((front.len() + 1).max(7 * SHAPE_BYTES), 0xFF);
     debug_assert_eq!(split(&[front.as_slice(), tail.as_slice()].concat()).1.len(), SHAPE_BYTES);
     front.extend(tail);
     Some((front, tally))

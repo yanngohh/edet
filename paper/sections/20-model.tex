@@ -295,15 +295,22 @@ payloads (\S\ref{sec:implementation}). The state is:
         consensus key; two advisory debt-velocity counters only a client reads; and a tally of
         what its buyers paid it this term and the last, which no rule reads and the views serve
         sealed, beside what an inviter stands behind (\S\ref{sec:standing}) and on a seed
-        amendment (\S\ref{sec:adoption}). \emph{Status} is no admission ladder: \textbf{active}
-        is the resting state, \textbf{suspended} a governance sanction
-        (\S\ref{sec:governance}), \textbf{exited} a voluntary departure, refused while the
-        member owes anything, holds a negative debt while active (a suspended member, which
-        may not spend it, gives it up to the reserve), is in default, holds an unreleased bond,
-        has a seed declared, is named by a panel whose window is open, stands as the guarantor
-        of a booked row (\S\ref{sec:standing}), or is a validator the chain's minimum cannot
-        spare; an exited row is credited nothing, so what is later paid
-        on an IOU owed to it goes to the reserve (\S\ref{sec:lapse}).
+        amendment (\S\ref{sec:adoption}); its count, a settled floor and the stretches recorded
+        above it with the epochs of their passes (\S\ref{sec:count}); the epoch it was suspended in; the
+        epoch a pending exit falls due; the epoch the sweep found the row empty, while it waits
+        to be retired; and the epoch its last rotation was asked for in, with the keys it
+        retired. \emph{Status} is no admission ladder: \textbf{active}
+        is the resting state, \textbf{suspended} a governance sanction (\S\ref{sec:governance}),
+        \textbf{exited} a voluntary departure in two acts, the second at least
+        $\kConstMaxTxLifetimeEpochs+1$ epochs after the first, so every purchase made on a
+        pass read before it has reached the ledger or lapsed
+        (\S\ref{sec:count}); meanwhile the member trades, is signed no pass, and may call the
+        exit off. The second is refused while the member owes anything, holds a negative debt
+        while active (a suspended member, which may not spend it, gives it up to the reserve),
+        is in default, holds an unreleased bond, has a seed declared, is named by a panel whose
+        window is open, stands as the guarantor of a booked row (\S\ref{sec:standing}), or is a
+        validator the chain's minimum cannot spare; an exited row is credited nothing, so what
+        is later paid on an IOU owed to it goes to the reserve (\S\ref{sec:lapse}).
         Definition~\ref{def:capacity} reads no status.
   \item \textbf{The stake graph.} $\stake(c,d)$ in minor units, \emph{directed}, keyed by the
         ordered pair creditor-to-debtor (Definition~\ref{def:stake}).

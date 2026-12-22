@@ -165,7 +165,7 @@ async fn corridor_service_refuses_a_page_at_a_time() {
     assert_eq!(evidence.path, sends_page_path(OURS, 0, W), "the page the poll read");
     let carried: SendsPage = serde_json::from_slice(&evidence.body).expect("a page");
     assert_eq!(carried.sends.len(), 4);
-    assert!(node.lock().pending.corridor_entry(PARTNER, 3).is_some(), "the one inside its wait is offered");
+    assert!(node.lock().pending().corridor_entry(PARTNER, 3).is_some(), "the one inside its wait is offered");
     let mut applied = ledger.clone();
     apply(&mut applied, refusals[0].tx.clone(), tx_id(), refusals[0].not_after_epoch, &[], 0)
         .expect("the ledger refuses the page's due numbers");
@@ -209,8 +209,14 @@ async fn corridor_service_forwards_a_routed_send_and_refuses_one_it_cannot_carry
     let far = SigningKey::from_bytes(&[0x71; 32]).verifying_key().to_bytes();
     // Founder 2 earns standing as any member does: founder 0 lends to it
     // and is repaid, which stakes it.
-    let lend =
-        Tx::Sale { seller: Party::Member(0), buyer: Party::Member(2), amount: 1_000.0, maturity_epochs: 30, arb: None };
+    let lend = Tx::Sale {
+        seller: Party::Member(0),
+        buyer: Party::Member(2),
+        amount: 1_000.0,
+        maturity_epochs: 30,
+        arb: None,
+        offline: None,
+    };
     apply(&mut ledger, lend, tx_id(), 30, &[key0, key2], 0).expect("founder 0 lends");
     apply(&mut ledger, Tx::repayment(2, 0, 1_000.0), tx_id(), 30, &[key2, key0], 0).expect("and is repaid");
     apply(
@@ -252,7 +258,7 @@ async fn corridor_service_forwards_a_routed_send_and_refuses_one_it_cannot_carry
             CorridorsConfig { poll_secs: 1, partners: [(PARTNER.to_string(), vec![url])].into() },
             Arc::new(move |line: &str| sink.lock().unwrap().push(line.to_string())),
         )
-        .retrying_forwards_after(std::time::Duration::from_millis(400)),
+        .retrying_forwards_after(std::time::Duration::from_secs(600)),
     );
     let forwards = |node: &Arc<Node>| {
         let mut numbers: Vec<u64> = in_mempool(node, |tx| matches!(tx, Tx::CorridorForward { .. }))
@@ -269,7 +275,7 @@ async fn corridor_service_forwards_a_routed_send_and_refuses_one_it_cannot_carry
 
     service.poll().await;
     assert_eq!(forwards(&node), vec![0, 1], "the two that may yet stand: {:?}", lines.lock().unwrap());
-    assert!(node.lock().pending.corridor_entries(PARTNER).is_empty(), "a routed send is never a mirror entry");
+    assert!(node.lock().pending().corridor_entries(PARTNER).is_empty(), "a routed send is never a mirror entry");
     assert_eq!(said("send 2 cannot be forwarded here"), 1, "{:?}", lines.lock().unwrap());
     assert_eq!(in_mempool(&node, |tx| matches!(tx, Tx::CorridorRefuse { .. })).len(), 1, "refused at once");
 
@@ -293,11 +299,11 @@ async fn corridor_service_forwards_a_routed_send_and_refuses_one_it_cannot_carry
     assert_eq!(said(refused), 1, "said: {:?}", lines.lock().unwrap());
     service.poll().await;
     assert_eq!((forwards(&node), said(refused)), (Vec::<u64>::new(), 1), "said once, still resting");
-    tokio::time::sleep(std::time::Duration::from_millis(450)).await;
+    service.forward_rests_are_over();
     service.poll().await;
     assert_eq!(forwards(&node), vec![1], "built again after the rest");
     assert_eq!(said(refused), 1);
-    assert!(node.lock().pending.corridor_entries(PARTNER).is_empty());
+    assert!(node.lock().pending().corridor_entries(PARTNER).is_empty());
 
     // Three calendar days on, the wait is over: refused like any send.
     commit_queued(&node, day(13));

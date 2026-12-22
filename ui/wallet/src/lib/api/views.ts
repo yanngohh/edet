@@ -33,6 +33,11 @@ export interface NetworkView {
      *  everything again at least every `READ_CEILING_MS`); absent from a node
      *  that does not serve it, which is read as moving at every poll. */
     moved_at?: number;
+    /** **The lowest height the node still holds**, what it serves a syncing
+     *  peer from: a node below the floor of every node it could sync from
+     *  cannot take the blocks it missed (`nodeHost.ts::behindBy`). Absent
+     *  from a node that does not serve it, which says nothing either way. */
+    history_floor?: number;
     /** Every signed envelope is bound to this — see `lib/txdigest.ts`. */
     chain_id: string;
     /** **The protocol stamp the node speaks** (`codec::PROTOCOL_VERSION`): the
@@ -620,6 +625,15 @@ export interface MemberDetail extends Omit<MemberSummary, 'seed'> {
     supporters?: SupportEdgeView[];
     guardian?: GuardianView | null;
     pending_rotation?: { opened_epoch: number } | null;
+    /** **A pending exit** (`Member.exit_at`): the day it falls due, or null;
+     *  served to the member itself and to a validator only, so absent is
+     *  "not shown to you". */
+    exit_at?: number | null;
+    /** **The member's own count** (`count::Figures`), minor units, to the
+     *  member alone: the floor it settles to, the highest point recorded,
+     *  what its own offline promises not yet ordered hold, and the ceiling a
+     *  pass would carry now. */
+    count?: { floor: number; top: number; held: number; ceiling?: number } | null;
     owes: ContractView[];
     /** Rows owed TO this member. A row naming its own debtor where a
      *  creditor would stand — a leg, a `levy` row — is owed to nobody here,

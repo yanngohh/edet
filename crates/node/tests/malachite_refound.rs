@@ -40,8 +40,8 @@ use edet_state::types::Party;
 
 mod common;
 use common::{
-    await_epoch_settled, await_health, await_height, heights, node_log, run_cli, run_cli_out, scratch, spawn_env,
-    Budget,
+    await_epoch_settled, await_health, await_height, height_at, heights, node_log, run_cli, run_cli_out, scratch,
+    spawn_env, Budget, Patience, HANG,
 };
 
 const OLD_CHAIN: &str = "edet-refound-old";
@@ -159,14 +159,8 @@ async fn post_tx(client: &reqwest::Client, port: u16, tx: &SignedTx) -> serde_js
 /// outcome, as founder 0, who signed the sales this harness commits: an outcome
 /// is told to the ones who signed the transaction and to validators
 /// (`views::tx_outcome`).
-async fn await_committed(
-    client: &reqwest::Client,
-    port: u16,
-    chain: &str,
-    hash: &str,
-    timeout: Duration,
-) -> Option<String> {
-    let start = Instant::now();
+async fn await_committed(client: &reqwest::Client, port: u16, chain: &str, hash: &str) -> Option<String> {
+    let mut patience = Patience::within(90);
     loop {
         let v = common::outcome_as(client, port, chain, 0, &member_secret(0), hash).await;
         match v.get("status").and_then(|s| s.as_str()) {
@@ -174,7 +168,8 @@ async fn await_committed(
             Some("rejected") => return Some(format!("rejected: {}", v.get("code").cloned().unwrap_or_default())),
             _ => {}
         }
-        if start.elapsed() > timeout {
+        if let Some(why) = patience.spent(&[height_at(client, port).await]) {
+            eprintln!("{hash} on :{port}: {why}");
             return None;
         }
         tokio::time::sleep(Duration::from_millis(150)).await;
@@ -183,8 +178,14 @@ async fn await_committed(
 
 /// A `Sale` 0 → 1 of 10.0, signed by both founders for `chain`.
 fn sale(chain: &str, nonce: u64, not_after_epoch: u64) -> SignedTx {
-    let tx =
-        Tx::Sale { seller: Party::Member(0), buyer: Party::Member(1), amount: 10.0, maturity_epochs: 30, arb: None };
+    let tx = Tx::Sale {
+        seller: Party::Member(0),
+        buyer: Party::Member(1),
+        amount: 10.0,
+        maturity_epochs: 30,
+        arb: None,
+        offline: None,
+    };
     sign_tx(chain, tx, counter_nonce(nonce), not_after_epoch, &[member_secret(0), member_secret(1)])
         .expect("a sale signs")
 }
@@ -200,13 +201,15 @@ fn sale(chain: &str, nonce: u64, not_after_epoch: u64) -> SignedTx {
 fn await_halt_point(home: &Path, live: &[usize]) -> u64 {
     await_height(home, live, SNAPSHOT_INTERVAL + 2, Budget::within(240))
         .unwrap_or_else(|why| panic!("the old chain never committed past its first snapshot: {why}"));
-    let start = Instant::now();
+    let mut patience = Patience::within(120);
     loop {
         let top = heights(home, live).into_iter().max().unwrap_or(0);
         if (2..=4).contains(&(top % SNAPSHOT_INTERVAL)) {
             return top;
         }
-        assert!(start.elapsed() < Duration::from_secs(120), "the old chain stopped advancing at {top}");
+        if let Some(why) = patience.spent(&[top]) {
+            panic!("the old chain stopped advancing: {why}");
+        }
         std::thread::sleep(Duration::from_millis(20));
     }
 }
@@ -265,16 +268,14 @@ async fn a_chain_halted_for_good_is_founded_again_from_its_last_certified_state(
     };
     let first = spawn_env(&old, &[0, 1], client_on(OLD_CLIENT), &tight);
     let second = spawn_env(&old, &[2, 3], |_| Vec::new(), &tight);
-    await_health(&client, &[OLD_CLIENT], Duration::from_secs(90)).await;
-    let epoch = await_epoch_settled(&client, OLD_CLIENT, Duration::from_secs(120)).await;
+    await_health(&client, &[OLD_CLIENT]).await;
+    let epoch = await_epoch_settled(&client, OLD_CLIENT).await;
     let first_sale = sale(OLD_CHAIN, 1, epoch + MAX_TX_LIFETIME_EPOCHS);
     let queued = post_tx(&client, OLD_CLIENT, &first_sale).await;
     assert_eq!(queued["queued"].as_bool(), Some(true), "the old chain refused a signed Sale: {queued}");
     let hash = hex32(&first_sale.hash().expect("a hash"));
     assert_eq!(
-        await_committed(&client, OLD_CLIENT, OLD_CHAIN, &hash, Duration::from_secs(90))
-            .await
-            .as_deref(),
+        await_committed(&client, OLD_CLIENT, OLD_CHAIN, &hash).await.as_deref(),
         Some("ok"),
         "the old chain never committed the founders' obligation"
     );
@@ -459,15 +460,19 @@ async fn a_chain_halted_for_good_is_founded_again_from_its_last_certified_state(
     // Nothing commits, and the log says why. The same homes are started again
     // with clocks at the day.
     let early = spawn_env(&new, &all, client_on(NEW_CLIENT), &[]);
-    await_health(&client, &[NEW_CLIENT], Duration::from_secs(90)).await;
+    await_health(&client, &[NEW_CLIENT]).await;
+    // Watched for 25 s, and for as long as it takes a voter to have refused.
+    let refusals = || {
+        (0..4)
+            .filter(|&i| node_log(&new, i).contains("this chain is recovered from day"))
+            .count()
+    };
     let waited = Instant::now();
-    while waited.elapsed() < Duration::from_secs(25) {
+    while waited.elapsed() < Duration::from_secs(25) || (refusals() == 0 && waited.elapsed() < HANG) {
         assert_eq!(heights(&new, &all), vec![0; 4], "a chain recovered from a day to come commits nothing");
         std::thread::sleep(Duration::from_millis(500));
     }
-    let refusals = (0..4)
-        .filter(|&i| node_log(&new, i).contains("this chain is recovered from day"))
-        .count();
+    let refusals = refusals();
     assert!(refusals > 0, "a voter says why it refused height 1: {}", node_log(&new, 0));
     drop(early);
     std::thread::sleep(Duration::from_secs(3));
@@ -476,7 +481,7 @@ async fn a_chain_halted_for_good_is_founded_again_from_its_last_certified_state(
     let resumed_day = epoch_at(now_secs() + skew);
     let skewed = [("EDET_CLOCK_SKEW_SECS", skew.to_string())];
     let recovered = spawn_env(&new, &all, client_on(NEW_CLIENT), &skewed);
-    await_health(&client, &[NEW_CLIENT], Duration::from_secs(90)).await;
+    await_health(&client, &[NEW_CLIENT]).await;
     await_height(&new, &all, 3, Budget::within(240))
         .unwrap_or_else(|why| panic!("the recovered chain never committed: {why}\n{}", node_log(&new, 0)));
 
@@ -521,9 +526,7 @@ async fn a_chain_halted_for_good_is_founded_again_from_its_last_certified_state(
     assert_eq!(queued["queued"].as_bool(), Some(true), "the new chain refused its own signed Sale: {queued}");
     let hash = hex32(&fresh.hash().expect("a hash"));
     assert_eq!(
-        await_committed(&client, NEW_CLIENT, NEW_CHAIN, &hash, Duration::from_secs(90))
-            .await
-            .as_deref(),
+        await_committed(&client, NEW_CLIENT, NEW_CHAIN, &hash).await.as_deref(),
         Some("ok"),
         "the recovered chain never committed a new obligation"
     );
